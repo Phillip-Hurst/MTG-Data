@@ -1,5 +1,44 @@
 # Changelog
 
+## 2.0.1 - 2026-10-28
+
+The 2026-10-26 scheduled run exited 0 at every step and said "finished
+cleanly". It had discovered only the last eight days of melee events, missed
+Magic Spotlight: Fracture (440878, 775 players) and Arena Championship 13
+(472270, 176 players), and quarantined all six Hartford RCQs (about 370
+players) as melee demo events. Four bugs, one per stage, and none of them
+raised anything.
+
+- **Discovery read none of melee's list rows.** melee's search endpoint went
+  camelCase (`id`, `name`, `startDate`, `formatString`, `enrolledPlayerCount`).
+  Only the PascalCase keys were read, so every row had no date, the
+  fail-closed date gate skipped all of them ("Skipped 2425 event(s) ... no
+  usable date"), and discovery fell back to scraping 20 DOM links. Every field
+  now reads both spellings, through one `_first(row, KEYS)` helper.
+- **Paging walked page 1, 48 times.** The search endpoint nests its paging
+  window as `variables%5Bstart%5D`. The rewrite only knew flat `start=`, so it
+  appended a key the server ignores and got the same 25 rows back until the
+  page cap: 1,200 rows, 25 events. `mtg_data.ingest.paging.set_paging`
+  rewrites either shape, and both paginators stop when pages stop adding new
+  rows (three in a row for the list, whose sort shuffles ties; one for round
+  data), saying so in the log.
+- **Event names were description headings.** The scraper took the first `h1`
+  on the page as the name, and SCG opens every CON event description with
+  "How it works". The name now comes from `og:title`, then the page title,
+  and description headings are never taken as a name (`pick_event_name`).
+- **The validator quarantined real events by that heading.** "How it works"
+  was on the demo-event list. It is off it. A heading in the name column now
+  flags the event for a rescrape and the event is judged on its cards.
+- Registration-only events (SCG CON side events, paired in the companion app)
+  now say so instead of "No tabs found".
+- **`scripts/run_scheduled.ps1`**, the unattended runner for Task Scheduler.
+  `scrape.bat` ends in `pause` and runs two steps; this runs the whole chain
+  (fetch-mtgo, classify-decks, fetch-melee, build-baseline, update-archetypes,
+  build-refs-from-melee), logs every step, and exits 2 when a fetcher exited 0
+  having fetched nothing.
+
+Tests: 432 passing to 446. `tests/test_melee_ingest.py` pins each of the above.
+
 ## 2.0.0 - 2026-10-21
 
 The layout changes, so every command does too. The restructure on its own

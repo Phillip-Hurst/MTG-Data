@@ -87,11 +87,25 @@ MIN_SEAT_DECKS = 8
 EVENT_CSV_RE = re.compile(r"^melee_(?:[a-z0-9-]+_)?(\d+)_(pairings|standings)\.csv$", re.IGNORECASE)
 
 # melee.gg's own demo and QA tournaments show up in the public index with real
-# pairings. They are not tournaments. "How it works" and "Melee Mobile build 40
-# test" both landed in the 2026-08-27 Standard pool.
+# pairings. They are not tournaments. "Melee Mobile build 40 test" landed in the
+# 2026-08-27 Standard pool.
+#
+# "How it works" used to be on this list. It was never an event name: it is the
+# first heading of every SCG CON event description, and the scraper took the
+# first h1 as the name. Matching it here quarantined every SCG CON RCQ since
+# August as a demo, the 2026-10-23..25 Hartford RCQs included. A description
+# heading in the name column now means "rescrape this", and the event is judged
+# on its cards like any other.
 DEMO_EVENT_RE = re.compile(
-    r"how it works|melee mobile|build \d+ test|\bsandbox\b|\bdemo\b|\btest event\b|"
+    r"melee mobile|build \d+ test|\bsandbox\b|\bdemo\b|\btest event\b|"
     r"^enjoy yourself|^startuem",
+    re.IGNORECASE,
+)
+
+# Description headings that the pre-2.0.1 scraper saved in place of the name.
+HEADING_NAME_RE = re.compile(
+    r"^(how it works|event details|description|registration|decklists?|pairings|"
+    r"matches|eligibility|prizes?|schedule|rules)$|event structure$",
     re.IGNORECASE,
 )
 
@@ -233,6 +247,11 @@ def validate_event(tid, name, pairings_rows, cache, pool, banned):
         "banned_card_decks": len(banned_players),
         "sample_offenders": samples,
     }
+
+    if HEADING_NAME_RE.search((name or "").strip()):
+        # Not evidence of anything about the event. Flag it so the report
+        # says to rescrape, and judge the event on its decks below.
+        rec["name_is_heading"] = True
 
     if DEMO_EVENT_RE.search(name or ""):
         rec["verdict"] = "off-format"
@@ -794,6 +813,9 @@ def main():
               f"{v.get('legal_share', '-'):>6} {v.get('banned_share', '-'):>5}  {v['tournament_name'][:34]}")
         if v["verdict"] != "ok":
             print(f"{'':12s} └─ {v['reason']}")
+        if v.get("name_is_heading"):
+            print(f"{'':12s} └─ name is a page heading, not the event name. Rescrape: "
+                  f"python mtg.py melee-scraper {v['tournament_id']}")
 
     bad = [v for v in verdicts if v["verdict"] in ("off-format", "pre-era", "variant")]
     seats = [v for v in verdicts if v["verdict"] == "seat"]

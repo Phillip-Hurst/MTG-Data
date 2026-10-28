@@ -33,6 +33,7 @@ from playwright.sync_api import sync_playwright
 
 from mtg_data.core.paths import ROOT_DIR, resolve_data_dir, resolve_output_dir
 from mtg_data.ingest.browser import launch as launch_browser
+from mtg_data.ingest.paging import row_key, set_paging
 from mtg_data.quality import combine_events
 
 # Windows consoles default to cp1252 and choke on the ✓/✗/→ and accented
@@ -176,18 +177,10 @@ def _set_paging(body_template, start, length):
     """Return a DataTables POST body with start/length set to the given values.
 
     Reuses the captured request body so every column param melee expects is
-    preserved; only the paging window changes. Falls back to a minimal body
-    when nothing was captured.
+    preserved; only the paging window changes, in whichever shape melee sent
+    it (see mtg_data.ingest.paging).
     """
-    if body_template:
-        body = re.sub(r'length=\d+', f'length={length}', body_template)
-        body = re.sub(r'start=\d+',  f'start={start}',   body)
-        if 'length=' not in body:
-            body += f'&length={length}'
-        if 'start=' not in body:
-            body += f'&start={start}'
-        return body
-    return f'draw=1&start={start}&length={length}'
+    return set_paging(body_template, start, length)
 
 
 def _paginate_post(page, url, body_template, debug=False, label=""):
@@ -198,6 +191,7 @@ def _paginate_post(page, url, body_template, debug=False, label=""):
     Runs inside the page so melee's auth cookies ride along.
     """
     all_rows = []
+    seen_keys = set()
     start = 0
     for _ in range(MAX_PAGES):
         body = _set_paging(body_template, start, PAGE_LEN)
@@ -220,7 +214,16 @@ def _paginate_post(page, url, body_template, debug=False, label=""):
         total = result.get("recordsTotal") if result else None
         if not rows:
             break
-        all_rows.extend(rows)
+        # Every row of a round shares its RoundId, so identity is the whole
+        # row. A page with nothing new is melee ignoring the paging window:
+        # stop rather than write the first page out twice.
+        fresh = [r for r in rows if row_key(r, keys=()) not in seen_keys]
+        if not fresh:
+            print(f"\n    WARNING: {label} start={start} repeated a page already "
+                  f"read; stopping at {len(all_rows)} of {total} rows.")
+            break
+        seen_keys.update(row_key(r, keys=()) for r in fresh)
+        all_rows.extend(fresh)
         if debug:
             print(f"    {label} start={start} → {len(rows)} rows "
                   f"(have {len(all_rows)}/{total})")
@@ -382,6 +385,75 @@ def parse_standing(item, tid, name):
         return None
 
 
+# ── event name ─────────────────────────────────────────────────────────────────
+
+# Headings organizers write into the event description. The old scraper took
+# the first h1 on the page as the event name, and SCG opens every CON event
+# description with "How it works" (or "SCG CON ... Event Structure"). Every
+# SCG CON RCQ since August was saved as "How it works", and the validator then
+# quarantined them as melee demo events: 6 Hartford events, ~370 players, on
+# 2026-10-26 alone. The page title and og:title carry the real name.
+DESCRIPTION_HEADING_RE = re.compile(
+    r"^(how it works|event details|description|registration|decklists?|pairings|"
+    r"matches|eligibility|prizes?|prize payout|schedule|rules|questions\??|contact)$"
+    r"|event structure$",
+    re.IGNORECASE,
+)
+_SITE_SUFFIX_RE = re.compile(r"\s*\|\s*melee(\.gg)?\s*$", re.IGNORECASE)
+
+
+def _clean_name(text):
+    text = _SITE_SUFFIX_RE.sub("", (text or "").strip()).strip()
+    if not text or len(text) <= 3 or "cookie" in text.lower():
+        return ""
+    if text.lower() in ("melee", "melee.gg") or DESCRIPTION_HEADING_RE.search(text):
+        return ""
+    return text
+
+
+def pick_event_name(tid, og_title="", doc_title="", headings=()):
+    """The event's real name, from the most trustworthy source that has one.
+
+    og:title and the document title are set from the tournament record, so
+    they come first. Page headings are a last resort, and description
+    headings ("How it works") are never taken as a name.
+    """
+    for cand in (og_title, doc_title, *headings):
+        name = _clean_name(cand)
+        if name:
+            return name
+    return f"Tournament {tid}"
+
+
+def _page_name_sources(page):
+    og = ""
+    try:
+        loc = page.locator("meta[property='og:title']")
+        if loc.count():
+            og = loc.first.get_attribute("content") or ""
+    except Exception:
+        pass
+    try:
+        title = page.title() or ""
+    except Exception:
+        title = ""
+    headings = []
+    for sel in ("h3 a[href*='/Tournament/View/']", "h1", "h2", "h3"):
+        try:
+            for loc in page.locator(sel).all()[:10]:
+                headings.append(loc.inner_text())
+        except Exception:
+            continue
+    return og, title, headings
+
+
+def _is_registration_only(page):
+    try:
+        return "registration only" in page.locator("body").inner_text().lower()
+    except Exception:
+        return False
+
+
 # ── main tournament scraper ────────────────────────────────────────────────────
 
 def scrape_tournament(page, tid, debug=False, dump=False):
@@ -396,18 +468,7 @@ def scrape_tournament(page, tid, debug=False, dump=False):
     time.sleep(1)
 
     # Tournament name
-    name = f"Tournament {tid}"
-    for sel in ("h1", "h2", "h3"):
-        for loc in page.locator(sel).all():
-            try:
-                text = loc.inner_text().strip()
-                if text and "cookie" not in text.lower() and len(text) > 5:
-                    name = text
-                    break
-            except Exception:
-                continue
-        if name != f"Tournament {tid}":
-            break
+    name = pick_event_name(tid, *_page_name_sources(page))
     print(f"  Name: {name}")
 
     # Click all tabs to trigger API calls and discover RoundIds
@@ -418,7 +479,11 @@ def scrape_tournament(page, tid, debug=False, dump=False):
         time.sleep(3)
         tabs = visible_tabs(page)
     if not tabs:
-        print("  No tabs found.")
+        if _is_registration_only(page):
+            print("  No tabs: melee lists this as Registration Only. Pairings ran "
+                  "off-platform (companion app or paper), so there is nothing to scrape.")
+        else:
+            print("  No tabs found.")
         return [], []
 
     print(f"  Tabs: {tabs}")

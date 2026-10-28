@@ -46,6 +46,7 @@ from mtg_data.core.paths import (
     subprocess_env,
 )
 from mtg_data.ingest.browser import launch as launch_browser
+from mtg_data.ingest.paging import row_key, set_paging
 
 # Scheduled-task console is cp1252; box-drawing chars in prints crash it.
 if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
@@ -83,6 +84,8 @@ LIST_PAGE_LEN      = 100
 # we ask for, so the ceiling is in pages-of-25. 250 pages ≈ 6,250 events — a
 # safety stop that real result sets (Standard ≈ 1,000) never reach.
 LIST_MAX_PAGES     = 250
+# Consecutive pages that add no new rows before paging is judged broken.
+LIST_STALE_PAGES   = 3
 
 DATE_PATTERNS = [
     "%B %d, %Y",   # January 15, 2026
@@ -291,8 +294,28 @@ def setup_capture(page, debug=False, dump=False):
 
 # ── paginated list-endpoint replay ──────────────────────────────────────────────
 
-ID_KEYS   = ("ID", "Id", "id", "TournamentId", "tournamentId")
-NAME_KEYS = ("Name", "TournamentName", "name")
+# melee's list rows went camelCase with the 2026 search rebuild (id, name,
+# startDate, formatString, enrolledPlayerCount, status). Reading only the old
+# PascalCase keys found no date on any row, so the fail-closed date gate
+# skipped every event and discovery fell back to scraping DOM links: 2,425
+# events "undated" on 2026-10-26, the Spotlight and Arena Championship among
+# them. Every field reads both spellings.
+ID_KEYS     = ("ID", "Id", "id", "TournamentId", "tournamentId")
+NAME_KEYS   = ("Name", "TournamentName", "name", "tournamentName")
+DATE_KEYS   = ("StartDate", "startDate", "Date", "date", "DateCreated", "dateCreated")
+FORMAT_KEYS = ("Format", "format", "FormatDescription", "formatDescription", "formatString")
+STATUS_KEYS = ("Status", "status", "StatusDescription", "statusDescription")
+PLAYER_KEYS = ("Players", "players", "PlayerCount", "playerCount",
+               "EnrolledPlayerCount", "enrolledPlayerCount")
+
+
+def _first(row, keys):
+    """The first non-empty value among ``keys``, or None."""
+    for k in keys:
+        v = row.get(k)
+        if v not in (None, ""):
+            return v
+    return None
 
 
 def _looks_like_tournament_rows(data):
@@ -362,19 +385,11 @@ def _paginate_list_api(page, url, body_template, debug=False):
     Returns a flat list of row dicts across all pages. Capped at LIST_MAX_PAGES
     so a bad recordsTotal can't loop forever.
     """
-    def set_paging(body, start, length):
-        if body:
-            b = re.sub(r'length=\d+', f'length={length}', body)
-            b = re.sub(r'start=\d+',  f'start={start}',   b)
-            if 'length=' not in b:
-                b += f'&length={length}'
-            if 'start=' not in b:
-                b += f'&start={start}'
-            return b
-        return f'draw=1&start={start}&length={length}'
-
     all_rows = []
+    seen_keys = set()
+    stale_pages = 0
     start = 0
+    total = None
     for _ in range(LIST_MAX_PAGES):
         body = set_paging(body_template, start, LIST_PAGE_LEN)
         try:
@@ -399,7 +414,30 @@ def _paginate_list_api(page, url, body_template, debug=False):
             total = result.get("recordsTotal", result.get("recordsFiltered"))
         if not rows:
             break
-        all_rows.extend(rows)
+        # A page that adds nothing new means melee handed back rows we already
+        # have. One such page happens: many events share a start time, and
+        # melee's sort isn't stable across ties (2026-10-28: one run stalled at
+        # 653 of 1192, the next got all 1192). Several in a row means the
+        # paging window is being ignored. Stop then, and say so, rather than
+        # walking the same page to the page cap and calling it the full list.
+        fresh = [r for r in rows if row_key(r) not in seen_keys]
+        if not fresh:
+            stale_pages += 1
+            if stale_pages >= LIST_STALE_PAGES:
+                print(f"  WARNING: {stale_pages} list pages in a row repeated rows already "
+                      f"seen (last at start={start}). melee ignored the paging window; "
+                      f"stopping at {len(all_rows)} rows of {total}. Discovery is incomplete.")
+                break
+            start += len(rows)
+            try:
+                if total is not None and start >= int(total):
+                    break
+            except (ValueError, TypeError):
+                pass
+            continue
+        stale_pages = 0
+        seen_keys.update(row_key(r) for r in fresh)
+        all_rows.extend(fresh)
         if debug:
             print(f"    list start={start} → {len(rows)} rows (have {len(all_rows)}/{total})")
 
@@ -416,6 +454,14 @@ def _paginate_list_api(page, url, body_template, debug=False):
         elif len(rows) < LIST_PAGE_LEN:
             # No usable total: stop only when a short page comes back.
             break
+    try:
+        short = total is not None and len(all_rows) < int(total)
+    except (ValueError, TypeError):
+        short = False
+    if short:
+        print(f"  NOTE: walked {len(all_rows)} unique rows of the {total} melee reported. "
+              "Its sort shuffles events that share a start time, so a few may be missing "
+              "from this run; the next run usually picks them up.")
     return all_rows
 
 
@@ -626,8 +672,7 @@ def _extract_from_api(captured, weeks, cutoff, found, seen, debug=False,
             # trios event ended up in the Standard pool on 2026-08-27.
             # GameDescription is the game, not the format, so read the format
             # fields only and ignore it.
-            fmt_val = str(row.get("Format", row.get("format",
-                         row.get("FormatDescription", "")))).strip().lower()
+            fmt_val = str(_first(row, FORMAT_KEYS) or "").strip().lower()
             if fmt_val and target_fmt.lower() not in fmt_val:
                 if debug:
                     print(f"  [api] skip {tid} — format={fmt_val!r}, want {target_fmt!r}")
@@ -635,7 +680,7 @@ def _extract_from_api(captured, weeks, cutoff, found, seen, debug=False,
 
             # Status filter — must be Ended. melee.gg returns Status like
             # "Ended", "InProgress", "RegistrationOpen", etc.
-            status = str(row.get("Status", row.get("status", row.get("StatusDescription", ""))))
+            status = str(_first(row, STATUS_KEYS) or "")
             if status and not re.search(r"end(ed)?|complet|finish", status, re.IGNORECASE):
                 if debug:
                     print(f"  [api] skip {tid} — status={status!r}")
@@ -649,11 +694,10 @@ def _extract_from_api(captured, weeks, cutoff, found, seen, debug=False,
             # for all 35 rows, and pre-ban events sailed past a window start
             # the run had just printed. An event we can't date is an event we
             # can't place in an era, so it doesn't go in the pool.
-            date_val = (row.get("StartDate") or row.get("Date") or
-                        row.get("DateCreated") or row.get("date", ""))
+            date_val = _first(row, DATE_KEYS)
             dt = parse_date(str(date_val)) if date_val else None
             if dt is None:
-                undated.append((tid, str(row.get("Name") or row.get("TournamentName") or "")))
+                undated.append((tid, str(_first(row, NAME_KEYS) or "")))
                 if debug:
                     print(f"  [api] skip {tid} — no parseable date (raw={date_val!r})")
                 continue
@@ -667,15 +711,14 @@ def _extract_from_api(captured, weeks, cutoff, found, seen, debug=False,
                 continue
 
             # Player count filter
-            players = row.get("Players", row.get("PlayerCount", row.get("players", 0)))
+            players = _first(row, PLAYER_KEYS) or 0
             try:
                 if players and int(players) < MIN_PLAYERS:
                     continue
             except (ValueError, TypeError):
                 pass
 
-            name = (row.get("Name") or row.get("TournamentName") or
-                    row.get("name", f"Tournament {tid}"))
+            name = _first(row, NAME_KEYS) or f"Tournament {tid}"
             seen.add(tid)
             found.append((tid, str(name), str(date_val)))
             if debug:

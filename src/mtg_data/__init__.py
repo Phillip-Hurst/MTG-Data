@@ -12,4 +12,4 @@ The package is laid out in the order data moves through it:
 Every command-line step is listed by `python mtg.py --help`.
 """
 
-__version__ = "2.0.0"
+__version__ = "2.0.1"

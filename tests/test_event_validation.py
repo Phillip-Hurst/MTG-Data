@@ -385,7 +385,9 @@ def test_thin_event_is_flagged_not_dropped():
 
 
 def test_melee_demo_events_are_dropped():
-    for name in ("How it works", "Melee Mobile build 40 test"):
+    # "How it works" left this list in 2.0.1: it is an SCG description heading
+    # the old scraper saved as the name. test_melee_ingest pins the new handling.
+    for name in ("Melee Mobile build 40 test",):
         rows, cache = build_event([(f"p{i}", ["llanowar elves", "forest"]) for i in range(10)],
                                   name=name)
         rec = ve.validate_event("1", name, rows, cache, STANDARD_POOL, BANNED)
