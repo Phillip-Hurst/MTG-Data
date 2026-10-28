@@ -173,6 +173,31 @@ def test_document_title_used_when_og_title_missing():
     assert pick_event_name("999907", "", "Placeholder Open | Melee", []) == "Placeholder Open"
 
 
+# ── standings rounds ──────────────────────────────────────────────────────────
+
+STANDINGS_BODY = ("draw=4&order%5B0%5D%5Bdir%5D=asc&start=0&length=25"
+                  "&search%5Bvalue%5D=&search%5Bregex%5D=false&roundId=999448")
+
+
+def test_standings_body_is_rewritten_per_round():
+    from mtg_data.ingest.melee_scraper import with_round_id
+    out = with_round_id(STANDINGS_BODY, 999431)
+    assert out.endswith("&roundId=999431")
+    assert "999448" not in out
+
+
+def test_standings_body_without_round_id_is_refused():
+    from mtg_data.ingest.melee_scraper import with_round_id
+    assert with_round_id("draw=1&start=0&length=25", 999431) is None
+
+
+def test_round_ids_come_from_request_bodies():
+    from mtg_data.ingest.melee_scraper import _round_ids_from_requests
+    log = [("https://melee.gg/Match/GetRoundMatches/999447", "draw=1&start=0"),
+           ("https://melee.gg/Standing/GetRoundStandings", STANDINGS_BODY)]
+    assert _round_ids_from_requests(log) == [999448]
+
+
 # ── validator ─────────────────────────────────────────────────────────────────
 
 def test_heading_name_is_flagged_not_quarantined():

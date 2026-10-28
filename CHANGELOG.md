@@ -31,6 +31,14 @@ raised anything.
 - **The validator quarantined real events by that heading.** "How it works"
   was on the demo-event list. It is off it. A heading in the name column now
   flags the event for a rescrape and the event is judged on its cards.
+- **Every round's standings were one round, replayed.** The standings round
+  lives in the POST body (`roundId=`), and the one captured body, usually the
+  last tab clicked, was sent for every round. AC13 wrote the same 176 rows 11
+  times; the Spotlight, whose Finals standings are empty, wrote none. The
+  roundId is now rewritten per round (`with_round_id`). Round ids are also read
+  from each tab click's request, so a round whose standings come back empty
+  (the Spotlight's Finals, an LA ReCQ's Round 5) is still scraped, and a round
+  with no id at all is named in the log.
 - Registration-only events (SCG CON side events, paired in the companion app)
   now say so instead of "No tabs found".
 - **`scripts/run_scheduled.ps1`**, the unattended runner for Task Scheduler.
@@ -39,7 +47,7 @@ raised anything.
   build-refs-from-melee), logs every step, and exits 2 when a fetcher exited 0
   having fetched nothing.
 
-Tests: 432 passing to 447. `tests/test_melee_ingest.py` pins each of the above.
+Tests: 432 passing to 450. `tests/test_melee_ingest.py` pins each of the above.
 
 ## 2.0.0 - 2026-10-21
 

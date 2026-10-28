@@ -134,10 +134,23 @@ def click_tab(page, label):
 
 # ── response capture ───────────────────────────────────────────────────────────
 
+class _RequestBodies(dict):
+    """url -> last POST body, plus `.log`, every (url, body) in order.
+
+    The dict alone keeps one body per URL, and every standings request goes to
+    the same URL, so it can't say which round a tab click asked for. The log
+    can: see _round_ids_from_requests.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.log = []
+
+
 def setup_capture(page, debug=False):
     """Capture all JSON responses from melee.gg and POST bodies for standings."""
     responses = []
-    request_bodies = {}   # url → post_data string
+    request_bodies = _RequestBodies()   # url → post_data string, plus .log
 
     # NOTE: these run as playwright event callbacks on the asyncio loop.
     # When a page navigates or closes mid-flight, resp.json() raises
@@ -148,7 +161,9 @@ def setup_capture(page, debug=False):
     def on_request(req):
         if "melee.gg" in req.url:
             try:
-                request_bodies[req.url] = req.post_data or ""
+                body = req.post_data or ""
+                request_bodies[req.url] = body
+                request_bodies.log.append((req.url, body))
             except BaseException:
                 pass
 
@@ -255,15 +270,49 @@ def fetch_round_matches(page, round_id, post_body_template, debug=False):
                           label=f"GetRoundMatches/{round_id}")
 
 
+_ROUND_ID_RE = re.compile(r"(^|&)(roundId=)\d+", re.IGNORECASE)
+
+
+def with_round_id(body, round_id):
+    """``body`` with its roundId set to ``round_id``, or None if it has none.
+
+    The standings round lives in the POST body, not the URL. Until 2.0.1 the
+    one captured body (whichever tab was clicked last, usually Finals) was
+    replayed for every round, so each round's "standings" were the same round
+    again: AC13 wrote 176 rows x 11 rounds, and the Spotlight, whose Finals
+    standings are empty, wrote none at all.
+    """
+    if not body or not _ROUND_ID_RE.search(body):
+        return None
+    return _ROUND_ID_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{round_id}", body)
+
+
+def _round_ids_from_requests(log):
+    """roundId values found in captured GetRoundStandings request bodies."""
+    out = []
+    for url, body in log:
+        if "GetRoundStandings" not in url:
+            continue
+        m = re.search(r"(?:^|&)roundId=(\d+)", body or "", re.IGNORECASE)
+        if m:
+            out.append(int(m.group(1)))
+    return out
+
+
 def fetch_round_standings(page, post_body_template, round_id, debug=False):
     """
-    Replay the GetRoundStandings POST, paging through every player.
-    post_body_template is the raw POST string from a captured request, which
-    preserves all DataTables column params and the roundId; only the paging
-    window is rewritten per page.
+    Replay the GetRoundStandings POST for one round, paging through every
+    player. post_body_template is the raw POST string from a captured request,
+    which preserves all DataTables column params; the roundId and the paging
+    window are rewritten.
     """
+    body = with_round_id(post_body_template, round_id)
+    if body is None:
+        print(f"\n    WARNING: no roundId in the captured standings body; "
+              f"skipping standings for round {round_id}.")
+        return []
     return _paginate_post(page, "https://melee.gg/Standing/GetRoundStandings",
-                          post_body_template, debug=debug,
+                          body, debug=debug,
                           label=f"GetRoundStandings round={round_id}")
 
 
@@ -489,10 +538,18 @@ def scrape_tournament(page, tid, debug=False, dump=False):
     print(f"  Tabs: {tabs}")
     print("  Clicking tabs to discover round IDs...")
 
+    # Which roundId each tab click asked for, read from the request body. A
+    # round whose standings come back empty (the Spotlight's Finals) never
+    # shows up in the responses, so the request is the only record of its id.
+    tab_round_ids = {}
     for tab in tabs:
         print(f"  [{tab}]", end=" ", flush=True)
+        n_before = len(request_bodies.log)
         try:
             click_tab(page, tab)
+            new_ids = _round_ids_from_requests(request_bodies.log[n_before:])
+            if new_ids:
+                tab_round_ids[tab] = new_ids[-1]
             print("✓", end=" ", flush=True)
         except Exception:
             print("✗", end=" ", flush=True)
@@ -519,6 +576,18 @@ def scrape_tournament(page, tid, debug=False, dump=False):
                     round_ids_seen[rlabel] = rid
                     if debug:
                         print(f"  Discovered RoundId {rid} → {rlabel}")
+
+    # Rounds the responses missed, from the ids the tab clicks requested.
+    known_ids = set(round_ids_seen.values())
+    for tab, rid in tab_round_ids.items():
+        if tab not in round_ids_seen and rid not in known_ids:
+            round_ids_seen[tab] = rid
+            known_ids.add(rid)
+            if debug:
+                print(f"  Discovered RoundId {rid} → {tab} (from the request)")
+    missing = [t for t in tabs if t not in round_ids_seen]
+    if missing:
+        print(f"  WARNING: no round id for {missing}; those rounds are not in this scrape.")
 
     # Get the POST body template for standings (from first captured request)
     for url_key, body in request_bodies.items():
