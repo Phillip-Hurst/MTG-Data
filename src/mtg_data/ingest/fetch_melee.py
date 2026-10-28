@@ -84,8 +84,10 @@ LIST_PAGE_LEN      = 100
 # we ask for, so the ceiling is in pages-of-25. 250 pages ≈ 6,250 events — a
 # safety stop that real result sets (Standard ≈ 1,000) never reach.
 LIST_MAX_PAGES     = 250
-# Consecutive pages that add no new rows before paging is judged broken.
+# Pages identical to a walk's first page before paging is judged broken.
 LIST_STALE_PAGES   = 3
+# Walks over the list while each still finds rows the last one missed.
+LIST_PASSES        = 4
 
 DATE_PATTERNS = [
     "%B %d, %Y",   # January 15, 2026
@@ -382,14 +384,49 @@ def _identify_list_endpoint(captured, request_bodies, debug=False):
 def _paginate_list_api(page, url, body_template, debug=False):
     """Replay the list POST with our own paging window, walking every page.
 
-    Returns a flat list of row dicts across all pages. Capped at LIST_MAX_PAGES
-    so a bad recordsTotal can't loop forever.
+    Returns a flat list of unique row dicts. melee's sort isn't stable across
+    events that share a start time, so one walk can see some rows twice and
+    others never: on 2026-10-28 a walk returned 653 unique rows of 1192 and
+    missed two in-window events with 56 and 66 players. So the list is walked
+    again, up to LIST_PASSES times, while each pass still finds rows the last
+    one didn't.
     """
-    all_rows = []
-    seen_keys = set()
+    all_rows, seen_keys = [], set()
+    total = None
+    for n in range(1, LIST_PASSES + 1):
+        before = len(all_rows)
+        total, broken = _walk_list_once(page, url, body_template, seen_keys, all_rows, debug)
+        added = len(all_rows) - before
+        if debug or n > 1:
+            print(f"  list pass {n}: +{added} rows ({len(all_rows)} of {total})")
+        try:
+            complete = total is not None and len(all_rows) >= int(total)
+        except (ValueError, TypeError):
+            complete = True   # no usable total: one pass is all we can judge
+        if broken or complete or added == 0:
+            break
+    try:
+        short = total is not None and len(all_rows) < int(total)
+    except (ValueError, TypeError):
+        short = False
+    if short:
+        print(f"  NOTE: walked {len(all_rows)} unique rows of the {total} melee reported, "
+              f"after {n} pass(es). Events missing here are picked up by a later run.")
+    return all_rows
+
+
+def _walk_list_once(page, url, body_template, seen_keys, all_rows, debug=False):
+    """One walk over the list endpoint. Appends unseen rows to all_rows.
+
+    Returns (records_total, broken), where broken means the paging window was
+    being ignored and walking again won't help. Capped at LIST_MAX_PAGES so a
+    bad recordsTotal can't loop forever.
+    """
     stale_pages = 0
+    first_page_keys = None
     start = 0
     total = None
+    broken = False
     for _ in range(LIST_MAX_PAGES):
         body = set_paging(body_template, start, LIST_PAGE_LEN)
         try:
@@ -408,26 +445,30 @@ def _paginate_list_api(page, url, body_template, debug=False):
             break
 
         rows = []
-        total = None
         if isinstance(result, dict):
             rows = result.get("data", result.get("Data", []))
             total = result.get("recordsTotal", result.get("recordsFiltered"))
         if not rows:
             break
-        # A page that adds nothing new means melee handed back rows we already
-        # have. One such page happens: many events share a start time, and
-        # melee's sort isn't stable across ties (2026-10-28: one run stalled at
-        # 653 of 1192, the next got all 1192). Several in a row means the
-        # paging window is being ignored. Stop then, and say so, rather than
-        # walking the same page to the page cap and calling it the full list.
-        fresh = [r for r in rows if row_key(r) not in seen_keys]
-        if not fresh:
+        # The paging window is being ignored when a later page comes back
+        # identical to this walk's first page. That is the 2026-10-26 failure
+        # (page 1, 48 times). Say so and stop; walking again won't help.
+        page_keys = [row_key(r) for r in rows]
+        if first_page_keys is None:
+            first_page_keys = page_keys
+        elif page_keys == first_page_keys:
             stale_pages += 1
             if stale_pages >= LIST_STALE_PAGES:
-                print(f"  WARNING: {stale_pages} list pages in a row repeated rows already "
-                      f"seen (last at start={start}). melee ignored the paging window; "
-                      f"stopping at {len(all_rows)} rows of {total}. Discovery is incomplete.")
+                print(f"  WARNING: {stale_pages} list pages came back identical to the first "
+                      f"(last at start={start}). melee ignored the paging window; stopping "
+                      f"at {len(all_rows)} rows of {total}. Discovery is incomplete.")
+                broken = True
                 break
+        # A page with nothing new is otherwise normal: melee's sort isn't
+        # stable across events that share a start time, and on a second pass
+        # most pages are already known. Skip past it.
+        fresh = [r for r in rows if row_key(r) not in seen_keys]
+        if not fresh:
             start += len(rows)
             try:
                 if total is not None and start >= int(total):
@@ -454,15 +495,7 @@ def _paginate_list_api(page, url, body_template, debug=False):
         elif len(rows) < LIST_PAGE_LEN:
             # No usable total: stop only when a short page comes back.
             break
-    try:
-        short = total is not None and len(all_rows) < int(total)
-    except (ValueError, TypeError):
-        short = False
-    if short:
-        print(f"  NOTE: walked {len(all_rows)} unique rows of the {total} melee reported. "
-              "Its sort shuffles events that share a start time, so a few may be missing "
-              "from this run; the next run usually picks them up.")
-    return all_rows
+    return total, broken
 
 
 # ── tournament discovery ───────────────────────────────────────────────────────

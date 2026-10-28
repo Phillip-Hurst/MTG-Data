@@ -19,9 +19,11 @@ raised anything.
   window as `variables%5Bstart%5D`. The rewrite only knew flat `start=`, so it
   appended a key the server ignores and got the same 25 rows back until the
   page cap: 1,200 rows, 25 events. `mtg_data.ingest.paging.set_paging`
-  rewrites either shape, and both paginators stop when pages stop adding new
-  rows (three in a row for the list, whose sort shuffles ties; one for round
-  data), saying so in the log.
+  rewrites either shape. A paginator now stops, and says so, when pages come
+  back identical to the first. The list's sort is also unstable across events
+  that share a start time, so one walk saw 653 of 1192 rows and missed two
+  in-window events; the list is now walked again (up to four passes) while a
+  pass still finds rows the last one missed.
 - **Event names were description headings.** The scraper took the first `h1`
   on the page as the name, and SCG opens every CON event description with
   "How it works". The name now comes from `og:title`, then the page title,
@@ -37,7 +39,7 @@ raised anything.
   build-refs-from-melee), logs every step, and exits 2 when a fetcher exited 0
   having fetched nothing.
 
-Tests: 432 passing to 446. `tests/test_melee_ingest.py` pins each of the above.
+Tests: 432 passing to 447. `tests/test_melee_ingest.py` pins each of the above.
 
 ## 2.0.0 - 2026-10-21
 

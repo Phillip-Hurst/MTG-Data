@@ -86,6 +86,28 @@ def test_list_paging_survives_one_repeated_page():
     assert len(got) == 35, "one repeated page must not end discovery"
 
 
+class _ShuffledWalks:
+    """Walk 1 sees A, A, B (C hidden by the unstable sort); walk 2 sees A, C, B."""
+
+    def __init__(self):
+        a = [{"id": 999700 + i} for i in range(25)]
+        b = [{"id": 999750 + i} for i in range(25)]
+        c = [{"id": 999800 + i} for i in range(25)]
+        self.sequence = [a, a, b, a, c, b]
+        self.calls = 0
+
+    def evaluate(self, _js, _args):
+        page = self.sequence[min(self.calls, len(self.sequence) - 1)]
+        self.calls += 1
+        return {"data": page, "recordsTotal": 75}
+
+
+def test_list_is_walked_again_until_nothing_new(capsys):
+    got = fm._paginate_list_api(_ShuffledWalks(), "https://example.invalid/list", NESTED_BODY)
+    assert len(got) == 75, "a second pass must recover rows the first walk never saw"
+    assert "NOTE" not in capsys.readouterr().out
+
+
 def test_row_key_uses_whole_row_when_told_to():
     a = {"RoundId": 1, "Rank": 1}
     b = {"RoundId": 1, "Rank": 2}
