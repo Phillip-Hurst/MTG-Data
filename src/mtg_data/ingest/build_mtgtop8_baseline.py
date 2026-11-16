@@ -46,6 +46,7 @@ Usage
 """
 
 import argparse
+import html as _html
 import json
 import os
 import re
@@ -82,7 +83,21 @@ FORMAT_CODES = {
     "Legacy": "LE",
     "Pauper": "PAU",
     "Vintage": "VI",
+    "Duel Commander": "EDH",
 }
+
+# mtgtop8 metagame window per format. Omitted = the site's default (last two
+# weeks for most formats). Duel Commander runs on far fewer events, so it reads
+# "Last Major Events (3 Months)", meta=130, to get a usable sample. --meta
+# overrides it for one run.
+FORMAT_META = {
+    "Duel Commander": "130",
+}
+
+# Commander formats name a deck by its command zone, list it as 99 + 1 with the
+# commander under "Sideboard" in the text export, and load their meta list from
+# a separate endpoint (parse_commander_metagame).
+COMMANDER_CODES = {"EDH", "cEDH"}
 
 BASE = "https://www.mtgtop8.com"
 USER_AGENT = (
@@ -158,6 +173,42 @@ def parse_metagame(html):
     return sample, archetypes
 
 
+def parse_commander_metagame(html):
+    """Commander formats: return (sample_size, [archetype, ...]) like parse_metagame.
+
+    mtgtop8 doesn't put the commander list in the format page. The page loads
+    it from /cEDH_decks over XHR, and gives each commander's share in
+    per-mille, not percent. So parse_metagame finds nothing there, and this
+    reads the endpoint's HTML instead.
+    """
+    sample = None
+    m = re.search(r"(\d+)\s+decks", html)
+    if m:
+        sample = int(m.group(1))
+    row_re = re.compile(
+        r'archetype\?a=(\d+)&(?:amp;)?meta=(\d+)&(?:amp;)?f=(\w+)[^>]*>([^<]+)</a>'
+        r'.*?(\d+(?:\.\d+)?)\s*<span class=O14>&permil;',
+        re.S,
+    )
+    out, seen = [], set()
+    for a_id, meta, f, name, permille in row_re.findall(html):
+        if a_id in seen:
+            continue
+        seen.add(a_id)
+        out.append({
+            "name": _html.unescape(name.strip()),
+            "a_id": a_id, "meta": meta, "f": f,
+            "share_pct": round(float(permille) / 10, 1),
+            "href": f"{BASE}/archetype?a={a_id}&meta={meta}&f={f}",
+        })
+    return sample, out
+
+
+def commander_meta_url(code, meta):
+    return (f"{BASE}/cEDH_decks?f={code}&show=pop&cid=&meta={meta or ''}"
+            "&gamerid1=&gamerid2=&cEDH_cp=1")
+
+
 def parse_archetype_decks(html):
     """From an archetype page, return ordered unique [{d_id, label}].
 
@@ -170,7 +221,7 @@ def parse_archetype_decks(html):
     )
     decks, seen = [], set()
     for m in row_re.finditer(html):
-        d_id, label = m.group(1), m.group(2).strip()
+        d_id, label = m.group(1), _html.unescape(m.group(2).strip())
         if d_id in seen:
             continue
         # Skip the metagame-breakdown archetype links (those are archetype?a=,
@@ -182,13 +233,17 @@ def parse_archetype_decks(html):
     return decks
 
 
-def parse_decklist(text):
+def parse_decklist(text, keep_commanders=False):
     """Parse the mtgo plaintext export into {mainboard: {card: count}}.
 
     Lines are 'COUNT Cardname' until a 'Sideboard' line. DFC names arrive as
     'Front/Back'; front-face them so keys match MTGO-sourced refs (which use
-    'Front // Back', front-faced the same way downstream)."""
+    'Front // Back', front-faced the same way downstream).
+
+    keep_commanders: in a commander export the "Sideboard" section is the
+    command zone. Return it as {"commanders": [...]} alongside the mainboard."""
     mainboard = {}
+    commanders = []
     in_side = False
     for line in text.splitlines():
         line = line.strip()
@@ -197,9 +252,11 @@ def parse_decklist(text):
         if line.lower() == "sideboard":
             in_side = True
             continue
-        if in_side:
-            continue
         m = re.match(r"(\d+)\s+(.*)", line)
+        if in_side:
+            if keep_commanders and m:
+                commanders.append(m.group(2).strip())
+            continue
         if not m:
             continue
         count = int(m.group(1))
@@ -208,10 +265,13 @@ def parse_decklist(text):
         # ' // ' form build_ref_from_decks expects.
         name = name.split("/")[0].strip()
         mainboard[name] = mainboard.get(name, 0) + count
-    return {"mainboard": mainboard}
+    out = {"mainboard": mainboard}
+    if keep_commanders:
+        out["commanders"] = commanders
+    return out
 
 
-def build(fmt, max_archetypes, decks_per_archetype, delay, verbose, dry_run):
+def build(fmt, max_archetypes, decks_per_archetype, delay, verbose, dry_run, meta=None):
     code = FORMAT_CODES.get(fmt)
     if not code:
         print(f"  No mtgtop8 format code for '{fmt}'. Known: {', '.join(FORMAT_CODES)}.")
@@ -219,12 +279,18 @@ def build(fmt, max_archetypes, decks_per_archetype, delay, verbose, dry_run):
         return False
 
     print(f"  Fetching {fmt} metagame from mtgtop8 ...")
-    html = fetch(f"{BASE}/format?f={code}")
+    meta = meta or FORMAT_META.get(fmt)
+    url = f"{BASE}/format?f={code}" + (f"&meta={meta}" if meta else "")
+    print(f"  {url}")
+    html = fetch(url)
     if not html:
         print("  Could not reach mtgtop8. Baseline skipped (you can re-run later).")
         return False
 
-    sample, archetypes = parse_metagame(html)
+    if code in COMMANDER_CODES:
+        sample, archetypes = parse_commander_metagame(fetch(commander_meta_url(code, meta)) or "")
+    else:
+        sample, archetypes = parse_metagame(html)
     if not archetypes:
         print("  Parsed no archetypes from the metagame page. mtgtop8's layout may "
               "have changed — please open an issue. Baseline skipped.")
@@ -250,7 +316,7 @@ def build(fmt, max_archetypes, decks_per_archetype, delay, verbose, dry_run):
             time.sleep(delay)
             if not dl:
                 continue
-            parsed = parse_decklist(dl)
+            parsed = parse_decklist(dl, keep_commanders=code in COMMANDER_CODES)
             if not parsed["mainboard"]:
                 continue
             refs.setdefault(d["label"], []).append(parsed)
@@ -275,6 +341,8 @@ def build(fmt, max_archetypes, decks_per_archetype, delay, verbose, dry_run):
         "fetched": date.today().isoformat(),
         "format": fmt,
         "sample_size": sample,
+        "mtgtop8_url": url,
+        "mtgtop8_meta": meta,
         "umbrella_archetypes": [
             {"name": a["name"], "share_pct": a["share_pct"]} for a in archetypes
         ],
@@ -388,13 +456,16 @@ def main():
                    help="Lists to sample per archetype for the modal build (default 4).")
     p.add_argument("--delay", type=float, default=0.7,
                    help="Seconds between requests, to be polite to mtgtop8 (default 0.7).")
+    p.add_argument("--meta", default=None,
+                   help="mtgtop8 metagame window id. Default per format "
+                        "(Duel Commander: 130, last major events, 3 months).")
     p.add_argument("--verbose", action="store_true")
     p.add_argument("--dry-run", action="store_true", help="Fetch and parse, but write nothing.")
     args = p.parse_args()
 
     print(f"mtgtop8 baseline — {args.format}")
     ok = build(args.format, args.max_archetypes, args.decks_per_archetype,
-               args.delay, args.verbose, args.dry_run)
+               args.delay, args.verbose, args.dry_run, meta=args.meta)
     sys.exit(0 if ok else 1)
 
 

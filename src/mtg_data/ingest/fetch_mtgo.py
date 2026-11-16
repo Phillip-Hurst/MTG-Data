@@ -88,6 +88,8 @@ def parse_args():
     p = argparse.ArgumentParser()
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--since", default=None, help="YYYY-MM-DD cutoff date")
+    p.add_argument("--until", default=None,
+                   help="YYYY-MM-DD: skip events after this, to run a long pull in chunks")
     p.add_argument("--goldfish", action="store_true", help="Skip MTGO.com and use MTGGoldfish only")
     p.add_argument("--debug-cards", action="store_true",
                    help="Dump raw innerHTML of the first .decklist element to debug_deck.html "
@@ -121,7 +123,45 @@ def _name_to_slug(name):
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
+URL_SLUG = "standard"   # set in main(): "duel-commander", "modern", ...
+DAYS_WINDOW = 45         # set in main() from mtgo_days_window in the config
+
+
+def _month_urls(since_date):
+    """Listing URLs for every month from since_date to now.
+
+    mtgo.com's bare /decklists page lists only the current month. Older months
+    live at /decklists/YYYY/MM. Without this, a back-fill silently stops at the
+    1st of the month and still exits 0.
+    """
+    base = MTGO_DECKLISTS_URL
+    if not since_date:
+        return [base]
+    q = base.split("?", 1)[1] if "?" in base else ""
+    urls, y, m = [], since_date.year, since_date.month
+    now = datetime.now()
+    while (y, m) <= (now.year, now.month):
+        urls.append(f"https://www.mtgo.com/decklists/{y}/{m:02d}" + (f"?{q}" if q else ""))
+        m += 1
+        if m > 12:
+            y, m = y + 1, 1
+    return urls
+
+
 def fetch_mtgo_site_events(page, since_date=None):
+    events, seen = [], set()
+    months = _month_urls(since_date)
+    for url in months:
+        for e in _fetch_mtgo_listing(page, url, since_date):
+            if e["url"] not in seen:
+                seen.add(e["url"])
+                events.append(e)
+    events.sort(key=lambda e: e.get("date", ""), reverse=True)
+    print(f"  {len(events)} {URL_SLUG} event(s) across {len(months)} month page(s)")
+    return events
+
+
+def _fetch_mtgo_listing(page, listing_url, since_date=None):
     """
     Scrape mtgo.com/decklists?filter=Standard for Standard events.
 
@@ -130,10 +170,10 @@ def fetch_mtgo_site_events(page, since_date=None):
       /decklist/standard-challenge-32-2026-05-0412841388
     Filter to Standard events, extract URL + date from anchor text.
     """
-    print(f"Loading MTGO.com: {MTGO_DECKLISTS_URL}")
+    print(f"Loading MTGO.com: {listing_url}")
     try:
-        page.goto(MTGO_DECKLISTS_URL, wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_selector("a[href*='/decklist/standard']", timeout=12000)
+        page.goto(listing_url, wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_selector(f"a[href*='/decklist/{URL_SLUG}-']", timeout=12000)
     except PWTimeout:
         print("  Timeout — will try DOM anyway")
 
@@ -146,9 +186,9 @@ def fetch_mtgo_site_events(page, since_date=None):
 
     # With UA set, Standard event anchors render as real links — grab them directly.
     # href format: /decklist/standard-league-2026-05-0610660 (date + event ID in slug)
-    eval_script = """() => {
+    eval_script = """(slug) => {
         var results = [];
-        var links = document.querySelectorAll('a[href*="/decklist/standard"]');
+        var links = document.querySelectorAll('a[href*="/decklist/' + slug + '-"]');
         for (var i = 0; i < links.length; i++) {
             var href = links[i].getAttribute('href') || '';
             var text = (links[i].innerText || '').trim();
@@ -157,7 +197,7 @@ def fetch_mtgo_site_events(page, since_date=None):
         return results;
     }"""
     try:
-        anchors = page.evaluate(eval_script)
+        anchors = page.evaluate(eval_script, URL_SLUG)
     except Exception as e:
         print(f"  evaluate raced with navigation ({e}) — retrying after stabilization")
         page.wait_for_timeout(3000)
@@ -165,9 +205,9 @@ def fetch_mtgo_site_events(page, since_date=None):
             page.wait_for_load_state("networkidle", timeout=10000)
         except PWTimeout:
             pass
-        anchors = page.evaluate(eval_script)
+        anchors = page.evaluate(eval_script, URL_SLUG)
 
-    print(f"  Standard anchor tags found: {len(anchors)}")
+    print(f"  {URL_SLUG} anchor tags found: {len(anchors)}")
     for a in anchors[:6]:
         print(f"    {a['href']!r:55s} | {a['text'][:40]!r}")
 
@@ -219,7 +259,7 @@ def fetch_mtgo_site_events(page, since_date=None):
             "source": "mtgo.com",
         })
 
-    print(f"  Found {len(events)} Standard events on MTGO.com")
+    print(f"  Found {len(events)} {URL_SLUG} events on this page")
     return events
 
 
@@ -618,7 +658,7 @@ def fetch_5_0_dumps(page, fmt_slug="standard", since_date=None):
         return []
 
 
-def merge_event_store(filepath, new_events, days_window=45):
+def merge_event_store(filepath, new_events, days_window=None):
     """
     Accumulate events in filepath by URL key. New events replace existing ones
     with the same URL (so card data is always fresh), but a run that finds zero
@@ -642,6 +682,8 @@ def merge_event_store(filepath, new_events, days_window=45):
             existing[url] = evt
 
     # Prune events older than days_window
+    if days_window is None:
+        days_window = DAYS_WINDOW
     if days_window:
         cutoff = (datetime.now() - timedelta(days=days_window)).strftime("%Y-%m-%d")
         existing = {url: evt for url, evt in existing.items()
@@ -761,6 +803,9 @@ def main():
     config = load_config()
     fmt = (args.format or config.get("format", "Standard")).strip()
     fmt_slug = fmt.lower()
+    global URL_SLUG, DAYS_WINDOW
+    URL_SLUG = re.sub(r"[^a-z0-9]+", "-", fmt_slug).strip("-")
+    DAYS_WINDOW = int(config.get("mtgo_days_window", 45))
 
     # Route data + output to this format's folder (env var, else workspace
     # manifest, else script dir) so a by-hand run sorts correctly.
@@ -769,7 +814,7 @@ def main():
 
     # Standard keeps the original filenames; other formats are tagged so two
     # formats never collide in a shared folder.
-    tag = "" if fmt_slug == "standard" else f"{fmt_slug}_"
+    tag = "" if fmt_slug == "standard" else f"{URL_SLUG.replace('-', '_')}_"
     OUT_5_0    = os.path.join(DATA_DIR, f"mtgo_{tag}5-0_latest.json")
     OUT_CHALL  = os.path.join(DATA_DIR, f"mtgo_{tag}challenge_latest.json")
     OUT_LOG    = os.path.join(DATA_DIR, f"mtgo_{tag}deck_log.csv")
@@ -862,12 +907,16 @@ def main():
         if not use_goldfish:
             print(f"\n=== MTGO.com — {fmt} events ===")
             mtgo_events = fetch_mtgo_site_events(page, since_date)
+            if args.until:
+                mtgo_events = [e for e in mtgo_events
+                               if not e.get("date") or e["date"] <= args.until]
+                print(f"  {len(mtgo_events)} event(s) on or before {args.until}")
 
             if not mtgo_events:
                 print("  MTGO.com returned nothing — falling back to MTGGoldfish")
                 use_goldfish = True
             else:
-                for evt in mtgo_events[:20]:
+                for evt in mtgo_events[:int(config.get("mtgo_max_events", 20))]:
                     decks = fetch_mtgo_site_decklists(page, evt["url"])
                     if not decks:
                         continue

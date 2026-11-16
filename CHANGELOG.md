@@ -1,5 +1,81 @@
 # Changelog
 
+## 2.1.0 - 2026-11-16
+
+Duel Commander is a tracked format. The first pull, 2026-08-15 to
+2026-11-15, holds 833 decklists: 200 paper decks from 9 mtgtop8 events, 393
+MTGO 5-0 league lists from 89 leagues, and 40 lists from 2 MTGO Challenge 16s.
+
+- **`fetch-mtgtop8-events` (new).** Pulls every event in an mtgtop8
+  metagame window, with rank, player, commander(s) and the full list for
+  each deck. It is the paper source for Duel Commander, because that scene
+  lives on mtgtop8, not melee. It merges by event id, and it exits 1 when
+  it parses no decks.
+- **`fetch-mtgo-json` (new).** Gets MTGO decklists over plain HTTP.
+  mtgo.com embeds each event as `window.MTGO.decklists.data` in the
+  server-rendered page, and the month listings at `/decklists/YYYY/MM` are
+  plain anchors.
+  - It takes about 1s per event when mtgo.com is answering, against 5 to
+    30s through Playwright.
+  - It skips events already on file and writes after every event, so a
+    killed run keeps what it got.
+  - Challenges get their rank and W-L from `final_rank`, `standings` and
+    `winloss`.
+  - In a commander format the deck name is the command zone.
+  - An empty or throttled page counts as "no data", never as an event with
+    zero decks.
+- **`build-mtgtop8-baseline` reads commander formats.**
+  - The commander meta list isn't in the format page. It loads from
+    `/cEDH_decks` over XHR, and gives each share in per-mille, so the
+    60-card parser found nothing there and exited.
+  - It now reads `/cEDH_decks`, and its decklist parser keeps the command
+    zone (exported under "Sideboard").
+  - `FORMAT_META` sets a per-format metagame window (Duel Commander: 130,
+    "Last Major Events (3 Months)"), and `--meta` overrides it for one run.
+- **`fetch-mtgo` works outside Standard and past the current month.**
+  - The anchor selector was hardcoded to `/decklist/standard`, and the bare
+    listing only shows the current month. A 3-month back-fill stopped at
+    the 1st and still exited 0.
+  - It now uses the format's slug and walks every month since `--since`.
+  - New `--until` flag. The 20-event cap and the 45-day prune come from
+    `mtgo_max_events` and `mtgo_days_window` in the config.
+  - Non-Standard file tags no longer contain a space.
+- **`build-card-pool` asks Scryfall for `legal:duel`.** That legality key
+  also applies the Duel Commander committee's ban list, which
+  `config/bans.json` doesn't carry.
+- **The Duel Commander ban list is in `config/bans.json`.** The DC
+  committee owns it, not Wizards, and publishes it at
+  duelcommander.org/banlist.
+  - The 2026-07-27 entry carries the whole published list: 80 cards banned
+    in deck plus 7 banned for content, 27 banned as commander, and 1 banned
+    as companion. A banned-as-commander card is legal in the 99, so it sits
+    in its own key and never in `banned`, which every validator reads as
+    banned outright. A test pins that.
+  - The 2026-05-25 entry records the experimental unbans of Emry, Najeela
+    and Winota.
+- **`check-dc-banlist` (new)** compares the live page to that entry and
+  exits 2 when the committee has moved past it. It never edits `bans.json`.
+  With `--audit` it checks every scraped deck: the first pull's 633 decks
+  were clean.
+- **`setup_workspace.py` writes scrape scripts that work for Duel
+  Commander.**
+  - The scripts used to pass `--format Duel Commander` unquoted, so the
+    fetchers saw `--format Duel`.
+  - The format is now always quoted.
+  - Each format can name its own steps (`FORMAT_STEPS`) and starting config
+    (`FORMAT_CONFIG`). Duel Commander's script runs the ban check, card
+    pool, mtgtop8 events, baseline, `fetch-mtgo-json` and melee, with a
+    13-week window.
+- **The new fetchers write run notes like `fetch-mtgo` does**:
+  `mtgo_<tag>deck_log.md` and `mtgtop8_<fmt>_event_log.md` in the insights
+  folder, through `ingest/run_notes.py`.
+- `fetch-mtgo-json` and `fetch-mtgtop8-events` resolve their folders through
+  `core.paths`, like every other command. A draft of 2.1.0 fell back to the
+  module's own folder.
+
+**Known gap:** `fetch-melee` hasn't been run for Duel Commander. It runs a
+visible browser and couldn't run in the sandbox.
+
 ## 2.0.1 - 2026-10-28
 
 The 2026-10-26 scheduled run exited 0 at every step and said "finished

@@ -59,7 +59,7 @@ for _stream in (sys.stdout, sys.stderr):
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO_DIR, "src"))
 
-KNOWN_FORMATS = ["Standard", "Modern", "Pioneer", "Legacy", "Pauper", "Vintage"]
+KNOWN_FORMATS = ["Standard", "Modern", "Pioneer", "Legacy", "Pauper", "Vintage", "Duel Commander"]
 
 SCRAPE_SUBDIRS = ["baselines"]
 INSIGHT_SUBDIRS = ["Archetypes", "Snapshots", "transcripts"]
@@ -176,6 +176,35 @@ def choose_formats():
         print("  Pick at least one format.")
 
 
+# What a format's scrape script runs, in order: (command, extra args, forward
+# the script's own arguments, advisory). An advisory step can exit non-zero
+# without stopping the rest (its exit 2 means "look at this", not "broken").
+DEFAULT_STEPS = [
+    ("fetch-melee", [], True, False),
+    ("fetch-mtgo", [], True, False),
+]
+FORMAT_STEPS = {
+    # Duel Commander's paper scene is on mtgtop8, not melee, and its MTGO
+    # history is only reachable fast over plain HTTP. The ban list is the DC
+    # committee's, checked against config/bans.json first.
+    "Duel Commander": [
+        ("check-dc-banlist", ["--audit"], False, True),
+        ("build-card-pool", [], False, False),
+        ("fetch-mtgtop8-events", [], False, False),
+        ("build-mtgtop8-baseline", ["--max-archetypes", "60", "--decks-per-archetype", "3"], False, False),
+        ("fetch-mtgo-json", [], True, False),
+        ("fetch-melee", [], False, False),
+    ],
+}
+
+# Per-format starting config, over the defaults in write_format_config.
+FORMAT_CONFIG = {
+    # Far fewer events than Standard, so a 3-month window, and room for the
+    # ~90 daily leagues that window holds.
+    "Duel Commander": {"weeks_window": 13, "mtgo_days_window": 100, "mtgo_max_events": 150},
+}
+
+
 def build_tree(root, fmt):
     fmt_dir = os.path.join(root, fmt)
     scrapes = os.path.join(fmt_dir, "scrapes")
@@ -199,15 +228,23 @@ def write_format_config(scrapes, fmt):
         "format": fmt,
         "weeks_window": 8,
     }
+    cfg.update(FORMAT_CONFIG.get(fmt, {}))
     with open(cfg_path, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
 
 
 
-def write_runners(fmt_dir, scrapes, insights, fmt):
-    """Write scrape scripts that set the env vars and call the pipeline."""
-    py = sys.executable
-    mtg = os.path.join(REPO_DIR, "mtg.py")
+def write_runners(fmt_dir, scrapes, insights, fmt, py=None, mtg=None):
+    """Write scrape scripts that set the env vars and call the pipeline.
+
+    py and mtg default to this interpreter and this checkout. Pass them to
+    write scripts for another machine (say "python" and a path that resolves
+    there). The format is always quoted: "Duel Commander" has a space, and
+    before 2.1.0 the scripts passed it bare, so the fetchers saw --format Duel.
+    """
+    py = py or sys.executable
+    mtg = mtg or os.path.join(REPO_DIR, "mtg.py")
+    steps = FORMAT_STEPS.get(fmt, DEFAULT_STEPS)
 
     # Windows .bat
     bat = os.path.join(fmt_dir, "scrape.bat")
@@ -217,11 +254,11 @@ def write_runners(fmt_dir, scrapes, insights, fmt):
         f.write(f'set "MTG_OUTPUT_DIR={insights}"\r\n')
         f.write(f'set "MTG_FORMAT={fmt}"\r\n')
         f.write("REM Extra flags after the script name (e.g. --since 2026-05-01,\r\n")
-        f.write("REM --dry-run) are forwarded to BOTH fetchers below.\r\n")
-        f.write("echo Scraping melee.gg for %MTG_FORMAT% ...\r\n")
-        f.write(f'"{py}" "{mtg}" fetch-melee --format {fmt} %*\r\n')
-        f.write("echo Scraping MTGO for %MTG_FORMAT% ...\r\n")
-        f.write(f'"{py}" "{mtg}" fetch-mtgo --format {fmt} %*\r\n')
+        f.write("REM --dry-run) are forwarded to the fetchers marked below.\r\n")
+        for n, (cmd, extra, fwd, _advisory) in enumerate(steps, 1):
+            f.write(f"echo [{n}/{len(steps)}] {cmd} for %MTG_FORMAT% ...\r\n")
+            args = "".join(f" {a}" for a in extra) + (" %*" if fwd else "")
+            f.write(f'"{py}" "{mtg}" {cmd} --format "{fmt}"{args}\r\n')
         f.write("echo Done. Data is in %MTG_DATA_DIR%\r\n")
         f.write("pause\r\n")
 
@@ -234,11 +271,12 @@ def write_runners(fmt_dir, scrapes, insights, fmt):
         f.write(f'export MTG_OUTPUT_DIR="{insights}"\n')
         f.write(f'export MTG_FORMAT="{fmt}"\n')
         f.write('# Extra flags after the script name (e.g. --since 2026-05-01,\n')
-        f.write('# --dry-run) are forwarded to BOTH fetchers below.\n')
-        f.write('echo "Scraping melee.gg for $MTG_FORMAT ..."\n')
-        f.write(f'"{py}" "{mtg}" fetch-melee --format {fmt} "$@"\n')
-        f.write('echo "Scraping MTGO for $MTG_FORMAT ..."\n')
-        f.write(f'"{py}" "{mtg}" fetch-mtgo --format {fmt} "$@"\n')
+        f.write('# --dry-run) are forwarded to the fetchers marked below.\n')
+        for n, (cmd, extra, fwd, advisory) in enumerate(steps, 1):
+            f.write(f'echo "[{n}/{len(steps)}] {cmd} for $MTG_FORMAT ..."\n')
+            args = "".join(f" {a}" for a in extra) + (' "$@"' if fwd else "")
+            tail = " || true" if advisory else ""
+            f.write(f'"{py}" "{mtg}" {cmd} --format "{fmt}"{args}{tail}\n')
         f.write('echo "Done. Data is in $MTG_DATA_DIR"\n')
     try:
         os.chmod(sh, 0o755)

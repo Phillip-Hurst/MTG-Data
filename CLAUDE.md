@@ -50,10 +50,12 @@ down.
 melee.gg ──> fetch-melee ──> melee_<fmt>_<id>_pairings.csv   <- source of truth
                               melee_<fmt>_<id>_standings.csv
                               melee_deck_cache.json
-MTGO     ──> fetch-mtgo  ──> mtgo_challenge_latest.json
-                              mtgo_5-0_latest.json
+MTGO     ──> fetch-mtgo       ──> mtgo_<tag>challenge_latest.json
+         ──> fetch-mtgo-json       mtgo_<tag>5-0_latest.json   (tag empty for Standard)
 mtgtop8  ──> build-mtgtop8-baseline ──> archetype_refs.json
                                         baselines/meta_baseline_mtgtop8_<fmt>.json
+         ──> fetch-mtgtop8-events   ──> mtgtop8_<fmt>_events.json, _standings.csv
+duelcommander.org ──> check-dc-banlist  compares config/bans.json, --audit checks the decks
                                    |
                         validate-events   judges each event, renames the losers
                         audit-refs        checks the references are in-era and distinct

@@ -53,6 +53,16 @@ def load_config():
         return {}
 
 
+# Scryfall's legality key where it isn't just the lower-cased format name.
+# `legal:duel` also applies the Duel Commander committee's ban list, which
+# bans.json doesn't carry.
+SCRYFALL_KEYS = {"duel commander": "duel"}
+
+
+def scryfall_key(fmt):
+    return SCRYFALL_KEYS.get(fmt.lower(), fmt.lower())
+
+
 def pool_path(fmt, data_dir):
     return os.path.join(data_dir, f"card_pool_{fmt.lower()}.json")
 
@@ -137,7 +147,7 @@ def fetch_pool(fmt):
     extra: the cards are already in hand, and the alternative is a second full
     crawl the first time somebody asks about two-drops.
     """
-    query = f"legal:{fmt.lower()}"
+    query = f"legal:{scryfall_key(fmt)}"
     url = f"{SCRYFALL_SEARCH}?{urllib.parse.urlencode({'q': query, 'unique': 'cards'})}"
     names = set()
     attrs = {}
@@ -198,7 +208,7 @@ def build(fmt, data_dir, max_age_days=14, quiet=False):
     payload = {
         "format": fmt,
         "fetched": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "source": f"{SCRYFALL_SEARCH}?q=legal:{fmt.lower()}",
+        "source": f"{SCRYFALL_SEARCH}?q=legal:{scryfall_key(fmt)}",
         "count": len(names),
         # `cards` stays a flat list of names. validate_events.py reads it that
         # way on every run, and Phill's 2026-09-07 constraint was to add the
