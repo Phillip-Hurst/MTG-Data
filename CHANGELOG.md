@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.2.2 - 2026-12-18
+
+`deck-sim` plays impending and Overlord of the Balemurk.
+
+- **Impending is read from oracle text.** When the full cost isn't
+  affordable, the card is cast for its impending cost. It enters as a
+  non-creature with N time counters, loses one at each of its controller's
+  end steps, and becomes the creature when the last one comes off. Creature
+  removal, sweepers and combat ignore it until then.
+- **Overlord of the Balemurk** mills four when it enters or attacks, then
+  returns the best non-Avatar creature card from the graveyard to hand.
+- The opposing Overlords in the Duel Commander pools (Mistmoors, Boilerbilges)
+  now impend too. That moved two matchups by 0.1 points.
+
 ## 2.2.1 - 2026-12-18
 
 `deck-sim` now plays five cards it used to treat as blanks or plain bodies.

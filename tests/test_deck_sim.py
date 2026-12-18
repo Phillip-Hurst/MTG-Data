@@ -278,3 +278,25 @@ def test_dark_matter_manipulator_mills_three_on_entry():
     g.us.lib = [engine.card_for("Island", "B") for _ in range(10)]
     g.enter(g.us, engine.card_for("Dark Matter Manipulator", "B"), g.op)
     assert len(g.us.gy) == 3
+
+
+def test_overlord_impends_for_two_and_returns_a_creature():
+    g = engine.Game({"cards": ["Swamp"] * 60, "commander": None, "ident": "B"}, None, formats.profile("Standard"), 0)
+    P = g.us
+    P.turn = 2
+    P.lib = [engine.card_for("Grizzly Bears", "B")] + [engine.card_for("Swamp", "B") for _ in range(10)]
+    ov = engine.card_for("Overlord of the Balemurk", "B")
+    P.hand = [ov]
+    r = engine.castable(P, ov, ["B", "B"])
+    assert r and r[2] == "impending"
+    g.cast(P, ov, ["B", "B"], g.op)
+    perm = next(b for b in P.board if b["card"]["face"] == "Overlord of the Balemurk")
+    assert not perm["card"]["creature"] and perm["card"]["time"] == 5
+    assert any(x["face"] == "Grizzly Bears" for x in P.hand)        # milled, then returned
+    for _ in range(4):
+        g.take_turn(P, g.op)          # a time counter comes off at each of our end steps
+    perm = next(b for b in P.board if b["card"]["face"] == "Overlord of the Balemurk")
+    assert not perm["card"]["creature"] and perm["card"]["time"] == 1
+    g.take_turn(P, g.op)
+    perm = next(b for b in P.board if b["card"]["face"] == "Overlord of the Balemurk")
+    assert perm["card"]["creature"] and (perm["p"], perm["t"]) == (5, 5)

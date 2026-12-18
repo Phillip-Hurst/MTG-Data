@@ -194,6 +194,9 @@ def build_card(name, ident):
     if m:
         c["pitch"] = m.group(1)[0].upper() if m.group(1) != "blue" else "U"
         c["pitch_sorcery_speed"] = not c["instant"]
+    m = re.search(r"Impending (\d+)\s*\u2014\s*((?:\{[^}]+\})+)", f.get("text", ""))
+    if m:
+        c["impending"] = (int(m.group(1)), parse_cost(m.group(2)))
     m = re.search(r"Evoke (\{[^—\n(]+\})", f.get("text", ""))
     if m:
         c["evoke"] = parse_cost(m.group(1))
@@ -408,6 +411,7 @@ SPECIAL = {
     "Malcolm, Alluring Scoundrel": dict(hit_loot=True),
     "Dark Matter Manipulator": dict(etb_mill=3, gy_power=True),
     "Vivi's Persistence": dict(ping_token=True),
+    "Overlord of the Balemurk": dict(balemurk=True),
     "Fable of the Mirror-Breaker": dict(etb_token=(2, 2)),
     "Orcish Bowmasters": dict(etb_token=(1, 1)),
     "Baleful Strix": dict(etb_draw=1),
@@ -580,6 +584,11 @@ def castable(P, c, srcs, from_cmd=False, opp_turn=False):
             return (r[0], r[1], "evoke")
     g, pips = cost_of(P, c, from_cmd, opp_turn)
     r = can_pay(srcs, g, pips, c["inst_sorc"], P.life, P.floor)
+    if r is None and c.get("impending"):
+        ig, ipips = c["impending"][1]
+        ri = can_pay(srcs, ig, ipips, False, P.life, P.floor)
+        if ri:
+            return (ri[0], ri[1], "impending")
     if r:
         return (r[0], r[1], "normal")
     return None
@@ -924,6 +933,8 @@ class Game:
     # ---- permanents
     def enter(s, P, c, opp, sick=True, quiet=False, cmd=False, escaped=False):
         sp = SPECIAL.get(c["face"], {})
+        if sp.get("balemurk"):
+            s.balemurk(P)
         if sp.get("etb_mill"):
             for _ in range(min(sp["etb_mill"], len(P.lib))):
                 P.gy.append(P.lib.pop(0))
@@ -1020,6 +1031,16 @@ class Game:
                 loyalty=None,
             )
         )
+
+    def balemurk(s, P):
+        """Overlord of the Balemurk: mill four, return a non-Avatar creature card to hand."""
+        for _ in range(min(4, len(P.lib))):
+            P.gy.append(P.lib.pop(0))
+        cr = [x for x in P.gy if x["creature"] and "Avatar" not in x.get("sub", ())]
+        if cr:
+            b = max(cr, key=lambda x: threat_value(x))
+            P.gy.remove(b)
+            P.hand.append(b)
 
     def persistence(s, P):
         """Vivi's Persistence: when your commander enters or attacks, pay {2} to return it to hand."""
@@ -1191,6 +1212,10 @@ class Game:
             else:
                 P.gy.append(c)
             return srcs, True
+        if mode == "impending":
+            c = dict(
+                c, creature=False, types=tuple(t for t in c["types"] if t != "Creature"), orig=c, time=c["impending"][0]
+            )
         s.resolve(P, c, opp, from_cmd, evoked=(mode in ("evoke", "pitch") and c["creature"]))
         return srcs, True
 
@@ -1410,6 +1435,8 @@ class Game:
                 s.discard_worst(A, 1)
             if a["cmd"]:
                 s.persistence(A)
+            if SPECIAL.get(nm, {}).get("balemurk"):
+                s.balemurk(A)
             s.say(A.name, a["card"]["face"], "hits for", dmg)
 
     def on_attack_value(s, A, a):
@@ -1517,6 +1544,12 @@ class Game:
         P.untapped = srcs
         s.removal_window(opp, P)
         s.combat(P, opp)
+        for b in P.board:
+            if b["card"].get("time"):
+                b["card"] = dict(b["card"], time=b["card"]["time"] - 1)
+                if b["card"]["time"] == 0:
+                    b["card"] = b["card"]["orig"]
+                    b["p"], b["t"] = b["card"]["p"], b["card"]["tough"]
         # end step: opponent instant-speed removal and flash plays with what they kept up
         s.end_step(opp, P)
         if P.monarch:

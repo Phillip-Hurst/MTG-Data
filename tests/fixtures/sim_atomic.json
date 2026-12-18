@@ -1199,5 +1199,43 @@
     "vintage": "Legal"
    }
   }
+ ],
+ "Overlord of the Balemurk": [
+  {
+   "name": "Overlord of the Balemurk",
+   "manaCost": "{3}{B}{B}",
+   "manaValue": 5.0,
+   "types": [
+    "Enchantment",
+    "Creature"
+   ],
+   "subtypes": [
+    "Avatar",
+    "Horror"
+   ],
+   "supertypes": [],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "keywords": [
+    "Impending",
+    "Mill"
+   ],
+   "text": "Impending 5—{1}{B} (If you cast this spell for its impending cost, it enters with five time counters and isn't a creature until the last is removed. At the beginning of your end step, remove a time counter from it.)\nWhenever this permanent enters or attacks, mill four cards, then you may return a non-Avatar creature card or a planeswalker card from your graveyard to your hand.",
+   "power": "5",
+   "toughness": "5",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
  ]
 }
