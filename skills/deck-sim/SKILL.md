@@ -1,0 +1,113 @@
+---
+name: deck-sim
+description: Simulate the user's own Magic deck in any two-player constructed format, either against the format's top decks or alone (a goldfish), and compare versions of the list or ways of playing it. Reads a Moxfield, MTGO or Arena text export, checks it is legal, builds opponents from the real tournament lists this plugin scrapes, and plays thousands of seeded games with land drops, a response window for counters, removal, sweepers and simple combat. Use when the user wants to know how their list plays, whether a swap helps, how often they hit land drops or cast their commander on curve, which matchups are worst, or whether tapping out or holding up mana works better. Trigger on phrasings like "simulate my deck", "run 1000 hands", "goldfish this list", "test this swap", "is Spell Snare better than Force Spike in my deck", "how does my deck do against the top decks", "how often do I hit my land drops", "run it to turn 10", "should I tap out or hold up counters", or a decklist paired with a sim, test, or comparison.
+---
+
+# deck-sim
+
+One job: play the user's list many times and say what changes when a card or a
+play policy changes.
+
+It doesn't predict match results. The opponents play simple rules and don't
+combo off, so it's only good for comparing one version of the list against
+another. Say that every time a win rate appears.
+
+## Related skills in this plugin
+
+| Skill | What it's for | Hand off when |
+|---|---|---|
+| `mtg-tournament-analysis` | Meta share, win rates, matchup matrices and card-level signal across the field | The user wants to know what the field is, not how their list plays in it. It's also the source of truth for which decks are "top": deck-sim reads the same scrapes, so run the analysis first if the scrape is old |
+| `deck-check` | Gives mislabeled or unnamed decks the right archetype name | Standard and other 60-card pools are grouped by archetype name, so a pool full of "Unknown" means `deck-check` should run before this does |
+| `vod-review` | Reviews the user's real games | The question moves from "how does this list play" to "how did I play it". The sim shows how often an answer was up; only a review shows whether it was used well |
+| `rules-check` | Quotes the Comprehensive Rules | An interaction the sim relies on needs a ruling, for example whether Wash Away can counter a commander. Never settle one from memory |
+
+`mtg-price-check` prices a Moxfield binder against Face to Face Games. It is a
+separate skill and does not ship in this plugin, so point the user at it by name
+rather than assuming it is installed.
+
+---
+
+## Run it
+
+```bash
+python mtg.py deck-sim --format "Duel Commander" --deck my_list.txt
+python mtg.py deck-sim --format Modern --deck list.txt --swap "Spell Pierce -> Spell Snare"
+python mtg.py deck-sim --format Standard --deck list.txt --goldfish --games 10000
+python mtg.py deck-sim --format "Duel Commander" --deck list.txt --policy both --turns 10 --trace 3
+```
+
+| Flag | What it does |
+|---|---|
+| `--format` | Standard, Pioneer, Modern, Legacy, Vintage, Pauper, Premodern, Duel Commander. Commander and cEDH are four-player, so they run `--goldfish` only |
+| `--deck` | The text export. A Moxfield plain export puts the commander after a blank line at the end, and that's read correctly. Otherwise pass `--commander` |
+| `--swap 'OUT -> IN'` | A variant. Repeat it for several. Each swap goes into the same library slot, so every variant sees the same shuffles |
+| `--policy` | `greedy` taps out every turn. `hold` keeps counter mana up once a threat is down. `both` runs the two side by side |
+| `--goldfish` | No opponent. Reports mulligans, land drops, threat timing and the commander on curve |
+| `--games`, `--turns` | 1,000 games and 10 turns by default. 10,000 games settles a 1-point difference between variants |
+| `--opponents`, `--min-lists`, `--since` | The top N pools, the smallest pool worth playing, and the date opponents' lists start (the era start by default) |
+| `--pool` | A JSON pool to use instead of the scrapes: `{name: [{id, cards, commander}]}` |
+| `--trace K` | Writes K turn-by-turn games per matchup into the report. Read a few before trusting a number |
+
+It writes `[C] deck-sim <deck> <date>.md` and `deck_sim_<deck>_<date>.json` to
+the format's insights folder. The exit code is 0 when it ran, 1 when it couldn't,
+and 2 when it found a problem: an illegal deck, or no opponents to play.
+
+## Before running
+
+1. **Check the era** (`python mtg.py era`). Opponents come from lists since the
+   era start. If `config/bans.json` is behind a ban, the pool includes decks
+   that can't be registered anymore. In Duel Commander, run
+   `python mtg.py check-dc-banlist` first.
+2. **Check the scrape is fresh.** `fetch-mtgo-json` and `fetch-mtgtop8-events`
+   feed the pools. If the newest list is weeks old, say so.
+3. **Verify every card you write about on Scryfall** (the plugin's hard rule 1).
+   The sim's card data comes from MTGJSON, and the report quotes it, but a claim
+   in your write-up still needs checking.
+
+## What it models, and what it doesn't
+
+Models:
+
+- London mulligan, keeping 2 to 5 lands with a cheap spell.
+- Land entry rules read from oracle text: shocks, fetches, checklands, fastlands, pathways, MDFCs, bouncelands.
+- Commander tax.
+- A response window on every spell, with counters' real restrictions (mana value, colour, "not cast from its owner's hand", soft counters the caster can pay for).
+- Instant removal before combat and at the end step, and sweepers when they kill more of the opponent's board.
+- Evoke and pitch costs, delve, and "costs {N} less" clauses.
+- Simple combat with evasion, deathtouch, lifelink and monarch.
+
+Doesn't model:
+
+- Sideboarded games: it plays game 1 only.
+- Multiplayer.
+- Partner commanders.
+- Counter wars past one layer.
+- Combat tricks and bluffs.
+- Opposing combo kills, and Uro or Phlage escape loops. Win rates against combo and control decks come out too high because of this.
+
+Planeswalkers use simplified abilities. A card the tagger can't read plays as a
+plain permanent. Read the traces when a result looks odd.
+
+## Reading the numbers
+
+- **Compare variants against each other; never quote a win rate as a prediction.**
+  "Spell Snare counters Phelia 2.8 points more often" is a finding. "You win 49%"
+  isn't one.
+- **A single swap moves numbers by fractions of a point**, because one card is in
+  about 1 opening draw in 10. Use 10,000 games before calling a difference
+  under 1 point real.
+- **Field numbers are weighted by meta share** among the pools played, not by the
+  whole format.
+- **Goldfish land and mulligan numbers are the most reliable output**, because they
+  depend on the fewest heuristics. Matchup numbers depend on the most.
+
+## Tests
+
+`tests/test_deck_sim.py` pins the checks the method passed before anyone read
+a number from it:
+
+- The land reader agrees with a hand-built manabase table.
+- The mulligan rate matches an exact hypergeometric count.
+- The same seeds give the same numbers.
+- A same-slot swap changes nothing else.
+- An illegal deck exits 2 without writing anything.

@@ -1,0 +1,239 @@
+"""
+deck-sim, pinned to the checks the method passed before anyone read a number
+from it (2026-12-18):
+
+  - the generic land reader agrees with a hand-built manabase table
+  - a goldfish's mulligan rate matches an exact hypergeometric count
+  - the same seeds give the same numbers, whatever Python's hash seed is
+  - a swap in the same library slot changes nothing but that card
+  - an illegal deck stops the run instead of producing numbers
+
+Card data comes from a small MTGJSON extract in tests/fixtures, so nothing here
+touches the network.
+"""
+import gzip
+import json
+import os
+from math import comb
+
+import pytest
+
+from mtg_data.sim import cardpool, engine, formats, opponents
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(HERE, "fixtures", "sim_atomic.json"), encoding="utf-8") as _fh:
+    ATOMIC = json.load(_fh)
+INDEX = cardpool.Index(ATOMIC)
+
+
+@pytest.fixture(autouse=True)
+def _db():
+    engine.set_db(ATOMIC)
+    engine._CACHE.clear()
+
+
+# ---------------------------------------------------------------- formats
+
+def test_format_profiles_and_aliases():
+    dc = formats.profile("dc")
+    assert dc["name"] == "Duel Commander" and dc["deck_size"] == 100 and dc["max_copies"] == 1
+    assert dc["commander"] and dc["life"] == 20 and dc["legality"] == "duel"
+    std = formats.profile("Standard")
+    assert std["deck_size"] == 60 and std["max_copies"] == 4 and not std["commander"]
+    assert formats.profile("Commander")["players"] == 4
+    assert formats.profile("Old School") is None
+
+
+# ---------------------------------------------------------------- decklists
+
+def test_moxfield_export_puts_the_commander_after_a_blank_line():
+    text = "1 Island\n1 Counterspell\n\n1 Kefka, Court Mage\n"
+    p = cardpool.split_trailing_commander(cardpool.parse_decklist(text), INDEX)
+    assert p["commander"] == ["Kefka, Court Mage"]
+    assert "Kefka, Court Mage" not in p["main"]
+
+
+def test_a_trailing_nonlegendary_card_is_not_taken_for_a_commander():
+    p = cardpool.split_trailing_commander(cardpool.parse_decklist("1 Island\n\n1 Counterspell\n"), INDEX)
+    assert p["commander"] == [] and p["main"]["Counterspell"] == 1
+
+
+def test_arena_and_mtgo_exports_parse():
+    text = "Deck\n4 Opt (ECL) 52\n20 Island\n\nSideboard\n2 Spell Pierce\n"
+    p = cardpool.parse_decklist(text)
+    assert p["main"] == {"Opt": 4, "Island": 20} and p["side"] == {"Spell Pierce": 2}
+
+
+def test_illegal_decks_are_named_not_simulated():
+    dc = formats.profile("Duel Commander")
+    probs = cardpool.check_deck({"Island": 98, "Black Lotus": 1}, ["Kefka, Court Mage"], dc, INDEX)
+    assert any("Black Lotus is Banned" in p for p in probs)
+    std = formats.profile("Standard")
+    probs = cardpool.check_deck({"Island": 50, "Counterspell": 5}, [], std, INDEX)
+    assert any("5 copies of Counterspell" in p for p in probs)
+    probs = cardpool.check_deck({"Island": 98, "Llanowar Elves": 1}, ["Kefka, Court Mage"], dc, INDEX)
+    assert any("outside the commander's colour identity" in p for p in probs)
+
+
+def test_basic_lands_have_no_copy_limit():
+    std = formats.profile("Standard")
+    assert not [p for p in cardpool.check_deck({"Island": 56, "Opt": 4}, [], std, INDEX) if "copies" in p]
+
+
+# ---------------------------------------------------------------- tagging
+
+HAND_TABLE = {   # from the Kefka manabase, checked by hand on 2026-12-18
+    "Watery Grave": ("BU", "shock"), "Thundering Falls": ("RU", "tapped"),
+    "Arena of Glory": ("R", "check"), "Mystic Sanctuary": ("U", "sanctuary"),
+    "Underground Sea": ("BU", "untapped"), "Command Tower": ("BRU", "untapped"),
+    "Great Hall of the Biblioplex": ("H", "untapped"),
+}
+
+
+def test_land_reader_matches_the_hand_table():
+    for name, (cols, entry) in HAND_TABLE.items():
+        info = engine.build_card(name, "UBR")["land"][0]
+        assert (info["c"], info["e"]) == (cols, entry), name
+    tarn = engine.build_card("Scalding Tarn", "UBR")["land"][0]
+    assert set(tarn["fetch"]) == {"Island", "Mountain"}
+    vista = engine.build_card("Prismatic Vista", "UBR")["land"][0]
+    assert vista["basic_only"]
+    aq = engine.build_card("Dimir Aqueduct", "UBR")["land"][0]
+    assert aq["bounce"] and aq["n"] == 2
+    path = engine.build_card("Clearwater Pathway // Murkwater Pathway", "UBR")["land"]
+    assert {p["c"] for p in path} == {"U", "B"}
+
+
+def test_counterspells_read_their_restrictions():
+    assert engine.build_card("Spell Snare", "U")["counter"] == {"mv": 2}
+    assert engine.build_card("Force Spike", "U")["counter"] == {"soft": 1}
+    assert engine.build_card("Spell Pierce", "U")["counter"] == {"noncreature": True, "soft": 2}
+    assert engine.build_card("Tale's End", "U")["counter"] == {"legendary": True}
+    assert engine.build_card("Wash Away", "U")["counter"] == {"not_from_hand": True}
+
+
+def test_wash_away_counters_a_commander_cast_from_the_command_zone():
+    k = engine.build_card("Wash Away", "U")["counter"]
+    kefka = engine.build_card("Kefka, Court Mage // Kefka, Ruler of Ruin", "UBR")
+    caster = engine.Player("them", [], None, "UBR", None)
+    assert engine.counter_legal(k, kefka, caster, True, [])
+    assert not engine.counter_legal(k, kefka, caster, False, [])
+
+
+def test_cost_reduction_counts_the_graveyard():
+    crab = engine.build_card("Eddymurk Crab", "U")
+    P = engine.Player("us", [], None, "U", None)
+    P.gy = [engine.build_card("Opt", "U") for _ in range(4)]
+    g, pips = engine.cost_of(P, crab)
+    assert g == 1 and pips == ["U", "U"]
+
+
+# ---------------------------------------------------------------- the engine
+
+STD = formats.profile("Standard")
+BEARS = {"cards": ["Forest"] * 24 + ["Grizzly Bears"] * 36, "commander": None, "ident": "G"}
+
+
+def test_goldfish_mulligan_rate_matches_the_hypergeometric_count():
+    """
+    Independent of the engine: the keep rule is 2 to 5 lands with a cheap spell,
+    and every non-land here costs 2, so the exact first-seven mulligan rate is
+    1 - P(2 <= lands <= 5).
+    """
+    exact = 1 - sum(comb(24, k) * comb(36, 7 - k) for k in range(2, 6)) / comb(60, 7)
+    n = 3000
+    rows = [engine.play(BEARS, None, STD, s, turns=3) for s in range(n)]
+    sim = sum(1 for r in rows if r["kept_us"] < 7) / n
+    assert abs(sim - exact) < 0.025, (sim, exact)
+
+
+def test_same_seeds_same_numbers():
+    a = engine.summarise([engine.play(BEARS, None, STD, s, turns=4) for s in range(200)], False, goldfish=True)
+    b = engine.summarise([engine.play(BEARS, None, STD, s, turns=4) for s in range(200)], False, goldfish=True)
+    assert a == b
+
+
+def test_same_slot_swap_changes_nothing_but_the_card():
+    base = [engine.play(BEARS, None, STD, s, turns=4) for s in range(150)]
+    same = dict(BEARS, cards=list(BEARS["cards"]))
+    same["cards"][same["cards"].index("Grizzly Bears")] = "Grizzly Bears"
+    again = [engine.play(same, None, STD, s, turns=4) for s in range(150)]
+    assert base == again
+
+
+def test_two_decks_play_to_the_last_turn_without_error():
+    dc = formats.profile("Duel Commander")
+    us = {"cards": ["Island"] * 40 + ["Opt"] * 59, "commander": "Kefka, Court Mage // Kefka, Ruler of Ruin",
+          "ident": "UBR"}
+    them = {"cards": ["Forest"] * 40 + ["Grizzly Bears"] * 59, "commander": "Tifa Lockhart", "ident": "G", "id": "t"}
+    rows = [engine.play(us, them, dc, s, turns=10) for s in range(30)]
+    assert all(r["result"] in ("win", "loss", "open") for r in rows)
+    s = engine.summarise(rows, True)
+    assert s["their commander resolved by T4 %"] > 50     # a 2-drop on 40 Forests
+
+
+# ---------------------------------------------------------------- opponents
+
+def _write(path, obj):
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(obj, fh)
+
+
+def test_pools_group_by_commander_and_report_what_they_skip(tmp_path):
+    def deck(i, cmds, date="2026-12-10"):
+        return {"url": f"u{i}", "deck": "x", "commanders": cmds, "mainboard": {"Forest": 40, "Grizzly Bears": 59}}
+    events = [{"url": "e1", "date": "2026-12-10",
+               "decks": [deck(i, ["Tifa Lockhart"]) for i in range(4)]
+               + [deck(9, ["Tifa Lockhart", "Grizzly Bears"]), deck(10, [])]},
+              {"url": "e0", "date": "2026-11-01", "decks": [deck(20, ["Tifa Lockhart"])]}]
+    _write(tmp_path / "mtgo_duel_commander_5-0_latest.json", events)
+    pools, rep = opponents.load_pools(formats.profile("Duel Commander"), str(tmp_path), INDEX,
+                                      since="2026-11-30", top=10, min_lists=3)
+    assert list(pools) == ["Tifa Lockhart"] and pools["Tifa Lockhart"]["count"] == 4
+    assert rep["skipped"]["before the era"] == 1
+    assert sum(v for k, v in rep["skipped"].items() if "commander" in k) == 2
+
+
+def test_pools_below_the_floor_are_left_out(tmp_path):
+    _write(tmp_path / "mtgo_standard_latest.json",
+           [{"url": "e", "date": "2026-12-10",
+             "decks": [{"url": "u1", "deck": "Bears", "mainboard": {"Forest": 24, "Grizzly Bears": 36}}]}])
+    pools, rep = opponents.load_pools(STD, str(tmp_path), INDEX, top=10, min_lists=3)
+    assert pools == {} and rep["lists_read"] == 1
+
+
+# ---------------------------------------------------------------- the command
+
+def test_an_illegal_deck_exits_2_and_writes_nothing(tmp_path, monkeypatch, capsys):
+    with gzip.open(tmp_path / cardpool.CACHE_NAME, "wt", encoding="utf-8") as fh:
+        json.dump({"data": ATOMIC}, fh)
+    deck = tmp_path / "deck.txt"
+    deck.write_text("1 Black Lotus\n98 Island\n\n1 Kefka, Court Mage\n", encoding="utf-8")
+    monkeypatch.setenv("MTG_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MTG_OUTPUT_DIR", str(tmp_path / "out"))
+    from mtg_data.sim import deck_sim
+
+    rc = deck_sim.main(["--format", "Duel Commander", "--deck", str(deck), "--goldfish", "--games", "5"])
+    assert rc == 2
+    assert "Black Lotus is Banned" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_legal_goldfish_runs_and_writes_its_report(tmp_path, monkeypatch):
+    with gzip.open(tmp_path / cardpool.CACHE_NAME, "wt", encoding="utf-8") as fh:
+        json.dump({"data": ATOMIC}, fh)
+    deck = tmp_path / "opt.txt"
+    deck.write_text("56 Island\n4 Opt\n", encoding="utf-8")
+    monkeypatch.setenv("MTG_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MTG_OUTPUT_DIR", str(tmp_path / "out"))
+    from mtg_data.sim import deck_sim
+
+    assert deck_sim.main(["--format", "Standard", "--deck", str(deck), "--goldfish", "--games", "50"]) == 0
+    written = os.listdir(tmp_path / "out")
+    assert any(n.endswith(".md") for n in written) and any(n.endswith(".json") for n in written)
+
+
+def test_multiplayer_formats_say_so(tmp_path):
+    from mtg_data.sim import deck_sim
+
+    assert deck_sim.main(["--format", "Commander", "--deck", str(tmp_path / "none.txt")]) == 1

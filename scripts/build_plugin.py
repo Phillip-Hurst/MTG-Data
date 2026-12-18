@@ -83,6 +83,8 @@ REQUIRED = {
     "deck-check skill": lambda p: p == Path("skills/deck-check/SKILL.md"),
     "vod-review skill": lambda p: p == Path("skills/vod-review/SKILL.md"),
     "rules-check skill": lambda p: p == Path("skills/rules-check/SKILL.md"),
+    "deck-sim skill": lambda p: p == Path("skills/deck-sim/SKILL.md"),
+    "deck-sim engine": lambda p: p == Path("src/mtg_data/sim/engine.py"),
     "rules reference": lambda p: (
         p == Path("skills/rules-check/reference/rules-and-the-stack.md")),
     "command registry": lambda p: p == Path("src/mtg_data/cli.py"),

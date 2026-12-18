@@ -33,8 +33,14 @@ import time
 from datetime import datetime
 
 from mtg_data.core.paths import resolve_data_dir, resolve_output_dir
-from mtg_data.ingest.build_mtgtop8_baseline import (BASE, COMMANDER_CODES, FORMAT_CODES,
-                                                    FORMAT_META, fetch, parse_decklist)
+from mtg_data.ingest.build_mtgtop8_baseline import (
+    BASE,
+    COMMANDER_CODES,
+    FORMAT_CODES,
+    FORMAT_META,
+    fetch,
+    parse_decklist,
+)
 from mtg_data.ingest.run_notes import append_run_note
 
 EVENT_ROW_RE = re.compile(
@@ -68,7 +74,7 @@ def list_events(code, meta):
     i = page.find("LAST 20 EVENTS")
     seg = page[i:] if i >= 0 else page
     out, seen = [], set()
-    for e_id, f, name, d in EVENT_ROW_RE.findall(seg):
+    for e_id, _f, name, d in EVENT_ROW_RE.findall(seg):
         if e_id in seen:
             continue
         seen.add(e_id)

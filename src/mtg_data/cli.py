@@ -82,6 +82,10 @@ STAGES = {
         ("update-archetypes", "mtg_data.analyze.update_archetypes",
          "Write matchup data into archetype notes and a meta snapshot"),
     ],
+    "simulate": [
+        ("deck-sim", "mtg_data.sim.deck_sim",
+         "Play your list against the format's top decks, or goldfish it"),
+    ],
     "review": [
         ("untapped-log", "mtg_data.review.untapped_log",
          "Pull Arena match logs from untapped.gg and parse them"),

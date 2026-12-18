@@ -15,6 +15,7 @@ answer survives being challenged.
 | `vod-review` | Reviews your own games and finds the decisions that decided them | The question is "was that the right play" rather than "was that play legal" |
 | `mtg-tournament-analysis` | Meta share, win rates, matchup matrices, card-level signal | The question turns into what's good in the format rather than what's legal in it |
 | `deck-check` | Assigns the right archetype name and pushes it into the win-rate data | A deck needs naming before anything else can proceed |
+| `deck-sim` | Simulates the user's list against the top decks and compares swaps | The user wants to know how often an interaction comes up in their games, rather than how it resolves |
 
 `mtg-price-check` prices a Moxfield binder against Face to Face Games. It is a
 separate skill and does not ship in this plugin, so point the user at it by name

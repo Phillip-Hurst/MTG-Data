@@ -1,0 +1,1038 @@
+{
+ "Forest": [
+  {
+   "name": "Forest",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [
+    "Forest"
+   ],
+   "supertypes": [
+    "Basic"
+   ],
+   "colors": [],
+   "colorIdentity": [
+    "G"
+   ],
+   "text": "({T}: Add {G}.)",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Island": [
+  {
+   "name": "Island",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [
+    "Island"
+   ],
+   "supertypes": [
+    "Basic"
+   ],
+   "colors": [],
+   "colorIdentity": [
+    "U"
+   ],
+   "text": "({T}: Add {U}.)",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Mountain": [
+  {
+   "name": "Mountain",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [
+    "Mountain"
+   ],
+   "supertypes": [
+    "Basic"
+   ],
+   "colors": [],
+   "colorIdentity": [
+    "R"
+   ],
+   "text": "({T}: Add {R}.)",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Swamp": [
+  {
+   "name": "Swamp",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [
+    "Swamp"
+   ],
+   "supertypes": [
+    "Basic"
+   ],
+   "colors": [],
+   "colorIdentity": [
+    "B"
+   ],
+   "text": "({T}: Add {B}.)",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Grizzly Bears": [
+  {
+   "name": "Grizzly Bears",
+   "manaCost": "{1}{G}",
+   "manaValue": 2.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Bear"
+   ],
+   "supertypes": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "power": "2",
+   "toughness": "2",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Tifa Lockhart": [
+  {
+   "name": "Tifa Lockhart",
+   "manaCost": "{1}{G}",
+   "manaValue": 2.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Human",
+    "Monk"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "keywords": [
+    "Double",
+    "Landfall",
+    "Trample"
+   ],
+   "text": "Trample\nLandfall — Whenever a land you control enters, double Tifa Lockhart's power until end of turn.",
+   "power": "1",
+   "toughness": "2",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Spell Snare": [
+  {
+   "name": "Spell Snare",
+   "manaCost": "{U}",
+   "manaValue": 1.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "text": "Counter target spell with mana value 2.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Force Spike": [
+  {
+   "name": "Force Spike",
+   "manaCost": "{U}",
+   "manaValue": 1.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "text": "Counter target spell unless its controller pays {1}.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Wash Away": [
+  {
+   "name": "Wash Away",
+   "manaCost": "{U}",
+   "manaValue": 1.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "keywords": [
+    "Cleave"
+   ],
+   "text": "Cleave {1}{U}{U} (You may cast this spell for its cleave cost. If you do, remove the words in square brackets.)\nCounter target spell [that wasn't cast from its owner's hand].",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Spell Pierce": [
+  {
+   "name": "Spell Pierce",
+   "manaCost": "{U}",
+   "manaValue": 1.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "text": "Counter target noncreature spell unless its controller pays {2}.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Tale's End": [
+  {
+   "name": "Tale's End",
+   "manaCost": "{1}{U}",
+   "manaValue": 2.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "text": "Counter target activated ability, triggered ability, or legendary spell.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Counterspell": [
+  {
+   "name": "Counterspell",
+   "manaCost": "{U}{U}",
+   "manaValue": 2.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "text": "Counter target spell.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Lightning Bolt": [
+  {
+   "name": "Lightning Bolt",
+   "manaCost": "{R}",
+   "manaValue": 1.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "text": "Lightning Bolt deals 3 damage to any target.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Kefka, Court Mage // Kefka, Ruler of Ruin": [
+  {
+   "name": "Kefka, Court Mage // Kefka, Ruler of Ruin",
+   "faceName": "Kefka, Court Mage",
+   "manaCost": "{2}{U}{B}{R}",
+   "manaValue": 5.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Human",
+    "Wizard"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "colors": [
+    "B",
+    "R",
+    "U"
+   ],
+   "colorIdentity": [
+    "B",
+    "R",
+    "U"
+   ],
+   "keywords": [
+    "Flying",
+    "Transform"
+   ],
+   "text": "Whenever Kefka enters or attacks, each player discards a card. Then you draw a card for each card type among cards discarded this way.\n{8}: Each opponent sacrifices a permanent of their choice. Transform Kefka. Activate only as a sorcery.",
+   "power": "4",
+   "toughness": "5",
+   "layout": "transform",
+   "side": "a",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  },
+  {
+   "name": "Kefka, Court Mage // Kefka, Ruler of Ruin",
+   "faceName": "Kefka, Ruler of Ruin",
+   "manaValue": 5.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Avatar",
+    "Wizard"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "colors": [
+    "B",
+    "R",
+    "U"
+   ],
+   "colorIdentity": [
+    "B",
+    "R",
+    "U"
+   ],
+   "keywords": [
+    "Flying",
+    "Transform"
+   ],
+   "text": "Flying\nWhenever an opponent loses life during your turn, you draw that many cards.",
+   "power": "5",
+   "toughness": "7",
+   "layout": "transform",
+   "side": "b",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Black Lotus": [
+  {
+   "name": "Black Lotus",
+   "manaCost": "{0}",
+   "manaValue": 0.0,
+   "types": [
+    "Artifact"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [],
+   "colorIdentity": [],
+   "text": "{T}, Sacrifice this artifact: Add three mana of any one color.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Banned",
+    "duel": "Banned",
+    "legacy": "Banned",
+    "vintage": "Restricted"
+   }
+  }
+ ],
+ "Opt": [
+  {
+   "name": "Opt",
+   "manaCost": "{U}",
+   "manaValue": 1.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "keywords": [
+    "Scry"
+   ],
+   "text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Eddymurk Crab": [
+  {
+   "name": "Eddymurk Crab",
+   "manaCost": "{5}{U}{U}",
+   "manaValue": 7.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Elemental",
+    "Crab"
+   ],
+   "supertypes": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "keywords": [
+    "Flash"
+   ],
+   "text": "Flash\nThis spell costs {1} less to cast for each instant and sorcery card in your graveyard.\nThis creature enters tapped if it's not your turn.\nWhen this creature enters, tap up to two target creatures.",
+   "power": "5",
+   "toughness": "5",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Thoughtseize": [
+  {
+   "name": "Thoughtseize",
+   "manaCost": "{B}",
+   "manaValue": 1.0,
+   "types": [
+    "Sorcery"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "text": "Target player reveals their hand. You choose a nonland card from it. That player discards that card. You lose 2 life.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Watery Grave": [
+  {
+   "name": "Watery Grave",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [
+    "Island",
+    "Swamp"
+   ],
+   "supertypes": [],
+   "colors": [],
+   "colorIdentity": [
+    "B",
+    "U"
+   ],
+   "text": "({T}: Add {U} or {B}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Thundering Falls": [
+  {
+   "name": "Thundering Falls",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [
+    "Island",
+    "Mountain"
+   ],
+   "supertypes": [],
+   "colors": [],
+   "colorIdentity": [
+    "R",
+    "U"
+   ],
+   "keywords": [
+    "Surveil"
+   ],
+   "text": "({T}: Add {U} or {R}.)\nThis land enters tapped.\nWhen this land enters, surveil 1. (Look at the top card of your library. You may put it into your graveyard.)",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Arena of Glory": [
+  {
+   "name": "Arena of Glory",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [],
+   "colorIdentity": [
+    "R"
+   ],
+   "keywords": [
+    "Exert"
+   ],
+   "text": "This land enters tapped unless you control a Mountain.\n{T}: Add {R}.\n{R}, {T}, Exert this land: Add {R}{R}. If any of that mana is spent on a creature spell, it gains haste until end of turn. (An exerted permanent won't untap during your next untap step.)",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Mystic Sanctuary": [
+  {
+   "name": "Mystic Sanctuary",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [
+    "Island"
+   ],
+   "supertypes": [],
+   "colors": [],
+   "colorIdentity": [
+    "U"
+   ],
+   "text": "({T}: Add {U}.)\nThis land enters tapped unless you control three or more other Islands.\nWhen this land enters untapped, you may put target instant or sorcery card from your graveyard on top of your library.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Banned",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Scalding Tarn": [
+  {
+   "name": "Scalding Tarn",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [],
+   "colorIdentity": [],
+   "text": "{T}, Pay 1 life, Sacrifice this land: Search your library for an Island or Mountain card, put it onto the battlefield, then shuffle.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Prismatic Vista": [
+  {
+   "name": "Prismatic Vista",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [],
+   "colorIdentity": [],
+   "text": "{T}, Pay 1 life, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield, then shuffle.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Dimir Aqueduct": [
+  {
+   "name": "Dimir Aqueduct",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [],
+   "colorIdentity": [
+    "B",
+    "U"
+   ],
+   "text": "This land enters tapped.\nWhen this land enters, return a land you control to its owner's hand.\n{T}: Add {U}{B}.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Command Tower": [
+  {
+   "name": "Command Tower",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [],
+   "colorIdentity": [],
+   "text": "{T}: Add one mana of any color in your commander's color identity.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Great Hall of the Biblioplex": [
+  {
+   "name": "Great Hall of the Biblioplex",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [],
+   "colorIdentity": [],
+   "text": "{T}: Add {C}.\n{T}, Pay 1 life: Add one mana of any color. Spend this mana only to cast an instant or sorcery spell.\n{5}: If this land isn't a creature, it becomes a 2/4 Wizard creature with \"Whenever you cast an instant or sorcery spell, this creature gets +1/+0 until end of turn.\" It's still a land.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Underground Sea": [
+  {
+   "name": "Underground Sea",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [
+    "Island",
+    "Swamp"
+   ],
+   "supertypes": [],
+   "colors": [],
+   "colorIdentity": [
+    "B",
+    "U"
+   ],
+   "text": "({T}: Add {U} or {B}.)",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Clearwater Pathway // Murkwater Pathway": [
+  {
+   "name": "Clearwater Pathway // Murkwater Pathway",
+   "faceName": "Clearwater Pathway",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [],
+   "colorIdentity": [
+    "B",
+    "U"
+   ],
+   "text": "{T}: Add {U}.",
+   "layout": "modal_dfc",
+   "side": "a",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  },
+  {
+   "name": "Clearwater Pathway // Murkwater Pathway",
+   "faceName": "Murkwater Pathway",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [],
+   "colorIdentity": [
+    "B",
+    "U"
+   ],
+   "text": "{T}: Add {B}.",
+   "layout": "modal_dfc",
+   "side": "b",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Fell the Profane // Fell Mire": [
+  {
+   "name": "Fell the Profane // Fell Mire",
+   "faceName": "Fell the Profane",
+   "manaCost": "{2}{B}{B}",
+   "manaValue": 4.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "text": "Destroy target creature or planeswalker.",
+   "layout": "modal_dfc",
+   "side": "a",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  },
+  {
+   "name": "Fell the Profane // Fell Mire",
+   "faceName": "Fell Mire",
+   "manaValue": 0.0,
+   "types": [
+    "Land"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [],
+   "colorIdentity": [
+    "B"
+   ],
+   "text": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {B}.",
+   "layout": "modal_dfc",
+   "side": "b",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Uro, Titan of Nature's Wrath": [
+  {
+   "name": "Uro, Titan of Nature's Wrath",
+   "manaCost": "{1}{G}{U}",
+   "manaValue": 3.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Elder",
+    "Giant"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "colors": [
+    "G",
+    "U"
+   ],
+   "colorIdentity": [
+    "G",
+    "U"
+   ],
+   "keywords": [
+    "Escape"
+   ],
+   "text": "When Uro enters, sacrifice it unless it escaped.\nWhenever Uro enters or attacks, you gain 3 life and draw a card, then you may put a land card from your hand onto the battlefield.\nEscape—{G}{G}{U}{U}, Exile five other cards from your graveyard. (You may cast this card from your graveyard for its escape cost.)",
+   "power": "6",
+   "toughness": "6",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Banned",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Llanowar Elves": [
+  {
+   "name": "Llanowar Elves",
+   "manaCost": "{G}",
+   "manaValue": 1.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Elf",
+    "Druid"
+   ],
+   "supertypes": [],
+   "colors": [
+    "G"
+   ],
+   "colorIdentity": [
+    "G"
+   ],
+   "text": "{T}: Add {G}.",
+   "power": "1",
+   "toughness": "1",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Sol Ring": [
+  {
+   "name": "Sol Ring",
+   "manaCost": "{1}",
+   "manaValue": 1.0,
+   "types": [
+    "Artifact"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [],
+   "colorIdentity": [],
+   "text": "{T}: Add {C}{C}.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Banned",
+    "legacy": "Banned",
+    "vintage": "Restricted"
+   }
+  }
+ ]
+}

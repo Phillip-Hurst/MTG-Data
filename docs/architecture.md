@@ -84,7 +84,7 @@ Every stage is a command: `python mtg.py --help` lists them in this order.
 
 ## Where Claude sits
 
-The repo is also a Claude plugin. Four skills in `skills/` are instructions,
+The repo is also a Claude plugin. Five skills in `skills/` are instructions,
 written in markdown, that tell Claude which command answers which question and
 what to check before quoting anything. [`CLAUDE.md`](../CLAUDE.md) is the router
 between them.

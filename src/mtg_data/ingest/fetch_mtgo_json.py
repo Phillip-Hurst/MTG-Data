@@ -121,10 +121,10 @@ def parse_event(url, html, commander):
             side[n] = side.get(n, 0) + int(c.get("qty", 1))
         cmdrs = sorted(side) if commander else []
         lid = dl.get("loginid")
-        w, l = wl.get(lid, (dl.get("wins"), None))
+        w, losses = wl.get(lid, (dl.get("wins"), None))
         decks.append({
             "place": str(rank.get(lid, i)),
-            "losses": l,
+            "losses": losses,
             "deck": " + ".join(cmdrs) if cmdrs else "Unknown",
             "commanders": cmdrs,
             "player": dl.get("player", ""),

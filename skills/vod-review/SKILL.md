@@ -19,6 +19,7 @@ habits show up across sessions instead of dying in one note.
 | `rules-check` | What the Comprehensive Rules say. Priority, the stack, layers, state-based actions, timing | A line's legality or timing is the question, **or a finding rests on when a condition is evaluated.** Never guess at whether a response was possible, or at whether an "if" is an intervening-if; go get the rule and cite its number |
 | `mtg-tournament-analysis` | Meta share, win rates, matchup matrices, card-level signal across the field | The review turns into "is this deck even good" or "what's the field like", or you need the matchup's real win rate to judge how a game *should* have gone. Also where the archetype notes and `python mtg.py card-signal` live, which is where the "was this card in the picture?" question in Step 4 gets its card |
 | `deck-check` | Assigns the right archetype name and pushes it into the win-rate data | The opponent's deck needs a name before you can look up the matchup |
+| `deck-sim` | Plays the user's list thousands of times against the top decks and compares swaps and policies | A finding turns into "would a different card or a different habit fix this across many games". The sim measures how often an answer is up; the review judges whether it was used well |
 
 `mtg-price-check` prices a Moxfield binder against Face to Face Games. It is a
 separate skill and does not ship in this plugin, so point the user at it by name

@@ -1,5 +1,43 @@
 # Changelog
 
+## 2.2.0 - 2026-12-18
+
+A fifth skill, `deck-sim`, and the command behind it. It plays your own list,
+either against the format's top decks or alone, and compares versions of the
+list. It's built for comparison and doesn't predict results.
+
+- **`deck-sim` (new command and skill).**
+  - It reads a Moxfield, MTGO or Arena export and checks legality against
+    MTGJSON. An illegal deck exits 2 and nothing is simulated.
+  - Opponents are built from `mtgo_*latest.json` and `mtgtop8_*_events.json`
+    since the era start. They're grouped by commander, or by archetype using
+    the classifier's labels first. Every list left out is counted, with the
+    reason.
+  - It plays seeded games through turn 10. That covers land drops, a response
+    window that respects each counter's restrictions, instant removal,
+    sweepers and simple combat.
+  - Policies: `greedy` taps out every turn, and `hold` keeps counter mana up
+    once a threat is down.
+  - `--swap` variants go into the same library slot, so each variant sees the
+    same shuffles.
+- **Any two-player constructed format.** The rules profiles cover Standard,
+  Pioneer, Modern, Legacy, Vintage, Pauper, Premodern and Duel Commander.
+  Commander and cEDH are four-player, so they run goldfish only.
+- **Card data from MTGJSON AtomicCards**, cached in the format's data folder
+  and refreshed weekly. Scryfall's API refuses unattended fetches from some
+  hosts.
+- **Validated before release.** The method was run on a Duel Commander list
+  first.
+  - The generic land reader matched a hand-built manabase table on every land.
+  - Commander-on-curve rates came within 1 point of an independent
+    hypergeometric count for Uro and Aragorn.
+  - Two runs under different hash seeds were identical. That needed every
+    loop over a set sorted.
+  - `tests/test_deck_sim.py` pins these checks.
+- **Lint.** 2.1.0 shipped with ruff failures in `fetch_mtgo_json.py`,
+  `fetch_mtgtop8_events.py` and `tests/test_duel_commander.py`. They're fixed,
+  or carry a per-file ignore with the reason. `ruff check .` is clean again.
+
 ## 2.1.0 - 2026-11-16
 
 Duel Commander is a tracked format. The first pull, 2026-08-15 to

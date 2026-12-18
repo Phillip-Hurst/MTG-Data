@@ -6,7 +6,7 @@ Magic: The Gathering tournament results, from the scrape to a meta read you can
 check, plus a reviewer for your own games that asks before it grades. A Python
 pipeline pulls results from melee.gg, MTGO, mtgtop8 and Scryfall, decides which of
 them belong, labels every deck, and turns what's left into win rates with their
-uncertainty attached. It ships as a Claude plugin with four skills that run the
+uncertainty attached. It ships as a Claude plugin with five skills that run the
 pipeline and explain what it found.
 
 ## The problem
@@ -122,12 +122,13 @@ To add the skills to Claude:
 The plugin brings the skills; the clone holds your data. Keep both. A plugin update
 replaces the plugin's own folder.
 
-## The four skills
+## The five skills
 
 | Skill | What it does |
 |---|---|
 | `mtg-tournament-analysis` | Reads the format: meta share, win rates, matchup matrix, what moved week over week, and card-level signal across the field. |
 | `deck-check` | Puts every deck under the right archetype name and pushes that name into the files the numbers are built from. |
+| `deck-sim` | Plays your own list against the format's top decks, or alone, in any two-player constructed format, and compares swaps and ways of playing it. |
 | `vod-review` | Reviews your own games, interviews you about the decisions it flags, and keeps a play profile of your habits. |
 | `rules-check` | Answers a rules question by quoting the current Comprehensive Rules with the rule number. |
 

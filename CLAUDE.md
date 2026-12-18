@@ -4,8 +4,8 @@ Read this before opening a SKILL.md. It's deliberately small. Detail lives in th
 skills and their reference folders, not here.
 
 **What this plugin is:** Magic: The Gathering tournament data, from the scrape through
-to the meta read, plus the two things you do with a meta read: check your own play,
-and check what the rules actually say. Playwright scrapers run on your machine.
+to the meta read, plus the three things you do with a meta read: test your own list, check your own
+play, and check what the rules actually say. Playwright scrapers run on your machine.
 Claude reads what they produce.
 
 **Every step is a command.** Run `python mtg.py <command>` from the plugin root;
@@ -30,6 +30,7 @@ hyphens: `card_signal.py` is `card-signal`.
 | What are my recurring habits, am I rushing | `vod-review` | `play_log.jsonl` and `[C] Play Profile.md` in the insights folder, counted rather than remembered |
 | Does this trigger go on the stack before or after | `rules-check` | The Comprehensive Rules, quoted with the rule number |
 | Can my opponent respond to that | `rules-check` | Priority and the stack, `reference/rules-and-the-stack.md` |
+| How does my list play, does this swap help, tap out or hold up mana | `deck-sim` | Seeded games against the format's top lists, or a goldfish. Compares variants; it doesn't predict results |
 | What does this card cost, what does it do | any skill, but verify on Scryfall | Hard rule below |
 | What's a card worth | `mtg-price-check` | Separate skill. Not in this plugin. Point at it by name. |
 
@@ -181,6 +182,7 @@ they'll tell you what you forgot.
 | Reviewing your own games | `skills/vod-review/SKILL.md` |
 | The play ledger, the trend bar, what pace can be measured | `skills/vod-review/reference/play-profile.md` |
 | Rules and the stack | `skills/rules-check/SKILL.md` and its `reference/` |
+| Simulating your list | `skills/deck-sim/SKILL.md` |
 | The canonical archetype names | `config/archetype_names.json` |
 | Version history | `CHANGELOG.md` |
 

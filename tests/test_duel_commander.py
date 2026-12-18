@@ -297,6 +297,7 @@ def test_new_commands_resolve_folders_through_paths_not_their_own_location():
     # fetch-mtgo-json shipped in the 2.1.0 draft with a fallback to its own
     # folder, so a run without MTG_DATA_DIR wrote JSON into src/mtg_data/ingest.
     import inspect
+
     from mtg_data.ingest import fetch_mtgo_json, fetch_mtgtop8_events
     from mtg_data.quality import check_dc_banlist
     for mod in (fetch_mtgo_json, fetch_mtgtop8_events, check_dc_banlist):
