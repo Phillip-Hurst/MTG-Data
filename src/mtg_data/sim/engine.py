@@ -404,6 +404,10 @@ SPECIAL = {
     "Phelia, Exuberant Shepherd": dict(evasive=True),
     "Quintorius, History Chaser": dict(pw_loyalty=4, pw_draw=1),
     "Kefka, Court Mage": dict(kefka=True),
+    "Faerie Mastermind": dict(mastermind=True),
+    "Malcolm, Alluring Scoundrel": dict(hit_loot=True),
+    "Dark Matter Manipulator": dict(etb_mill=3, gy_power=True),
+    "Vivi's Persistence": dict(ping_token=True),
     "Fable of the Mirror-Breaker": dict(etb_token=(2, 2)),
     "Orcish Bowmasters": dict(etb_token=(1, 1)),
     "Baleful Strix": dict(etb_draw=1),
@@ -456,11 +460,18 @@ class Player:
         s.untapped = []
         s.monarch = False
         s.stats = collections.Counter()
+        s.turn_draws = 0
 
     def draw(s, k=1, opp=None):
+        before = s.turn_draws
         for _ in range(k):
             if s.lib:
                 s.hand.append(s.lib.pop(0))
+                s.turn_draws += 1
+        if opp is not None and before < 2 <= s.turn_draws:
+            for perm in list(opp.board):
+                if SPECIAL.get(perm["card"]["face"], {}).get("mastermind"):
+                    opp.draw(1, s)  # Faerie Mastermind: their second card each turn
         if opp is not None and k:
             for perm in opp.board:
                 d = SPECIAL.get(perm["card"]["face"], {}).get("drain_on_draw")
@@ -846,10 +857,28 @@ class Game:
                 continue  # don't 2-for-1 on small spells
             cost = len(r[0]) + (3 if r[2] == "pitch" else 0)
             if best is None or cost < best[0]:
-                best = (cost, k, r)
+                best = (cost, k, r, None)
+        fb = next((x for x in D.hand if x["face"] == "Flashback"), None)
+        if fb is not None:
+            for k in D.gy:
+                if "counter" not in k["roles"] or not counter_legal(k["counter"], spell, C, from_cmd, C.untapped):
+                    continue
+                r = can_pay(D.untapped, k["g"], list(k["pips"]) + ["R"], True, D.life, D.floor)
+                if r and (best is None or len(r[0]) + 1 < best[0]):
+                    best = (len(r[0]) + 1, k, (r[0], r[1], "flashback"), fb)
         if best is None:
             return None
-        _, k, (combo, life, mode) = best
+        _, k, (combo, life, mode), via = best
+        if via is not None:
+            D.untapped = spend(D.untapped, combo)
+            D.life -= life
+            D.hand.remove(via)
+            D.gy.append(via)
+            D.gy.remove(k)
+            D.exile.append(k)
+            s.say(D.name, "counters", spell["face"], "with", k["face"], "via Flashback")
+            D.stats["counters_used"] += 1
+            return k
         D.untapped = spend(D.untapped, combo)
         D.life -= life
         D.hand.remove(k)
@@ -895,6 +924,11 @@ class Game:
     # ---- permanents
     def enter(s, P, c, opp, sick=True, quiet=False, cmd=False, escaped=False):
         sp = SPECIAL.get(c["face"], {})
+        if sp.get("etb_mill"):
+            for _ in range(min(sp["etb_mill"], len(P.lib))):
+                P.gy.append(P.lib.pop(0))
+        if cmd:
+            s.persistence(P)
         if c["creature"] or c["pw"] or "threat" in c["roles"] or c.get("ramp") or sp.get("ramp"):
             if c.get("ramp") or sp.get("ramp"):
                 col = sp.get("ramp") or c["ramp"]
@@ -986,6 +1020,16 @@ class Game:
                 loyalty=None,
             )
         )
+
+    def persistence(s, P):
+        """Vivi's Persistence: when your commander enters or attacks, pay {2} to return it to hand."""
+        for x in list(P.gy):
+            if x["face"] == "Vivi's Persistence" and len(P.untapped) >= 2:
+                P.untapped = P.untapped[2:]
+                P.gy.remove(x)
+                P.hand.append(x)
+                s.say(P.name, "returns Vivi's Persistence")
+                return
 
     def kefka(s, P, opp):
         disc = []
@@ -1120,6 +1164,10 @@ class Game:
             P.exile.append(w)
         P.untapped = srcs
         s.say(P.name, "casts", c["face"], "(commander)" if from_cmd else "", mode)
+        if not c["creature"]:
+            pings = sum(1 for b in P.board if b.get("ping"))
+            if pings:
+                opp.life -= pings
         value = (
             threat_value(c, from_cmd)
             if ("threat" in c["roles"] or from_cmd)
@@ -1357,6 +1405,11 @@ class Game:
                 s.token(A, *SPECIAL[nm]["attack_token"])
             if SPECIAL.get(nm, {}).get("hit_draw"):
                 A.draw(1, D)
+            if SPECIAL.get(nm, {}).get("hit_loot"):
+                A.draw(1, D)
+                s.discard_worst(A, 1)
+            if a["cmd"]:
+                s.persistence(A)
             s.say(A.name, a["card"]["face"], "hits for", dmg)
 
     def on_attack_value(s, A, a):
@@ -1365,6 +1418,11 @@ class Game:
     # ---- turn
     def take_turn(s, P, opp):
         P.turn += 1
+        P.turn_draws = 0
+        opp.turn_draws = 0
+        for b in P.board:
+            if SPECIAL.get(b["card"]["face"], {}).get("gy_power"):
+                b["p"] = (b["card"]["p"] or 0) + 2 * (len(P.gy) // 7)
         s.pending_bounce = None
         for b in P.board:
             b["sick"] = False
@@ -1470,6 +1528,26 @@ class Game:
 
     def removal_window(s, D, A):
         # removal on the best creature (used before combat and again at end of turn)
+        fb = next((x for x in D.hand if x["face"] == "Flashback"), None)
+        if fb is not None:
+            for k in sorted(
+                [c for c in D.gy if c["instant"] and "removal" in c["roles"] and not c["creature"]],
+                key=lambda c: c["mv"],
+            ):
+                tgt = s.removal_target(D, A, k)
+                if tgt is None or threat_value(tgt["card"], tgt["cmd"]) < 3:
+                    continue
+                r = can_pay(D.untapped, k["g"], list(k["pips"]) + ["R"], True, D.life, D.floor)
+                if r:
+                    D.untapped = spend(D.untapped, r[0])
+                    D.life -= r[1]
+                    D.hand.remove(fb)
+                    D.gy.append(fb)
+                    D.gy.remove(k)
+                    D.exile.append(k)
+                    s.say(D.name, "flashes back", k["face"])
+                    s.apply_removal(D, A, k)
+                    break
         for k in sorted([c for c in D.hand if c["instant"] and "removal" in c["roles"]], key=lambda c: c["mv"]):
             if k not in D.hand:
                 continue
@@ -1506,7 +1584,11 @@ class Game:
                 c
                 for c in D.hand
                 if c["instant"]
-                and (c["creature"] or c["face"] in ("Siphon Insight", "Sauron's Ransom", "Consult the Star Charts"))
+                and (
+                    c["creature"]
+                    or c["face"]
+                    in ("Siphon Insight", "Sauron's Ransom", "Consult the Star Charts", "Vivi's Persistence")
+                )
                 and "counter" not in c["roles"]
             ],
             key=lambda c: -c["mv"],
@@ -1519,7 +1601,12 @@ class Game:
                 if k["creature"]:
                     s.enter(D, k, A, sick=False)
                 else:
-                    if k["face"] == "Consult the Star Charts":
+                    if k["face"] == "Vivi's Persistence":
+                        D.gy.append(k)
+                        s.token(D, 0, 1)
+                        D.board[-1]["ping"] = True
+                        D.board[-1]["sick"] = False
+                    elif k["face"] == "Consult the Star Charts":
                         n = len(D.lands)
                         seen = [D.lib.pop(0) for _ in range(min(n, len(D.lib)))]
                         seen.sort(key=lambda x: -card_value(D, x))

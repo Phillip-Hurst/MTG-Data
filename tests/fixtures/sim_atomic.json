@@ -1034,5 +1034,170 @@
     "vintage": "Restricted"
    }
   }
+ ],
+ "Faerie Mastermind": [
+  {
+   "name": "Faerie Mastermind",
+   "manaCost": "{1}{U}",
+   "manaValue": 2.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Faerie",
+    "Rogue"
+   ],
+   "supertypes": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "keywords": [
+    "Flash",
+    "Flying"
+   ],
+   "text": "Flash\nFlying\nWhenever an opponent draws their second card each turn, you draw a card.\n{3}{U}: Each player draws a card.",
+   "power": "2",
+   "toughness": "1",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Flashback": [
+  {
+   "name": "Flashback",
+   "manaCost": "{R}",
+   "manaValue": 1.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "text": "Target instant or sorcery card in your graveyard gains flashback until end of turn. The flashback cost is equal to its mana cost. (You may cast that card from your graveyard for its flashback cost. Then exile it.)",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Dark Matter Manipulator": [
+  {
+   "name": "Dark Matter Manipulator",
+   "manaCost": "{B}",
+   "manaValue": 1.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Human",
+    "Warlock"
+   ],
+   "supertypes": [],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "keywords": [
+    "Mill"
+   ],
+   "text": "When this creature enters, mill three cards.\nThis creature gets +2/+0 for every seven cards in your graveyard.",
+   "power": "1",
+   "toughness": "2",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Vivi's Persistence": [
+  {
+   "name": "Vivi's Persistence",
+   "manaCost": "{1}{R}",
+   "manaValue": 2.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "text": "Create a 0/1 black Wizard creature token with \"Whenever you cast a noncreature spell, this token deals 1 damage to each opponent.\"\nWhenever your commander enters or attacks, you may pay {2}. If you do, return this card from your graveyard to your hand.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Malcolm, Alluring Scoundrel": [
+  {
+   "name": "Malcolm, Alluring Scoundrel",
+   "manaCost": "{1}{U}",
+   "manaValue": 2.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Siren",
+    "Pirate"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "keywords": [
+    "Flash",
+    "Flying"
+   ],
+   "text": "Flash\nFlying\nWhenever Malcolm deals combat damage to a player, put a chorus counter on it. Draw a card, then discard a card. If there are four or more chorus counters on Malcolm, you may cast the discarded card without paying its mana cost.",
+   "power": "2",
+   "toughness": "1",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
  ]
 }

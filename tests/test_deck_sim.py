@@ -237,3 +237,44 @@ def test_multiplayer_formats_say_so(tmp_path):
     from mtg_data.sim import deck_sim
 
     assert deck_sim.main(["--format", "Commander", "--deck", str(tmp_path / "none.txt")]) == 1
+
+
+# ---------------------------------------------------------------- flash and graveyard cards (2.2.1)
+
+def _player(name, hand=(), gy=(), lib=()):
+    P = engine.Player(name, [engine.card_for(n, "UBR") for n in lib], None, "UBR", None)
+    P.hand = [engine.card_for(n, "UBR") for n in hand]
+    P.gy = [engine.card_for(n, "UBR") for n in gy]
+    return P
+
+
+def test_faerie_mastermind_draws_on_their_second_card_each_turn():
+    us = _player("us", lib=["Island"] * 5)
+    them = _player("them", lib=["Island"] * 5)
+    us.board.append({"card": engine.card_for("Faerie Mastermind", "U"), "p": 2, "t": 1, "token": False, "cmd": False})
+    them.draw(1, us)
+    assert len(us.hand) == 0          # first card: nothing
+    them.draw(1, us)
+    assert len(us.hand) == 1          # second card: Mastermind draws
+    them.draw(1, us)
+    assert len(us.hand) == 1          # only once per turn
+
+
+def test_flashback_recasts_a_counterspell_from_the_graveyard():
+    g = engine.Game({"cards": ["Island"] * 60, "commander": None, "ident": "UR"}, None, formats.profile("Standard"), 0)
+    D = g.us
+    D.hand = [engine.card_for("Flashback", "UR")]
+    D.gy = [engine.card_for("Counterspell", "UR")]
+    D.untapped = ["U", "U", "R"]
+    C = g.op
+    k = g.try_counter(D, C, engine.card_for("Grizzly Bears", "G"), False, 5)
+    assert k is not None and k["face"] == "Counterspell"
+    assert any(x["face"] == "Flashback" for x in D.gy) and any(x["face"] == "Counterspell" for x in D.exile)
+    assert D.untapped == []
+
+
+def test_dark_matter_manipulator_mills_three_on_entry():
+    g = engine.Game({"cards": ["Island"] * 60, "commander": None, "ident": "B"}, None, formats.profile("Standard"), 0)
+    g.us.lib = [engine.card_for("Island", "B") for _ in range(10)]
+    g.enter(g.us, engine.card_for("Dark Matter Manipulator", "B"), g.op)
+    assert len(g.us.gy) == 3

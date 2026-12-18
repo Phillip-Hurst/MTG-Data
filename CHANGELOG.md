@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.2.1 - 2026-12-18
+
+`deck-sim` now plays five cards it used to treat as blanks or plain bodies.
+Each has a test.
+
+- **Faerie Mastermind** draws when an opponent draws their second card in a
+  turn. Draws are counted per turn for both players.
+- **Malcolm, Alluring Scoundrel** loots when it deals combat damage.
+- **Dark Matter Manipulator** mills 3 when it enters, and gets +2/+0 for
+  every 7 cards in the graveyard.
+- **Vivi's Persistence** is cast at instant speed and makes a 0/1 Wizard that
+  pings for 1 whenever you cast a noncreature spell. It returns to hand for
+  {2} when your commander enters or attacks.
+- **Flashback** (the card) recasts a counterspell or instant removal spell
+  from the graveyard in the response window. Main-phase flashback of discard
+  or card draw isn't modelled, and neither is Snapcaster's flashback, so both
+  are undervalued.
+
 ## 2.2.0 - 2026-12-18
 
 A fifth skill, `deck-sim`, and the command behind it. It plays your own list,
