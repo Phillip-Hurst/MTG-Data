@@ -412,6 +412,7 @@ SPECIAL = {
     "Dark Matter Manipulator": dict(etb_mill=3, gy_power=True),
     "Vivi's Persistence": dict(ping_token=True),
     "Overlord of the Balemurk": dict(balemurk=True),
+    "The Theorist, Jace Beleren": dict(pw_draw=1, pw_token=(1, 1), pw_loyalty=3),
     "Fable of the Mirror-Breaker": dict(etb_token=(2, 2)),
     "Orcish Bowmasters": dict(etb_token=(1, 1)),
     "Baleful Strix": dict(etb_draw=1),
@@ -1534,6 +1535,8 @@ class Game:
                             w = min(opp.hand, key=lambda x: card_value(opp, x))
                             opp.hand.remove(w)
                             opp.gy.append(w)
+                if sp.get("pw_token"):
+                    s.token(P, *sp["pw_token"])
                 if sp.get("pw_discard"):
                     s.take_card(opp, P)
         if s.pending_bounce:

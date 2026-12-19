@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.3 - 2026-12-18
+
+- **The Theorist, Jace Beleren** draws each turn and makes a 1/1 Illusion
+  with its +1. Its −2 bounce isn't modelled. The 13 opposing lists that run
+  it moved their matchups by 0.4 points at most.
+
 ## 2.2.2 - 2026-12-18
 
 `deck-sim` plays impending and Overlord of the Balemurk.
