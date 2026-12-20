@@ -1,5 +1,40 @@
 # Changelog
 
+## 2.5.0 - 2026-12-20
+
+Deadpool threat assessment, the same for both players. These are Phill's
+rules: don't chase Deadpool unless it stole something powerful; get rid of
+your own swapped creature instead.
+
+- **Removal goes at Deadpool only when the stolen text is powerful.**
+  - Powerful means an engine or evasion that keeps paying the thief: Kefka's
+    triggers, Sheoldred's drain, goyf size, Frog's card draw, unblockable,
+    connive, monarch, Overlord's recursion, the Geist angel, double strike,
+    shadow.
+  - Otherwise Deadpool is ranked like any other creature.
+  - Nobody spends removal on a creature wearing Deadpool's text. It's
+    draining its own controller.
+- **The victim gets rid of its own creature.**
+  - A sweeper counts killing your own swapped creature as a gain.
+  - The swapped creature attacks freely, so it trades.
+  - It's sacrificed for {3} at the opponent's end step, unless a sweeper is in
+    hand or it's still a big body worth swinging with (4+ power, life above
+    10; e.g. Murktide keeps its counters). Below 10 life it's sacrificed
+    regardless.
+- **Goyf size goes with the text.** The rule giving a goyf its power and
+  toughness is in its text box, so Deadpool takes it and grows each turn.
+  The goyf is left a 0/1.
+- **Killing Deadpool doesn't return the victim's text.** The exchange is a
+  text-changing effect (CR 701.12h, 612.5); Deadpool leaving makes it a new
+  object (400.7). The sim already worked this way.
+- **Result on Phill's Kefka list (3,000 games per matchup):** the field
+  barely moved (54.5% to 54.4%), and the Deadpool matchup went 28.4% to
+  27.7%.
+  - Their Deadpool steals something in 75% of games, around turn 5.
+  - With a steal, Kefka wins 21%. Without one, 51%.
+  - Stopping Deadpool from landing is worth far more than any response
+    after.
+
 ## 2.4.1 - 2026-12-20
 
 - **`deck-sim --respect-deadpool`** (off by default). Against a Deadpool

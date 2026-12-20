@@ -433,3 +433,39 @@ def test_creatures_wait_while_their_deadpool_is_in_the_command_zone():
     assert not g.deadpool_waiting(g.us)
     g2 = engine.Game(us, them, dc, 0)
     assert not g2.deadpool_waiting(g2.us)
+
+
+# ---------------------------------------------------------------- 2.5.0: Deadpool threat assessment
+
+
+def test_deadpool_takes_a_goyfs_size_and_leaves_it_a_0_1():
+    g = _game()
+    them = g.op
+    g.us.gy = [engine.card_for(n, "UB") for n in ("Island", "Counterspell", "Psychic Frog", "Opt")]  # 3 types
+    g.enter(g.us, engine.card_for("Barrowgoyf", "B"), them)
+    goyf = g.us.board[-1]
+    g.enter(them, engine.card_for("Deadpool, Trading Card", "BR"), g.us)
+    dp = them.board[-1]
+    assert dp["card"]["face"] == "Barrowgoyf" and (dp["p"], dp["t"]) == (3, 4)
+    assert (goyf["p"], goyf["t"]) == (0, 1) and engine.swapped_victim(goyf)
+    assert engine.powerful_thief(dp)
+
+
+def test_removal_goes_at_a_powerful_thief_and_never_at_our_own_victim():
+    g = _game()
+    them = g.op
+    g.enter(g.us, engine.card_for("Barrowgoyf", "B"), them)
+    g.enter(them, engine.card_for("Grizzly Bears", "G"), g.us)
+    g.enter(them, engine.card_for("Deadpool, Trading Card", "BR"), g.us)
+    dp = them.board[-1]
+    bolt = engine.card_for("Lightning Bolt", "R")
+    assert g.removal_target(g.us, them, bolt) is dp  # it stole the goyf: kill it first
+    assert g.removal_target(them, g.us, bolt) is None or not engine.swapped_victim(g.removal_target(them, g.us, bolt))
+
+
+def test_a_plain_thief_is_not_prioritised():
+    g = _game()
+    them = g.op
+    g.enter(g.us, engine.card_for("Grizzly Bears", "G"), them)
+    g.enter(them, engine.card_for("Deadpool, Trading Card", "BR"), g.us)
+    assert not engine.powerful_thief(them.board[-1])

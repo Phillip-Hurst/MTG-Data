@@ -622,6 +622,39 @@ def counter_legal(k, spell, caster, from_cmd, caster_srcs_left):
 
 
 # ------------------------------------------------------------------ the game
+# Text worth killing Deadpool over when Deadpool steals it (Phill, 2026-12-20): engines and evasion that
+# keep paying the thief. Anything else and the stolen half can stay; the victim sacrifices or sweeps its own
+# creature instead.
+POWERFUL_TEXT = {
+    "kefka",
+    "drain_on_draw",
+    "goyf",
+    "hit_draw",
+    "hit_connive",
+    "unblockable",
+    "angel",
+    "mastermind",
+    "tap_draw",
+    "monarch",
+    "balemurk",
+    "attack_token",
+}
+POWERFUL_KW = {"Double strike", "Shadow"}
+
+
+def swapped_victim(b):
+    """A creature carrying Deadpool's text after a swap (it drains its controller 3 each upkeep)."""
+    return b["card"]["face"] == "Deadpool, Trading Card" and "_orig" in b["card"]
+
+
+def powerful_thief(b):
+    """A Deadpool carrying a stolen text box worth spending removal on."""
+    c = b["card"]
+    if "_orig" not in c or c["face"] == "Deadpool, Trading Card" or c["_orig"]["face"] != "Deadpool, Trading Card":
+        return False
+    return bool(set(SPECIAL.get(c["face"], {})) & POWERFUL_TEXT) or bool(b["kw"] & POWERFUL_KW)
+
+
 class Game:
     """One game. `opp` is None for a goldfish: the other seat never acts."""
 
@@ -1039,6 +1072,11 @@ class Game:
         if "Haste" in dp["kw"]:
             dp["sick"] = False
         t["card"], t["kw"] = new_t, set()
+        if SPECIAL.get(tc["face"], {}).get("goyf"):
+            dp["p"] = s.goyf(P, opp, SPECIAL[tc["face"]])
+            dp["t"] = dp["p"] + 1
+        if tc["p"] is None:  # a characteristic-defining */* without its text is 0
+            t["p"], t["t"] = 0, (tc["tough"] or 1) if isinstance(tc["tough"], int) else 1
         s.say(P.name, "Deadpool swaps text with", tc["face"])
         P.stats["deadpool_swaps"] += 1
         return new_dp
@@ -1262,7 +1300,15 @@ class Game:
             return min(cs, key=lambda b: (not b["token"], b["p"])) if cs else None
         if not cands:
             return None
-        return max(cands, key=lambda b: threat_value(b["card"], b["cmd"]) if not b["token"] else b["p"])
+        cands = [b for b in cands if not swapped_victim(b)]  # it's draining its own controller: leave it
+        if not cands:
+            return None
+
+        def rank(b):
+            v = threat_value(b["card"], b["cmd"]) if not b["token"] else b["p"]
+            return v + (10 if powerful_thief(b) else 0)
+
+        return max(cands, key=rank)
 
     def apply_removal(s, P, V, c):
         b = s.removal_target(P, V, c)
@@ -1341,6 +1387,8 @@ class Game:
 
     def try_sweeper(s, P, opp, srcs):
         def bval(b):
+            if swapped_victim(b) and b in P.board:
+                return -3  # our creature wearing Deadpool's text: losing it is a gain
             return threat_value(b["card"], b["cmd"]) if not b["token"] else b["p"] + 0.5 * b["t"]
 
         best = None
@@ -1551,7 +1599,9 @@ class Game:
 
             legal = [b for b in blockers if can_block(b)]
             killers = [b for b in legal if b["p"] >= a["t"] or "Deathtouch" in b["kw"]]
-            if killers and a["p"] < min(b["t"] for b in killers) and "Deathtouch" not in kw:
+            if swapped_victim(a):
+                pass  # wearing Deadpool's text: happy to trade it away
+            elif killers and a["p"] < min(b["t"] for b in killers) and "Deathtouch" not in kw:
                 continue  # bad attack
             if killers and not s.on_attack_value(A, a):
                 continue
@@ -1610,6 +1660,9 @@ class Game:
         for b in P.board:
             if SPECIAL.get(b["card"]["face"], {}).get("gy_power"):
                 b["p"] = (b["card"]["p"] or 0) + 2 * (len(P.gy) // 7)
+            if "_orig" in b["card"] and SPECIAL.get(b["card"]["face"], {}).get("goyf"):
+                b["p"] = s.goyf(P, opp, SPECIAL[b["card"]["face"]])  # a Deadpool wearing a goyf's text
+                b["t"] = b["p"] + 1
         s.pending_bounce = None
         for b in P.board:
             b["sick"] = False
@@ -1786,7 +1839,9 @@ class Game:
         for b in list(D.board):
             if b["card"]["face"] != "Deadpool, Trading Card" or "_orig" not in b["card"] or len(D.untapped) < 3:
                 continue
-            if D.life <= 12 or (not b["cmd"] and threat_value(b["card"]["_orig"]) < 7):
+            sweeper_coming = any("sweeper" in c["roles"] for c in D.hand)
+            big_body = b["p"] >= 4 and D.life > 10  # e.g. Murktide keeps its counters: keep swinging
+            if D.life <= 9 or not (sweeper_coming or big_body):
                 D.untapped = D.untapped[3:]
                 s.say(D.name, "sacrifices", b["card"]["_orig"]["face"], "to Deadpool's text")
                 s.kill(D, b)
