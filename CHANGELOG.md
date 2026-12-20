@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.3.0 - 2026-12-20
+
+Transcripts work again, and `deck-sim` plays Doctor Doom, Unrivaled.
+
+- **`fetch-transcripts` (new command).** The plugin used to pull transcripts
+  with yt-dlp's subtitle download, as commands written into the skills. From
+  2026-12-18 YouTube answered every one with HTTP 429.
+  - It now uses youtube-transcript-api first and falls back to yt-dlp.
+  - It takes videos, IDs, playlists and channels, with `--match` and
+    `--limit`. Playlists and channels are listed through yt-dlp.
+  - It writes `transcripts/<id>.txt` and an `index.json` record.
+  - It skips what's already on file. `--timestamps` adds per-caption start
+    times for vod-review.
+  - **Field result:** it fetched the 14 videos that had failed. YouTube then
+    blocked the sandbox address too, and the same command worked from Windows.
+    The skills now say to run it on the user's machine when it reports
+    `IpBlocked` or 429.
+  - Install with `pip install youtube-transcript-api yt-dlp`, the new
+    `transcripts` extra.
+- **Doctor Doom, Unrivaled** taps to draw at the end of the opponent's turn
+  when it didn't attack on its controller's last turn.
+
 ## 2.2.3 - 2026-12-18
 
 - **The Theorist, Jace Beleren** draws each turn and makes a 1/1 Illusion

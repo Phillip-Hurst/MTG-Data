@@ -412,6 +412,7 @@ SPECIAL = {
     "Dark Matter Manipulator": dict(etb_mill=3, gy_power=True),
     "Vivi's Persistence": dict(ping_token=True),
     "Overlord of the Balemurk": dict(balemurk=True),
+    "Doctor Doom, Unrivaled": dict(tap_draw=1),
     "The Theorist, Jace Beleren": dict(pw_draw=1, pw_token=(1, 1), pw_loyalty=3),
     "Fable of the Mirror-Breaker": dict(etb_token=(2, 2)),
     "Orcish Bowmasters": dict(etb_token=(1, 1)),
@@ -1418,6 +1419,7 @@ class Game:
                 s.kill(A, a)
                 s.kill(D, blk)
                 continue
+            a["attacked_turn"] = A.turn
             dmg = a["p"] * (2 if "Double strike" in kw else 1)
             D.life -= dmg
             if D.monarch and dmg > 0:
@@ -1614,6 +1616,12 @@ class Game:
                 s.apply_removal(D, A, k)
 
     def flash_window(s, D, A):
+        # tap-to-draw creatures that didn't attack on their controller's last turn (Doctor Doom, Unrivaled)
+        for b in D.board:
+            n = SPECIAL.get(b["card"]["face"], {}).get("tap_draw")
+            if n and not b["sick"] and b.get("attacked_turn") != D.turn:
+                D.draw(n, A)
+                D.life -= n
         # flash threats / flash card draw with what's left
         for k in sorted(
             [

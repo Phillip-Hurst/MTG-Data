@@ -1237,5 +1237,42 @@
     "vintage": "Legal"
    }
   }
+ ],
+ "Doctor Doom, Unrivaled": [
+  {
+   "name": "Doctor Doom, Unrivaled",
+   "manaCost": "{2}{B}{B}",
+   "manaValue": 4.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Human",
+    "Sorcerer",
+    "Villain"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "colors": [
+    "B"
+   ],
+   "colorIdentity": [
+    "B"
+   ],
+   "keywords": [
+    "Lifelink"
+   ],
+   "text": "Lifelink\n{T}: You draw a card and lose 1 life. Then if your library has no cards in it, you win the game. (You win even if you have 0 life or didn't draw a card.)",
+   "power": "4",
+   "toughness": "4",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
  ]
 }

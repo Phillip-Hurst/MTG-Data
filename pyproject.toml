@@ -16,6 +16,7 @@ dependencies = ["playwright>=1.40"]
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0", "ruff>=0.6"]
+transcripts = ["youtube-transcript-api>=1.0", "yt-dlp>=2025.1"]
 
 [project.scripts]
 mtg = "mtg_data.cli:main"

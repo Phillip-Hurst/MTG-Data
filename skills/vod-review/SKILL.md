@@ -169,18 +169,15 @@ gameplay instead. The difference is that timestamps matter here, because the use
 wants to jump back to the turn.
 
 ```bash
-pip install yt-dlp --break-system-packages -q
-yt-dlp --write-auto-sub --sub-lang en --skip-download --sub-format vtt -o "%(id)s.%(ext)s" "<URL>"
-yt-dlp --print "title,uploader,upload_date,duration_string" --skip-download "<URL>"
+python mtg.py fetch-transcripts "<URL>" --timestamps
 ```
 
-**Keep the timestamps.** The cleaning routine in `mtg-tournament-analysis` strips
-them, which is right for a recap and wrong here. Keep the `-->` cue lines and map
-each block of text to its start time, so every finding can cite `14:32` and the user
-can go look.
+**Keep the timestamps.** `--timestamps` writes `transcripts/<id>.ts.txt`, one caption
+per line with its start time (`[14:32] ...`), so every finding can cite the moment and
+the user can go look. Without the flag you get the flat text a recap wants.
 
-Save the `.vtt` and the timestamped text to `transcripts/`, same as the analysis
-skill does.
+If it reports `IpBlocked` or HTTP 429, YouTube is blocking the address it ran from;
+run it on the user's own machine (Desktop Commander), not the sandbox.
 
 **A VOD transcript is a weak source for board state.** Auto-captions mangle card names
 constantly, and a camera on a playmat is not a game log. Treat the transcript as the

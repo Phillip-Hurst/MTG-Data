@@ -246,32 +246,18 @@ What you can supplement with a live fetch in a Cowork session: mtgtop8 (server-r
 
 Caster-style Standard recaps (OptimusTomTV, CovertGoBlue, others) are a second-pass data source that adds two things the CSVs don't: weekend-only matchup numbers from a smaller field, and named-pilot tech notes ("Alex McIac's Izzet Fling list," "post-PT Mono-Green cut its Curators from 4 main to 2"). Use them after you've scraped the events, not before.
 
-**When the user pastes a YouTube link, pull the transcript:**
+**When the user pastes a YouTube link, a playlist or a channel, pull the transcripts:**
 
 ```bash
-pip install yt-dlp --break-system-packages -q
-yt-dlp --write-auto-sub --sub-lang en --skip-download --sub-format vtt -o "%(id)s.%(ext)s" "<URL>"
-yt-dlp --get-title --skip-download "<URL>"
-yt-dlp --print "uploader,upload_date,duration_string" --skip-download "<URL>"
+python mtg.py fetch-transcripts "<URL or video ID>" ["<more>" ...]
+python mtg.py fetch-transcripts "https://www.youtube.com/@DuelCastMTG/videos" --match "Uro|Kefka" --limit 60
 ```
 
-Then clean the VTT to plain text:
+It needs `python -m pip install youtube-transcript-api yt-dlp` (the `transcripts` extra in `pyproject.toml`). Transcripts come from youtube-transcript-api first, with yt-dlp's subtitle download as the fallback, and land in `transcripts/<id>.txt` with `transcripts/index.json` recording title, channel, word count and source. Videos already on file are skipped, so a rerun picks up where the last one stopped.
 
-```python
-import re
-with open("<id>.en.vtt") as f:
-    raw = f.read()
-lines, out, last = raw.split("\n"), [], ""
-for ln in lines:
-    if "-->" in ln or ln.startswith("WEBVTT") or ln.strip().startswith(("Kind:","Language:")) or not ln.strip():
-        continue
-    ln = re.sub(r"<[^>]+>", "", ln).strip()
-    if not ln or ln == last: continue
-    out.append(ln); last = ln
-text = re.sub(r"\s+", " ", " ".join(out)).strip()
-```
+**YouTube blocks cloud and sandbox addresses after a dozen or so videos** (yt-dlp alone hit HTTP 429 from the start on 2026-12-18). When the command reports `IpBlocked` or 429, run it on the user's own machine through Desktop Commander, where it worked, rather than retrying from the sandbox.
 
-Save both the `.vtt` and cleaned `.txt` to `Skills/mtg-tournament-analysis/transcripts/<id>.txt` so the skill's source set persists across sessions. The transcripts folder is the durable record — `arch_update.txt` and similar debug files in there are scratch, the `*.txt` and `*.en.vtt` pairs are signal.
+The transcripts folder is the durable record. `arch_update.txt` and similar debug files in there are scratch; `<id>.txt` files are signal.
 
 **What a typical recap covers** (OptimusTomTV format, ~50-60 min):
 1. Combined metagame share by pilot count (top 10-15 decks)

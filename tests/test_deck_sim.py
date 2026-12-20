@@ -300,3 +300,18 @@ def test_overlord_impends_for_two_and_returns_a_creature():
     g.take_turn(P, g.op)
     perm = next(b for b in P.board if b["card"]["face"] == "Overlord of the Balemurk")
     assert perm["card"]["creature"] and (perm["p"], perm["t"]) == (5, 5)
+
+
+def test_doctor_doom_unrivaled_draws_when_it_did_not_attack():
+    g = engine.Game({"cards": ["Swamp"] * 60, "commander": None, "ident": "B"}, None, formats.profile("Standard"), 0)
+    P = g.us
+    P.lib = [engine.card_for("Swamp", "B") for _ in range(5)]
+    P.turn = 3
+    P.board.append({"card": engine.card_for("Doctor Doom, Unrivaled", "B"), "p": 4, "t": 4, "sick": False,
+                    "token": False, "cmd": False, "kw": set()})
+    life = P.life
+    g.flash_window(P, g.op)
+    assert len(P.hand) == 1 and P.life == life - 1
+    P.board[-1]["attacked_turn"] = 3
+    g.flash_window(P, g.op)
+    assert len(P.hand) == 1          # tapped from attacking: no draw

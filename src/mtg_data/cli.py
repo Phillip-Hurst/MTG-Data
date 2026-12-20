@@ -41,6 +41,8 @@ STAGES = {
          "Seed archetype references and meta share from mtgtop8"),
         ("fetch-vocabulary", "mtg_data.ingest.fetch_vocabulary",
          "Refresh the published archetype names from MTGGoldfish"),
+        ("fetch-transcripts", "mtg_data.ingest.fetch_transcripts",
+         "Pull YouTube transcripts for coverage, deck techs and VODs"),
     ],
     "quality": [
         ("era", "mtg_data.core.era",
