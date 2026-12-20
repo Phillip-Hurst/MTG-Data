@@ -1274,5 +1274,273 @@
     "vintage": "Legal"
    }
   }
+ ],
+ "Deadpool, Trading Card": [
+  {
+   "name": "Deadpool, Trading Card",
+   "manaCost": "{2}{B}{R}",
+   "manaValue": 4.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Mutant",
+    "Mercenary",
+    "Hero"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "colors": [
+    "B",
+    "R"
+   ],
+   "colorIdentity": [
+    "B",
+    "R"
+   ],
+   "text": "As Deadpool enters, you may exchange his text box and another creature's.\nAt the beginning of your upkeep, you lose 3 life.\n{3}, Sacrifice this creature: Each other player draws a card.",
+   "power": "5",
+   "toughness": "3",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Detective's Phoenix": [
+  {
+   "name": "Detective's Phoenix",
+   "manaCost": "{2}{R}",
+   "manaValue": 3.0,
+   "types": [
+    "Enchantment",
+    "Creature"
+   ],
+   "subtypes": [
+    "Phoenix"
+   ],
+   "supertypes": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "keywords": [
+    "Bestow",
+    "Collect evidence",
+    "Flying",
+    "Haste"
+   ],
+   "text": "Bestow—{R}, Collect evidence 6. (To pay this bestow cost, pay {R} and exile cards with total mana value 6 or greater from your graveyard.)\nFlying, haste\nEnchanted creature gets +2/+2 and has flying and haste.\nYou may cast this card from your graveyard using its bestow ability.",
+   "power": "2",
+   "toughness": "2",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Tarfire": [
+  {
+   "name": "Tarfire",
+   "manaCost": "{R}",
+   "manaValue": 1.0,
+   "types": [
+    "Kindred",
+    "Instant"
+   ],
+   "subtypes": [
+    "Goblin"
+   ],
+   "supertypes": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "text": "Tarfire deals 2 damage to any target.",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Norman Osborn // Green Goblin": [
+  {
+   "name": "Norman Osborn // Green Goblin",
+   "faceName": "Norman Osborn",
+   "manaCost": "{1}{U}",
+   "manaValue": 2.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Human",
+    "Scientist",
+    "Villain"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "B",
+    "R",
+    "U"
+   ],
+   "keywords": [
+    "Connive",
+    "Flying",
+    "Goblin Formula",
+    "Menace",
+    "Transform"
+   ],
+   "text": "Norman Osborn can't be blocked.\nWhenever Norman Osborn deals combat damage to a player, he connives. (Draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on this creature.)\n{1}{U}{B}{R}: Transform Norman Osborn. Activate only as a sorcery.",
+   "power": "1",
+   "toughness": "1",
+   "layout": "modal_dfc",
+   "side": "a",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  },
+  {
+   "name": "Norman Osborn // Green Goblin",
+   "faceName": "Green Goblin",
+   "manaCost": "{1}{U}{B}{R}",
+   "manaValue": 4.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Goblin",
+    "Human",
+    "Villain"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "colors": [
+    "B",
+    "R",
+    "U"
+   ],
+   "colorIdentity": [
+    "B",
+    "R",
+    "U"
+   ],
+   "keywords": [
+    "Connive",
+    "Flying",
+    "Goblin Formula",
+    "Menace",
+    "Transform"
+   ],
+   "text": "Flying, menace\nSpells you cast from your graveyard cost {2} less to cast.\nGoblin Formula — Each nonland card in your graveyard has mayhem. The mayhem cost is equal to its mana cost. (You may cast a card from your graveyard for its mayhem cost if you discarded it this turn. Timing rules still apply.)",
+   "power": "3",
+   "toughness": "3",
+   "layout": "modal_dfc",
+   "side": "b",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "standard": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Baleful Strix": [
+  {
+   "name": "Baleful Strix",
+   "manaCost": "{U}{B}",
+   "manaValue": 2.0,
+   "types": [
+    "Artifact",
+    "Creature"
+   ],
+   "subtypes": [
+    "Bird"
+   ],
+   "supertypes": [],
+   "colors": [
+    "B",
+    "U"
+   ],
+   "colorIdentity": [
+    "B",
+    "U"
+   ],
+   "keywords": [
+    "Deathtouch",
+    "Flying"
+   ],
+   "text": "Flying, deathtouch\nWhen this creature enters, draw a card.",
+   "power": "1",
+   "toughness": "1",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Psychic Frog": [
+  {
+   "name": "Psychic Frog",
+   "manaCost": "{U}{B}",
+   "manaValue": 2.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Frog"
+   ],
+   "supertypes": [],
+   "colors": [
+    "B",
+    "U"
+   ],
+   "colorIdentity": [
+    "B",
+    "U"
+   ],
+   "text": "Whenever this creature deals combat damage to a player or planeswalker, draw a card.\nDiscard a card: Put a +1/+1 counter on this creature.\nExile three cards from your graveyard: This creature gains flying until end of turn.",
+   "power": "1",
+   "toughness": "2",
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Banned",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
  ]
 }

@@ -11,6 +11,7 @@ from it (2026-12-18):
 Card data comes from a small MTGJSON extract in tests/fixtures, so nothing here
 touches the network.
 """
+
 import gzip
 import json
 import os
@@ -34,6 +35,7 @@ def _db():
 
 # ---------------------------------------------------------------- formats
 
+
 def test_format_profiles_and_aliases():
     dc = formats.profile("dc")
     assert dc["name"] == "Duel Commander" and dc["deck_size"] == 100 and dc["max_copies"] == 1
@@ -45,6 +47,7 @@ def test_format_profiles_and_aliases():
 
 
 # ---------------------------------------------------------------- decklists
+
 
 def test_moxfield_export_puts_the_commander_after_a_blank_line():
     text = "1 Island\n1 Counterspell\n\n1 Kefka, Court Mage\n"
@@ -82,10 +85,13 @@ def test_basic_lands_have_no_copy_limit():
 
 # ---------------------------------------------------------------- tagging
 
-HAND_TABLE = {   # from the Kefka manabase, checked by hand on 2026-12-18
-    "Watery Grave": ("BU", "shock"), "Thundering Falls": ("RU", "tapped"),
-    "Arena of Glory": ("R", "check"), "Mystic Sanctuary": ("U", "sanctuary"),
-    "Underground Sea": ("BU", "untapped"), "Command Tower": ("BRU", "untapped"),
+HAND_TABLE = {  # from the Kefka manabase, checked by hand on 2026-12-18
+    "Watery Grave": ("BU", "shock"),
+    "Thundering Falls": ("RU", "tapped"),
+    "Arena of Glory": ("R", "check"),
+    "Mystic Sanctuary": ("U", "sanctuary"),
+    "Underground Sea": ("BU", "untapped"),
+    "Command Tower": ("BRU", "untapped"),
     "Great Hall of the Biblioplex": ("H", "untapped"),
 }
 
@@ -163,16 +169,20 @@ def test_same_slot_swap_changes_nothing_but_the_card():
 
 def test_two_decks_play_to_the_last_turn_without_error():
     dc = formats.profile("Duel Commander")
-    us = {"cards": ["Island"] * 40 + ["Opt"] * 59, "commander": "Kefka, Court Mage // Kefka, Ruler of Ruin",
-          "ident": "UBR"}
+    us = {
+        "cards": ["Island"] * 40 + ["Opt"] * 59,
+        "commander": "Kefka, Court Mage // Kefka, Ruler of Ruin",
+        "ident": "UBR",
+    }
     them = {"cards": ["Forest"] * 40 + ["Grizzly Bears"] * 59, "commander": "Tifa Lockhart", "ident": "G", "id": "t"}
     rows = [engine.play(us, them, dc, s, turns=10) for s in range(30)]
     assert all(r["result"] in ("win", "loss", "open") for r in rows)
     s = engine.summarise(rows, True)
-    assert s["their commander resolved by T4 %"] > 50     # a 2-drop on 40 Forests
+    assert s["their commander resolved by T4 %"] > 50  # a 2-drop on 40 Forests
 
 
 # ---------------------------------------------------------------- opponents
+
 
 def _write(path, obj):
     with open(path, "w", encoding="utf-8") as fh:
@@ -182,27 +192,42 @@ def _write(path, obj):
 def test_pools_group_by_commander_and_report_what_they_skip(tmp_path):
     def deck(i, cmds, date="2026-12-10"):
         return {"url": f"u{i}", "deck": "x", "commanders": cmds, "mainboard": {"Forest": 40, "Grizzly Bears": 59}}
-    events = [{"url": "e1", "date": "2026-12-10",
-               "decks": [deck(i, ["Tifa Lockhart"]) for i in range(4)]
-               + [deck(9, ["Tifa Lockhart", "Grizzly Bears"]), deck(10, [])]},
-              {"url": "e0", "date": "2026-11-01", "decks": [deck(20, ["Tifa Lockhart"])]}]
+
+    events = [
+        {
+            "url": "e1",
+            "date": "2026-12-10",
+            "decks": [deck(i, ["Tifa Lockhart"]) for i in range(4)]
+            + [deck(9, ["Tifa Lockhart", "Grizzly Bears"]), deck(10, [])],
+        },
+        {"url": "e0", "date": "2026-11-01", "decks": [deck(20, ["Tifa Lockhart"])]},
+    ]
     _write(tmp_path / "mtgo_duel_commander_5-0_latest.json", events)
-    pools, rep = opponents.load_pools(formats.profile("Duel Commander"), str(tmp_path), INDEX,
-                                      since="2026-11-30", top=10, min_lists=3)
+    pools, rep = opponents.load_pools(
+        formats.profile("Duel Commander"), str(tmp_path), INDEX, since="2026-11-30", top=10, min_lists=3
+    )
     assert list(pools) == ["Tifa Lockhart"] and pools["Tifa Lockhart"]["count"] == 4
     assert rep["skipped"]["before the era"] == 1
     assert sum(v for k, v in rep["skipped"].items() if "commander" in k) == 2
 
 
 def test_pools_below_the_floor_are_left_out(tmp_path):
-    _write(tmp_path / "mtgo_standard_latest.json",
-           [{"url": "e", "date": "2026-12-10",
-             "decks": [{"url": "u1", "deck": "Bears", "mainboard": {"Forest": 24, "Grizzly Bears": 36}}]}])
+    _write(
+        tmp_path / "mtgo_standard_latest.json",
+        [
+            {
+                "url": "e",
+                "date": "2026-12-10",
+                "decks": [{"url": "u1", "deck": "Bears", "mainboard": {"Forest": 24, "Grizzly Bears": 36}}],
+            }
+        ],
+    )
     pools, rep = opponents.load_pools(STD, str(tmp_path), INDEX, top=10, min_lists=3)
     assert pools == {} and rep["lists_read"] == 1
 
 
 # ---------------------------------------------------------------- the command
+
 
 def test_an_illegal_deck_exits_2_and_writes_nothing(tmp_path, monkeypatch, capsys):
     with gzip.open(tmp_path / cardpool.CACHE_NAME, "wt", encoding="utf-8") as fh:
@@ -241,6 +266,7 @@ def test_multiplayer_formats_say_so(tmp_path):
 
 # ---------------------------------------------------------------- flash and graveyard cards (2.2.1)
 
+
 def _player(name, hand=(), gy=(), lib=()):
     P = engine.Player(name, [engine.card_for(n, "UBR") for n in lib], None, "UBR", None)
     P.hand = [engine.card_for(n, "UBR") for n in hand]
@@ -253,11 +279,11 @@ def test_faerie_mastermind_draws_on_their_second_card_each_turn():
     them = _player("them", lib=["Island"] * 5)
     us.board.append({"card": engine.card_for("Faerie Mastermind", "U"), "p": 2, "t": 1, "token": False, "cmd": False})
     them.draw(1, us)
-    assert len(us.hand) == 0          # first card: nothing
+    assert len(us.hand) == 0  # first card: nothing
     them.draw(1, us)
-    assert len(us.hand) == 1          # second card: Mastermind draws
+    assert len(us.hand) == 1  # second card: Mastermind draws
     them.draw(1, us)
-    assert len(us.hand) == 1          # only once per turn
+    assert len(us.hand) == 1  # only once per turn
 
 
 def test_flashback_recasts_a_counterspell_from_the_graveyard():
@@ -292,9 +318,9 @@ def test_overlord_impends_for_two_and_returns_a_creature():
     g.cast(P, ov, ["B", "B"], g.op)
     perm = next(b for b in P.board if b["card"]["face"] == "Overlord of the Balemurk")
     assert not perm["card"]["creature"] and perm["card"]["time"] == 5
-    assert any(x["face"] == "Grizzly Bears" for x in P.hand)        # milled, then returned
+    assert any(x["face"] == "Grizzly Bears" for x in P.hand)  # milled, then returned
     for _ in range(4):
-        g.take_turn(P, g.op)          # a time counter comes off at each of our end steps
+        g.take_turn(P, g.op)  # a time counter comes off at each of our end steps
     perm = next(b for b in P.board if b["card"]["face"] == "Overlord of the Balemurk")
     assert not perm["card"]["creature"] and perm["card"]["time"] == 1
     g.take_turn(P, g.op)
@@ -307,11 +333,85 @@ def test_doctor_doom_unrivaled_draws_when_it_did_not_attack():
     P = g.us
     P.lib = [engine.card_for("Swamp", "B") for _ in range(5)]
     P.turn = 3
-    P.board.append({"card": engine.card_for("Doctor Doom, Unrivaled", "B"), "p": 4, "t": 4, "sick": False,
-                    "token": False, "cmd": False, "kw": set()})
+    P.board.append(
+        {
+            "card": engine.card_for("Doctor Doom, Unrivaled", "B"),
+            "p": 4,
+            "t": 4,
+            "sick": False,
+            "token": False,
+            "cmd": False,
+            "kw": set(),
+        }
+    )
     life = P.life
     g.flash_window(P, g.op)
     assert len(P.hand) == 1 and P.life == life - 1
     P.board[-1]["attacked_turn"] = 3
     g.flash_window(P, g.op)
-    assert len(P.hand) == 1          # tapped from attacking: no draw
+    assert len(P.hand) == 1  # tapped from attacking: no draw
+
+
+# ---------------------------------------------------------------- 2.4.0: Deadpool, Phoenix, Norman
+
+
+def _game(ident="UBR"):
+    return engine.Game(
+        {"cards": ["Island"] * 60, "commander": None, "ident": ident}, None, formats.profile("Standard"), 0
+    )
+
+
+def test_deadpool_takes_the_opponents_best_creatures_text():
+    g = _game()
+    them = g.op
+    g.enter(them, engine.card_for("Baleful Strix", "UB"), g.us)  # flying, deathtouch
+    strix = them.board[-1]
+    g.us.turn = 4
+    g.enter(g.us, engine.card_for("Deadpool, Trading Card", "BR"), them)
+    dp = g.us.board[-1]
+    assert dp["card"]["face"] == "Baleful Strix" and {"Flying", "Deathtouch"} <= dp["kw"]
+    assert (dp["p"], dp["t"]) == (5, 3)
+    assert strix["card"]["face"] == "Deadpool, Trading Card" and not strix["kw"]
+    life = them.life
+    g.take_turn(them, g.us)
+    assert them.life <= life - 3  # their swapped creature drains them
+    g.kill(g.us, dp)
+    assert g.us.gy[-1]["face"] == "Deadpool, Trading Card"  # the printed card goes to the graveyard
+
+
+def test_deadpool_with_no_target_keeps_its_own_text():
+    g = _game()
+    g.enter(g.us, engine.card_for("Deadpool, Trading Card", "BR"), g.op)
+    assert g.us.board[-1]["card"]["face"] == "Deadpool, Trading Card"
+
+
+def test_detectives_phoenix_bestows_from_the_graveyard():
+    g = _game()
+    P = g.us
+    g.enter(P, engine.card_for("Psychic Frog", "UB"), g.op)
+    frog = P.board[-1]
+    P.gy = [
+        engine.card_for("Detective's Phoenix", "R"),
+        engine.card_for("Counterspell", "U"),
+        engine.card_for("Eddymurk Crab", "U"),
+    ]  # 2 + 7 mana value of evidence
+    P.untapped = ["R"]
+    g.bestow(P, g.op)
+    assert (frog["p"], frog["t"]) == (3, 4) and {"Flying", "Haste"} <= frog["kw"]
+    assert not any(x["face"] == "Detective's Phoenix" for x in P.gy)
+    g.kill(P, frog)
+    assert any(b["card"]["face"] == "Detective's Phoenix" for b in P.board)  # becomes a creature
+
+
+def test_norman_transforms_into_green_goblin():
+    g = _game()
+    P = g.us
+    g.enter(P, engine.card_for("Norman Osborn // Green Goblin", "UBR"), g.op, cmd=True)
+    P.untapped = ["U", "B", "R", "U"]
+    g.transform(P, g.op)
+    b = P.board[-1]
+    assert b["card"]["face"] == "Green Goblin" and {"Flying", "Menace"} <= b["kw"] and P.untapped == []
+
+
+def test_tarfire_gives_kefka_two_card_types():
+    assert set(engine.build_card("Tarfire", "R")["types"]) == {"Kindred", "Instant"}

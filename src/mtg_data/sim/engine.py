@@ -418,7 +418,9 @@ SPECIAL = {
     "Orcish Bowmasters": dict(etb_token=(1, 1)),
     "Baleful Strix": dict(etb_draw=1),
     "Psychic Frog": dict(hit_draw=1),
-    "Norman Osborn": dict(unblockable=True),
+    "Norman Osborn": dict(unblockable=True, hit_connive=True, transform_cost=(1, ["U", "B", "R"])),
+    "Green Goblin": dict(goblin_formula=True),
+    "Detective's Phoenix": dict(bestow=2),
     "Pyrogoyf": dict(goyf="all", etb_ping="power"),
     "Barrowgoyf": dict(goyf="all"),
     "Nethergoyf": dict(goyf="own"),
@@ -658,6 +660,7 @@ class Game:
             )
             s.opp_list_id = opp.get("id")
         s.on_play = s.rng.random() < 0.5
+        s.active = None
         s.m = dict(on_play=s.on_play)
 
     def say(s, *a):
@@ -963,6 +966,10 @@ class Game:
                 )
         else:
             P.gy.append(c)
+        if c["face"] == "Deadpool, Trading Card" and P.board and P.board[-1]["card"] is c:
+            swapped = s.deadpool_swap(P, opp, P.board[-1])
+            if swapped is not None:
+                c, sp = swapped, SPECIAL.get(swapped["face"], {})
         etb_worth = sum(
             1 for k in ("etb_draw", "etb_token", "etb_ping", "etb_discard", "kefka", "monarch") if k in sp
         ) * 2 + sp.get("etb_draw", 0)
@@ -1002,6 +1009,37 @@ class Game:
                 P.cmd_zone = True
             else:
                 P.gy.append(c)
+
+    def deadpool_swap(s, P, opp, dp):
+        """Deadpool, Trading Card: as it enters, exchange text boxes with the opponent's best creature.
+
+        Deadpool keeps its 5/3 body and gets the other creature's abilities and keywords; that creature
+        keeps its body and gets Deadpool's text (lose 3 life each upkeep). Every swap seen in coverage
+        (2026-12) targeted the opponent's creature, so that is the only choice modelled.
+        """
+
+        def score(b):
+            sp = SPECIAL.get(b["card"]["face"], {})
+            v = threat_value(b["card"], b["cmd"]) + (4 if sp else 0) + (3 if b["cmd"] else 0)
+            v += 2 if b["card"].get("removal") else 0
+            if sp.get("sac_unless_escaped") or b["card"].get("sac_unless_escaped"):
+                v -= 20  # its "sacrifice unless escaped" would now sacrifice Deadpool
+            return v - (5 if b["token"] else 0)
+
+        cands = [b for b in opp.board if b["card"]["creature"] and b is not dp]
+        if not cands:
+            return None
+        t = max(cands, key=score)
+        dpc, tc = dp["card"], t["card"]
+        new_dp = dict(dpc, face=tc["face"], kw=set(t["kw"]), removal=tc.get("removal"), _orig=dpc)
+        new_t = dict(tc, face="Deadpool, Trading Card", kw=set(), removal=None, _orig=tc)
+        dp["card"], dp["kw"] = new_dp, set(t["kw"])
+        if "Haste" in dp["kw"]:
+            dp["sick"] = False
+        t["card"], t["kw"] = new_t, set()
+        s.say(P.name, "Deadpool swaps text with", tc["face"])
+        P.stats["deadpool_swaps"] += 1
+        return new_dp
 
     def goyf(s, P, opp, sp):
         pool = P.gy + (opp.gy if sp.get("goyf") == "all" else [])
@@ -1044,6 +1082,55 @@ class Game:
             P.gy.remove(b)
             P.hand.append(b)
 
+    def transform(s, P, opp):
+        """Norman Osborn -> Green Goblin at sorcery speed, with mana left after the main phase."""
+        for b in P.board:
+            sp = SPECIAL.get(b["card"]["face"], {})
+            if not sp.get("transform_cost"):
+                continue
+            g, pips = sp["transform_cost"]
+            r = can_pay(P.untapped, g, pips, False, P.life, P.floor)
+            if not r:
+                continue
+            P.untapped = spend(P.untapped, r[0])
+            gained = b["p"] - (b["card"]["p"] or 0)
+            b["card"] = dict(b["card"], face="Green Goblin", p=3, tough=3, _orig=b["card"])
+            b["p"], b["t"] = 3 + gained, 3 + gained
+            b["kw"] |= {"Flying", "Menace"}
+            s.say(P.name, "transforms Norman Osborn into Green Goblin")
+
+    def bestow(s, P, opp):
+        """Detective's Phoenix: bestow for {R} and collect evidence 6, from hand or graveyard."""
+        for zone in (P.hand, P.gy):
+            for ph in [x for x in zone if SPECIAL.get(x["face"], {}).get("bestow")]:
+                hosts = [b for b in P.board if b["card"]["creature"] and not b["token"]]
+                if not hosts:
+                    return
+                pool = sorted([x for x in P.gy if x is not ph], key=lambda x: x["mv"])
+                if sum(x["mv"] for x in pool) < 6:
+                    continue
+                r = can_pay(P.untapped, 0, ["R"], False, P.life, P.floor)
+                if not r:
+                    return
+                P.untapped = spend(P.untapped, r[0])
+                ev, tot = [], 0
+                for x in pool:
+                    if tot >= 6:
+                        break
+                    ev.append(x)
+                    tot += x["mv"]
+                for x in ev:
+                    P.gy.remove(x)
+                    P.exile.append(x)
+                zone.remove(ph)
+                host = max(hosts, key=lambda b: (b["cmd"], threat_value(b["card"], b["cmd"])))
+                host["p"] += 2
+                host["t"] += 2
+                host["kw"] |= {"Flying", "Haste"}
+                host["sick"] = False
+                host.setdefault("auras", []).append(ph)
+                s.say(P.name, "bestows Detective's Phoenix on", host["card"]["face"])
+
     def persistence(s, P):
         """Vivi's Persistence: when your commander enters or attacks, pay {2} to return it to hand."""
         for x in list(P.gy):
@@ -1068,7 +1155,31 @@ class Game:
                 disc.append(w)
         types = {t for c in disc for t in c["types"]}
         P.draw(len(types), opp)
+        for c in disc:
+            if c in P.gy:
+                s.mayhem(P, opp, c)
         s.say(P.name, "Kefka trigger: discards", [c["face"] for c in disc], "draws", len(types))
+
+    def mayhem(s, P, opp, c):
+        """Green Goblin: a nonland card discarded this turn can be cast from the graveyard, {2} cheaper."""
+        if c["land"] or not any(SPECIAL.get(b["card"]["face"], {}).get("goblin_formula") for b in P.board):
+            return
+        if P.turn == 0 or c not in P.gy or c["face"] == "Stolen card":
+            return
+        mine = s.us if P is s.us else s.op
+        if s.active is not mine and not c["instant"]:
+            return
+        r = can_pay(P.untapped, max(0, c["g"] - 2), c["pips"], c["inst_sorc"], P.life, P.floor)
+        if not r:
+            return
+        P.gy.remove(c)
+        cheap = dict(c, g=max(0, c["g"] - 2))
+        P.hand.append(cheap)
+        s.say(P.name, "mayhem casts", c["face"], "from the graveyard")
+        P.untapped, ok = s.cast(P, cheap, P.untapped, opp)
+        if not ok and cheap in P.hand:
+            P.hand.remove(cheap)
+            P.gy.append(c)
 
     def discard_worst(s, P, k):
         for _ in range(k):
@@ -1102,12 +1213,17 @@ class Game:
             V.stats["threats_lost"] += 1
         if b["token"]:
             return
+        card = b["card"]
+        while "_orig" in card:  # text swapped by Deadpool: the printed card goes to the zone
+            card = card["_orig"]
+        for aura in b.get("auras", []):  # bestowed auras become creatures
+            s.enter(V, aura, s.other(V), sick=False)
         if b["cmd"]:
             V.cmd_zone = True
         elif bounce:
-            V.hand.append(b["card"])
+            V.hand.append(card)
         else:
-            V.gy.append(b["card"])
+            V.gy.append(card)
         s.say(V.name, "loses", b["card"]["face"], "(bounced)" if bounce else "")
 
     def removal_target(s, P, V, c):
@@ -1219,7 +1335,7 @@ class Game:
                 c, creature=False, types=tuple(t for t in c["types"] if t != "Creature"), orig=c, time=c["impending"][0]
             )
         s.resolve(P, c, opp, from_cmd, evoked=(mode in ("evoke", "pitch") and c["creature"]))
-        return srcs, True
+        return P.untapped, True
 
     def try_sweeper(s, P, opp, srcs):
         def bval(b):
@@ -1436,6 +1552,16 @@ class Game:
             if SPECIAL.get(nm, {}).get("hit_loot"):
                 A.draw(1, D)
                 s.discard_worst(A, 1)
+            if SPECIAL.get(nm, {}).get("hit_connive"):
+                A.draw(1, D)
+                if A.hand:
+                    w = min(A.hand, key=lambda x: card_value(A, x))
+                    A.hand.remove(w)
+                    A.gy.append(w)
+                    if not w["land"]:
+                        a["p"] += 1
+                        a["t"] += 1
+                    s.mayhem(A, D, w)
             if a["cmd"]:
                 s.persistence(A)
             if SPECIAL.get(nm, {}).get("balemurk"):
@@ -1447,6 +1573,7 @@ class Game:
 
     # ---- turn
     def take_turn(s, P, opp):
+        s.active = P
         P.turn += 1
         P.turn_draws = 0
         opp.turn_draws = 0
@@ -1458,8 +1585,7 @@ class Game:
             b["sick"] = False
         if P.turn > 1 or P is not (s.us if s.on_play else s.op):
             P.draw(1, None if P.turn == 1 else opp)
-        if any(SPECIAL.get(b["card"]["face"], {}).get("upkeep_loss") for b in P.board):
-            P.life -= 3
+        P.life -= sum(SPECIAL.get(b["card"]["face"], {}).get("upkeep_loss", 0) for b in P.board)
         P.untapped = P.sources()
         s.say(f"--- {P.name} T{P.turn} life {P.life} hand:", [c["face"] for c in P.hand])
         # land-light: cantrip first
@@ -1513,6 +1639,10 @@ class Game:
                         for c in opts
                         if len(srcs) - len((castable(P, c, srcs, from_cmd=(c is P.cmd)) or ((),))[0]) >= keep
                     ]
+            if not any(b["card"]["creature"] for b in opp.board):
+                opts = [c for c in opts if c["face"] != "Deadpool, Trading Card"]
+            if any(b["card"]["creature"] and not b["token"] for b in P.board):
+                opts = [c for c in opts if c["face"] != "Detective's Phoenix"]
             if not opts:
                 break
             c = max(opts, key=lambda c: s.priority(P, c))
@@ -1547,6 +1677,9 @@ class Game:
                 Q.lands.remove(bl)
                 Q.hand.append(bl["card"])
         P.untapped = srcs
+        s.transform(P, opp)
+        s.bestow(P, opp)
+        srcs = P.untapped
         s.removal_window(opp, P)
         s.combat(P, opp)
         for b in P.board:
@@ -1616,6 +1749,16 @@ class Game:
                 s.apply_removal(D, A, k)
 
     def flash_window(s, D, A):
+        # Deadpool's text on one of D's creatures: "{3}, Sacrifice this creature: each other player draws a card".
+        # Pay it rather than keep losing 3 a turn, unless the creature is worth more than the life.
+        for b in list(D.board):
+            if b["card"]["face"] != "Deadpool, Trading Card" or "_orig" not in b["card"] or len(D.untapped) < 3:
+                continue
+            if D.life <= 12 or (not b["cmd"] and threat_value(b["card"]["_orig"]) < 7):
+                D.untapped = D.untapped[3:]
+                s.say(D.name, "sacrifices", b["card"]["_orig"]["face"], "to Deadpool's text")
+                s.kill(D, b)
+                A.draw(1, D)
         # tap-to-draw creatures that didn't attack on their controller's last turn (Doctor Doom, Unrivaled)
         for b in D.board:
             n = SPECIAL.get(b["card"]["face"], {}).get("tap_draw")

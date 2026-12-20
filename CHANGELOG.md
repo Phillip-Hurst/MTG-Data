@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.4.0 - 2026-12-20
+
+`deck-sim` plays Deadpool's text swap, Detective's Phoenix and Norman Osborn.
+
+- **Deadpool, Trading Card swaps text boxes, for both players.**
+  - As it enters, Deadpool takes the opponent's best creature's abilities
+    and keywords and keeps its own 5/3 body. Enter triggers fire. That
+    creature gets Deadpool's text and costs its controller 3 life each
+    upkeep.
+  - It's never cast into an empty board.
+  - The holder of the swapped text pays {3} and sacrifices it at the
+    opponent's end step when the life matters more, and the other player
+    draws.
+  - The printed card goes back to the graveyard or hand when it leaves.
+  - Upkeep loss is now counted per creature.
+  - Before this, nobody's Deadpool swapped, so every Deadpool just drained its
+    own controller. On a Kefka list the Deadpool matchup moved from 49% to
+    28% wins, and Geist, Phelia and Cloud gained 4 to 5 points each.
+- **Detective's Phoenix** bestows from hand or graveyard for {R} plus collect
+  evidence 6, onto your best creature: +2/+2, flying and haste. It becomes a
+  creature when its host dies. While you have a creature, the sim bestows it
+  rather than casting it as a 2/2.
+- **Norman Osborn** connives on combat damage and transforms into Green
+  Goblin (flying, menace) with spare mana. With Green Goblin out, a nonland
+  card discarded on your turn (Kefka, connive) is cast from the graveyard for
+  {2} less.
+- **Tarfire** needed nothing new: its Kindred and Instant types already count
+  as two for Kefka.
+
 ## 2.3.0 - 2026-12-20
 
 Transcripts work again, and `deck-sim` plays Doctor Doom, Unrivaled.
