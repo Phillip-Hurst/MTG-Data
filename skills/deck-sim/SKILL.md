@@ -42,6 +42,7 @@ python mtg.py deck-sim --format "Duel Commander" --deck list.txt --policy both -
 | `--deck` | The text export. A Moxfield plain export puts the commander after a blank line at the end, and that's read correctly. Otherwise pass `--commander` |
 | `--swap 'OUT -> IN'` | A variant. Repeat it for several. Each swap goes into the same library slot, so every variant sees the same shuffles |
 | `--policy` | `greedy` taps out every turn. `hold` keeps counter mana up once a threat is down. `both` runs the two side by side |
+| `--respect-deadpool` | Against a Deadpool commander still in the command zone, hold creatures of 3+ mana and play control. Off by default: on a Kefka list it lost 28% → 12% against Deadpool (2026-12-20) |
 | `--goldfish` | No opponent. Reports mulligans, land drops, threat timing and the commander on curve |
 | `--games`, `--turns` | 1,000 games and 10 turns by default. 10,000 games settles a 1-point difference between variants |
 | `--opponents`, `--min-lists`, `--since` | The top N pools, the smallest pool worth playing, and the date opponents' lists start (the era start by default) |

@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.4.1 - 2026-12-20
+
+- **`deck-sim --respect-deadpool`** (off by default). Against a Deadpool
+  commander still in the command zone, you hold creatures of 3+ mana and play
+  control. Cheap creatures still come down, impending Overlords count as
+  enchantments, and a creature is cast anyway if a counter for Deadpool stays
+  up.
+- **Off by default because it lost.** On Phill's Kefka list (3,000 games),
+  wins against Deadpool fell from 28.4% to 11.9%:
+
+  | Hold back creatures costing… | Win % vs Deadpool |
+  |---|---|
+  | 4+ mana | 14.7% |
+  | 5+ mana | 17.2% |
+  | Only hold up counters | 25.5% |
+
+  Their 30-odd other creatures win while you wait.
+
 ## 2.4.0 - 2026-12-20
 
 `deck-sim` plays Deadpool's text swap, Detective's Phoenix and Norman Osborn.

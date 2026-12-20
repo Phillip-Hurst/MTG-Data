@@ -48,6 +48,11 @@ def _args(argv=None):
         help="greedy taps out; hold keeps counter mana up once a threat is down",
     )
     p.add_argument(
+        "--respect-deadpool",
+        action="store_true",
+        help="against a Deadpool commander, hold creatures of 3+ mana until it's cast (unless a counter stays up)",
+    )
+    p.add_argument(
         "--swap",
         action="append",
         default=[],
@@ -182,7 +187,8 @@ def main(argv=None):
             tag = f"{label} | {pol}" if len(policies) > 1 else label
             if a.goldfish:
                 rows = [
-                    engine.play(us, None, prof, s, policy=pol, turns=a.turns) for s in range(a.seed, a.seed + a.games)
+                    engine.play(us, None, prof, s, policy=pol, turns=a.turns, adapt=a.respect_deadpool)
+                    for s in range(a.seed, a.seed + a.games)
                 ]
                 results[tag] = {"goldfish": engine.summarise(rows, prof["commander"], goldfish=True)}
                 continue
@@ -191,12 +197,14 @@ def main(argv=None):
                 rows = []
                 for s in range(a.seed, a.seed + a.games):
                     lst = pool["lists"][random.Random(s * 7919 + 17).randrange(len(pool["lists"]))]
-                    rows.append(engine.play(us, lst, prof, s, policy=pol, turns=a.turns))
+                    rows.append(engine.play(us, lst, prof, s, policy=pol, turns=a.turns, adapt=a.respect_deadpool))
                 results[tag][opp_key] = engine.summarise(rows, prof["commander"])
                 if a.trace and label == "as is" and pol == policies[0]:
                     for s in range(a.seed, a.seed + a.trace):
                         lst = pool["lists"][random.Random(s * 7919 + 17).randrange(len(pool["lists"]))]
-                        m, log = engine.play(us, lst, prof, s, policy=pol, turns=a.turns, trace=True)
+                        m, log = engine.play(
+                            us, lst, prof, s, policy=pol, turns=a.turns, trace=True, adapt=a.respect_deadpool
+                        )
                         traces.append((opp_key, s, m, log))
 
     out_dir = a.out or resolve_output_dir(prof["name"])

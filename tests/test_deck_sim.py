@@ -415,3 +415,21 @@ def test_norman_transforms_into_green_goblin():
 
 def test_tarfire_gives_kefka_two_card_types():
     assert set(engine.build_card("Tarfire", "R")["types"]) == {"Kindred", "Instant"}
+
+
+def test_creatures_wait_while_their_deadpool_is_in_the_command_zone():
+    dc = formats.profile("Duel Commander")
+    us = {"cards": ["Island"] * 99, "commander": "Kefka, Court Mage // Kefka, Ruler of Ruin", "ident": "UBR"}
+    them = {"cards": ["Swamp"] * 99, "commander": "Deadpool, Trading Card", "ident": "BR", "id": "t"}
+    g = engine.Game(us, them, dc, 0, adapt=True)
+    assert g.deadpool_waiting(g.us)
+    assert g.exposed(g.us, engine.card_for("Eddymurk Crab", "UBR"))  # 7-drop: wait
+    assert not g.exposed(g.us, engine.card_for("Psychic Frog", "UBR"))  # 2-drop: fine
+    kefka = g.us.cmd
+    g.us.hand = [engine.card_for("Wash Away", "UBR")]
+    assert g.can_still_counter_deadpool(g.us, kefka, ["U", "B", "R", "U", "B", "U"])  # Wash Away left up
+    assert not g.can_still_counter_deadpool(g.us, kefka, ["U", "B", "R", "U", "B"])
+    g.op.cmd_zone = False
+    assert not g.deadpool_waiting(g.us)
+    g2 = engine.Game(us, them, dc, 0)
+    assert not g2.deadpool_waiting(g2.us)

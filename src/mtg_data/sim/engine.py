@@ -625,8 +625,10 @@ def counter_legal(k, spell, caster, from_cmd, caster_srcs_left):
 class Game:
     """One game. `opp` is None for a goldfish: the other seat never acts."""
 
-    def __init__(s, us, opp, profile, seed, policy="greedy", trace=False, turns=10):
+    def __init__(s, us, opp, profile, seed, policy="greedy", trace=False, turns=10, adapt=False):
         s.rng = random.Random(seed)
+        s.adapt = adapt
+        s.expose_mv = 3
         s.seed = seed
         s.trace = trace
         s.log = []
@@ -1395,6 +1397,34 @@ class Game:
         P.stats["sweepers"] += 1
         return srcs
 
+    def deadpool_waiting(s, P):
+        """The opponent's commander is Deadpool and it's still in the command zone: anything P casts can
+        have its text stolen. Only with adapt=True (deck-sim --respect-deadpool). Tested 2026-12-20 on a
+        Kefka list: holding 3+ mana creatures cut wins against Deadpool from 28% to 11%, so it's off by default."""
+        o = s.other(P)
+        return s.adapt and o.cmd is not None and o.cmd["face"] == "Deadpool, Trading Card" and o.cmd_zone
+
+    def exposed(s, P, c):
+        """A creature worth stealing: three mana or more. Cheap early creatures (Strix, Frog) still get cast."""
+        if c.get("impending") and c is not P.cmd:
+            return False  # an impending Overlord is an enchantment until its counters are gone
+        return c["creature"] and c["mv"] >= s.expose_mv and s.deadpool_waiting(P)
+
+    def can_still_counter_deadpool(s, P, c, srcs):
+        """Deploying c is fine if a counterspell for Deadpool stays castable with what's left."""
+        r = castable(P, c, srcs, from_cmd=(c is P.cmd))
+        if not r:
+            return False
+        left = spend(srcs, r[0])
+        o = s.other(P)
+        for k in P.hand:
+            if k is c or "counter" not in k["roles"] or not counter_legal(k["counter"], o.cmd, o, True, []):
+                continue
+            rk = castable(P, k, left, opp_turn=True)
+            if rk and rk[2] == "normal":
+                return True
+        return False
+
     def has_threat(s, P):
         return any(
             not b["token"] and (b["card"]["creature"] or b["card"]["pw"]) and threat_value(b["card"], b["cmd"]) >= 4
@@ -1624,7 +1654,9 @@ class Game:
                     )
                 )
             ]
-            if s.policy == "hold" and P is s.us and s.has_threat(P):
+            if s.deadpool_waiting(P):
+                opts = [c for c in opts if not s.exposed(P, c) or s.can_still_counter_deadpool(P, c, srcs)]
+            if (s.policy == "hold" and P is s.us and s.has_threat(P)) or s.deadpool_waiting(P):
                 ctr = [
                     k
                     for k in P.hand
@@ -1780,6 +1812,8 @@ class Game:
             ],
             key=lambda c: -c["mv"],
         ):
+            if s.exposed(D, k):
+                continue
             r = castable(D, k, D.untapped, opp_turn=True)
             if r and r[2] == "normal" and k in D.hand:
                 D.untapped = spend(D.untapped, r[0])
@@ -1904,8 +1938,9 @@ def instantiate(names, ident):
     return [card_for(n, ident) for n in names]
 
 
-def play(us, opp, profile, seed, policy="greedy", turns=10, trace=False):
-    g = Game(us, opp, profile, seed, policy=policy, trace=trace, turns=turns)
+def play(us, opp, profile, seed, policy="greedy", turns=10, trace=False, adapt=False, expose_mv=3):
+    g = Game(us, opp, profile, seed, policy=policy, trace=trace, turns=turns, adapt=adapt)
+    g.expose_mv = expose_mv
     m = g.run()
     m["opp_list"] = g.opp_list_id
     return (m, g.log) if trace else m
