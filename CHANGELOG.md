@@ -1,5 +1,28 @@
 # Changelog
 
+## 3.1.0 - 2026-12-21
+
+**Matchup Lab**: deck-sim's games from a window (`python mtg.py matchup-lab`,
+or `Matchup Lab.bat`).
+
+- Pick a format from those with scraped lists on disk, open or paste your list
+  (checked for legality), choose matchups or the full meta, set games per
+  matchup, playstyle, turns and optional swaps, and run. Results show in the
+  window, field-weighted, with each swap's change per matchup; the report and
+  JSON go to the format's insights folder.
+- Games run in chunks of 200 over every core but one, seed-major so a stopped
+  run leaves every variant even. Chunks are saved under `~/.mtg-data/lab` and
+  reused by any later run that plays the same pairing: Stop then Run resumes,
+  more games adds to what's there, a new swap replays only the swap. A change
+  to the engine starts afresh; chunks untouched for 30 days are cleared.
+- Same seeds and list picks as deck-sim, so the numbers match it.
+- `--no-gui` runs it from the command line, `--vs` naming matchups.
+- **Workspace paths written on another machine are found on this one.** The
+  workspace file names folders under one Windows user; on a machine with
+  another user folder every command fell back to the checkout. A missing path
+  now resolves to the same tail under the workspace's own folders.
+- 9 tests, 621 in all.
+
 ## 3.0.1 - 2026-12-21
 
 deck-sim answers planeswalkers with the cards that can.

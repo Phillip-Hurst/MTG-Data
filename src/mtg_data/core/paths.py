@@ -25,6 +25,7 @@ belongs.
 """
 import json
 import os
+import re
 
 PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_DIR = os.path.dirname(PACKAGE_DIR)
@@ -60,8 +61,30 @@ def _format_meta(fmt, base_dir):
         return None
     for name, meta in formats.items():
         if name.lower() == fmt.lower():
-            return meta
+            return {k: _relocate(v, cand) if k in ("root", "scrapes", "insights") else v for k, v in meta.items()}
     return None
+
+
+def _relocate(path, workspace_file):
+    """A workspace path written on another machine (another user folder, another OneDrive root): the same
+    path's longest tail that exists under the workspace's folder or the two above it. Unchanged when it
+    exists as written, or when no tail does."""
+    if not isinstance(path, str) or not path or os.path.exists(path):
+        return path
+    parts = [x for x in re.split(r"[\\/]+", path) if x]
+    base = os.path.dirname(os.path.abspath(workspace_file))
+    roots = [base, os.path.dirname(base), os.path.dirname(os.path.dirname(base))]
+    for i in range(1, len(parts)):
+        for r in roots:
+            cand = os.path.join(r, *parts[i:])
+            if os.path.exists(cand):
+                return cand
+    return path
+
+
+def format_configured(fmt, base_dir=ROOT_DIR):
+    """Does the workspace name this format?"""
+    return _format_meta(fmt, base_dir) is not None
 
 
 def resolve_data_dir(fmt, base_dir=ROOT_DIR):

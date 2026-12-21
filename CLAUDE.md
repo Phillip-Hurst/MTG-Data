@@ -30,7 +30,7 @@ hyphens: `card_signal.py` is `card-signal`.
 | What are my recurring habits, am I rushing | `vod-review` | `play_log.jsonl` and `[C] Play Profile.md` in the insights folder, counted rather than remembered |
 | Does this trigger go on the stack before or after | `rules-check` | The Comprehensive Rules, quoted with the rule number |
 | Can my opponent respond to that | `rules-check` | Priority and the stack, `reference/rules-and-the-stack.md` |
-| How does my list play, does this swap help, tap out or hold up mana | `deck-sim` | Seeded games against the format's top lists, or a goldfish. Compares variants; it doesn't predict results |
+| How does my list play, does this swap help, tap out or hold up mana | `deck-sim` | Seeded games against the format's top lists, or a goldfish. Compares variants; it doesn't predict results. `matchup-lab` runs the same games from a window, resumable |
 | What does this card cost, what does it do | any skill, but verify on Scryfall | Hard rule below |
 | What's a card worth | `mtg-price-check` | Separate skill. Not in this plugin. Point at it by name. |
 

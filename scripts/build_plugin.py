@@ -50,7 +50,7 @@ out_file = repo.parent / f"{PLUGIN_NAME}.plugin"
 # someone thought to name it: on 2026-09-08 that was 2.7 MB of one person's
 # scraped MTGO data. The flat workflow writes data and notes to the checkout
 # root, so nothing at the root ships unless it is named here.
-ROOT_FILES = {"mtg.py", "pyproject.toml", "README.md", "CLAUDE.md", "LICENSE"}
+ROOT_FILES = {"mtg.py", "pyproject.toml", "README.md", "CLAUDE.md", "LICENSE", "Matchup Lab.bat"}
 SHIPPED_DIRS = ("skills", "src", "config", "scripts", "docs", ".claude-plugin")
 
 # Config that ships. Every file in config/ is reference data the pipeline needs:
@@ -85,6 +85,9 @@ REQUIRED = {
     "rules-check skill": lambda p: p == Path("skills/rules-check/SKILL.md"),
     "deck-sim skill": lambda p: p == Path("skills/deck-sim/SKILL.md"),
     "deck-sim engine": lambda p: p == Path("src/mtg_data/sim/engine.py"),
+    "matchup lab": lambda p: p == Path("src/mtg_data/sim/matchup_lab.py"),
+    "matchup lab window": lambda p: p == Path("src/mtg_data/sim/matchup_lab_window.py"),
+    "matchup lab launcher": lambda p: p == Path("Matchup Lab.bat"),
     "rules reference": lambda p: (
         p == Path("skills/rules-check/reference/rules-and-the-stack.md")),
     "command registry": lambda p: p == Path("src/mtg_data/cli.py"),

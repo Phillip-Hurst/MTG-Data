@@ -57,6 +57,28 @@ It writes `[C] deck-sim <deck> <date>.md` and `deck_sim_<deck>_<date>.json` to
 the format's insights folder. The exit code is 0 when it ran, 1 when it couldn't,
 and 2 when it found a problem: an illegal deck, or no opponents to play.
 
+## Matchup Lab: the same games in a window
+
+`python mtg.py matchup-lab`, or double-click `Matchup Lab.bat` on Windows, opens a
+window for running deck-sim's games on the user's own machine, with no time limit
+and every core but one:
+
+1. **Format:** the two-player formats with scraped lists on disk. Opponents are
+   the scrapes since the era start, or a pool file (`{name: [{id, cards, commander}]}`).
+2. **Your list:** open or paste a text export; it's checked for legality.
+3. **Matchups:** the full meta (top N by share) or the decks picked.
+4. **Run:** games per matchup, playstyle, turns, optional swaps (`OUT -> IN`, one a line).
+
+The report goes to the format's insights folder as `[C] matchup-lab <deck> <date>.md`
+with its JSON. Games are played in chunks of 200 and saved under `~/.mtg-data/lab`:
+Stop keeps them, and any later run with the same list or swap, opponent lists,
+playstyle and engine reuses them (more games, an added matchup, the list as is beside
+a new swap). An engine change starts afresh. The numbers equal deck-sim's for the same
+seeds. `--no-gui` runs it from the command line (`--vs` a matchup by name, repeatable).
+
+When the user brings a matchup-lab report, read it like a deck-sim report: coverage
+first, then variants against each other.
+
 ## Before running
 
 1. **Check the era** (`python mtg.py era`). Opponents come from lists since the
