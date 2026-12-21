@@ -1634,3 +1634,30 @@ def test_stoneforge_puts_the_equipment_in_hand_onto_the_battlefield():
     g.activate_step(g.us, g.op)
     assert not g.us.hand and any(b["card"]["face"] == "Batterskull" for b in g.us.board)
     assert g.us.untapped == [] and g.us.board[0]["tapped"]
+
+
+def test_sheoldreds_edict_takes_a_planeswalker_when_that_is_the_best_mode():
+    g = _game()
+    g.enter(g.op, engine.card_for("Liliana of the Veil", "B"), g.us)
+    g.op.board.append(_bf("Grizzly Bears"))
+    edict = engine.card_for("Sheoldred's Edict", "B")
+    assert g.removal_target(g.us, g.op, edict)["card"]["face"] == "Liliana of the Veil"
+    g.play_modes(g.us, g.op, edict)
+    assert [b["card"]["face"] for b in g.op.board] == ["Grizzly Bears"]
+    g.play_modes(g.us, g.op, edict)
+    assert not g.op.board  # no walker left: the creature mode
+
+
+def test_bitter_triumph_hits_a_planeswalker_and_charges_its_extra_cost():
+    g = _game()
+    g.enter(g.op, engine.card_for("Liliana of the Veil", "B"), g.us)
+    bt = engine.card_for("Bitter Triumph", "B")
+    assert bt["extra_cost"] == [("life", 3), ("discard", 1)]
+    assert g.removal_target(g.us, g.op, bt)["card"]["face"] == "Liliana of the Veil"
+    assert g.removal_target(g.us, g.op, engine.card_for("Terminate", "BR")) is None  # creatures only
+    life = g.us.life
+    g.pay_extra(g.us, bt)
+    assert g.us.life == life - 3  # plenty of life: pay it
+    g.us.life, g.us.hand = 9, _cards("Opt")
+    g.pay_extra(g.us, bt)
+    assert g.us.life == 9 and not g.us.hand  # low: discard instead

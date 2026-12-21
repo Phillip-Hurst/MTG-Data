@@ -288,6 +288,8 @@ def build_card(name, ident):
     )
     if m:
         rm = dict(kind="destroy", nonblack=bool(m.group(1)), mvmax=int(m.group(4) or m.group(5) or 99))
+        if m.group(2) in ("creature or planeswalker", "nonland permanent", "permanent"):
+            rm["pw"] = True
         if "if it's blue" in t[m.start() : m.start() + 120]:
             rm["color"] = "U"
         if "if it's red" in t[m.start() : m.start() + 120]:
@@ -1732,6 +1734,7 @@ class Game:
     def fight(s, C, spell, from_cmd=False, value=3.0, target=None, sweep=None, sweep_kind=None):
         """C has cast `spell` (already paid for). Both players respond until both pass, then the stack resolves.
         Returns the card that countered `spell`, or None. A removal spell's target is locked in s.locked."""
+        s.pay_extra(C, spell)
         if not s.stack_fights:
             return s.try_counter(s.other(C), C, spell, from_cmd, value)
         base = dict(card=spell, ctl=C, kind="spell", from_cmd=from_cmd, value=value, target=target)
@@ -1783,6 +1786,22 @@ class Game:
         return None
 
     # ---- response window (one layer: --one-layer, and the 2.6.0 behaviour)
+    def pay_extra(s, C, spell):
+        """An additional cost with a choice, paid as the spell is cast (Bitter Triumph: discard a card or pay
+        3 life). Life while it leaves C comfortably alive, else the worst card in hand."""
+        opts = spell.get("extra_cost")
+        if not opts:
+            return
+        life = next((n for k, n in opts if k == "life"), None)
+        disc = next((n for k, n in opts if k == "discard"), None)
+        cards = [x for x in C.hand if x is not C.cmd]
+        if life is not None and (C.life - life > max(C.floor, 0) + 8 or disc is None or len(cards) < disc):
+            C.life -= life
+            s.say(C.name, "pays", life, "life for", spell["face"])
+        elif disc is not None and len(cards) >= disc:
+            s.discard_worst(C, disc)
+            s.say(C.name, "discards for", spell["face"])
+
     def try_counter(s, D, C, spell, from_cmd, value):
         """Defender D may counter spell cast by C. Returns the counter card used or None."""
         if value < 3.5 and not from_cmd:
@@ -2299,6 +2318,18 @@ class Game:
             s.run_atoms(V, s.other(V), AUTO[b["card"]["face"]]["dies"], None, b["card"])
 
     def removal_target(s, P, V, c):
+        if c.get("modes") and AUTO.get(c["face"], {}).get("modes"):
+            # a modal removal spell (Sheoldred's Edict): the best target any of its removal modes has
+            best = None
+            for m in AUTO[c["face"]]["modes"]:
+                for a in m or ():
+                    if a[0] == "removal":
+                        t = s.removal_target(P, V, dict(c, modes=False, removal=a[1]))
+                        if t is not None and (
+                            best is None or threat_value(t["card"], t["cmd"]) > threat_value(best["card"], best["cmd"])
+                        ):
+                            best = t
+            return best
         rm = c.get("removal") or SPECIAL.get(c["face"], {}).get("removal")
         if not rm:
             return None
@@ -2315,7 +2346,7 @@ class Game:
             elif (
                 not bc["creature"]
                 and rm["kind"] not in ("bounce", "exile")
-                and not (bc["pw"] and rm["kind"] == "destroy")
+                and not (bc["pw"] and rm["kind"] == "destroy" and rm.get("pw"))
             ):
                 continue
             if "Hexproof" in b["kw"] and rm["kind"] != "edict":
@@ -2335,7 +2366,12 @@ class Game:
                 continue
             cands.append(b)
         if rm["kind"] == "edict":
-            cs = [b for b in V.board if b["card"]["creature"] and not (isinstance(V, Player) and s.phased(V, b))]
+            def sac_ok(b):
+                if rm.get("flt") is None:
+                    return b["card"]["creature"]
+                return rm["flt"].match(b["card"], ("opp", "token") if b["token"] else ("opp",))
+
+            cs = [b for b in V.board if sac_ok(b) and not (isinstance(V, Player) and s.phased(V, b))]
             return min(cs, key=lambda b: (not b["token"], b["p"])) if cs else None
         if not cands:
             return None

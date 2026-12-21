@@ -630,6 +630,16 @@ def translate(face, card):
             t.rules["delve_counters"] = True
         elif name == "ETBReplacement" and kw.split(":")[-1] in svars and "NameCard" in svars[kw.split(":")[-1]]:
             ok = True  # names a card as it enters: the engine names the opponent's commander
+        elif name == "AlternateAdditionalCost":
+            # "discard a card or pay 3 life" (Bitter Triumph): the caster pays whichever option it can afford
+            opts = []
+            for part in kw.split(":")[1:]:
+                m = re.fullmatch(r"PayLife<(\d+)>|Discard<(\d+)/Card>", part.strip())
+                if m:
+                    opts.append(("life", int(m.group(1))) if m.group(1) else ("discard", int(m.group(2))))
+            if opts:
+                t.fields["extra_cost"] = opts
+            ok = bool(opts)
         t.block("kw:" + name, ok)
 
     for a in face["A"]:

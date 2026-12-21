@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.0.1 - 2026-12-21
+
+deck-sim answers planeswalkers with the cards that can.
+
+- **Modal removal picks its best target across modes.** Sheoldred's Edict's
+  planeswalker mode was played as a creature edict, and an edict ignored what
+  it may take. It now takes a planeswalker when that's the best mode.
+- **"Discard a card or pay 3 life"** (Bitter Triumph) is charged as the spell
+  is cast: life while that leaves 8 to spare, else the worst card in hand.
+  It was free.
+- Destroy removal read from oracle text hits a planeswalker only when it
+  says so; Terminate killed planeswalkers.
+- Kefka list, 5,000 games a matchup: Bitter Triumph for Terminate is a wash,
+  -0.2 wins and +0.3 losses. In 1,200 traced games against Aragorn and
+  Atraxa it killed 22 planeswalkers, against 71 commanders Terminate kills
+  too.
+- 611 tests.
+
 ## 3.0.0 - 2026-12-21
 
 deck-sim reads card abilities from Forge's card scripts instead of guessing

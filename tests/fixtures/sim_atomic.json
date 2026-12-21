@@ -5338,23 +5338,32 @@
    "colors": [
     "B"
    ],
+   "convertedManaCost": 2.0,
    "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
    "manaCost": "{1}{B}",
    "manaValue": 2.0,
    "name": "Sheoldred's Edict",
    "subtypes": [],
    "supertypes": [],
    "text": "Choose one —\n• Each opponent sacrifices a nontoken creature of their choice.\n• Each opponent sacrifices a creature token of their choice.\n• Each opponent sacrifices a planeswalker of their choice.",
+   "type": "Instant",
    "types": [
     "Instant"
-   ],
-   "legalities": {
-    "commander": "Legal",
-    "duel": "Legal",
-    "legacy": "Legal",
-    "modern": "Legal",
-    "vintage": "Legal"
-   }
+   ]
   }
  ],
  "Mother of Runes": [
@@ -5873,6 +5882,44 @@
    "type": "Artifact",
    "types": [
     "Artifact"
+   ]
+  }
+ ],
+ "Bitter Triumph": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "convertedManaCost": 2.0,
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "standard": "Legal",
+    "standardbrawl": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{1}{B}",
+   "manaValue": 2.0,
+   "name": "Bitter Triumph",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "As an additional cost to cast this spell, discard a card or pay 3 life.\nDestroy target creature or planeswalker.",
+   "type": "Instant",
+   "types": [
+    "Instant"
    ]
   }
  ]
