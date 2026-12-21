@@ -41,7 +41,9 @@ python mtg.py deck-sim --format "Duel Commander" --deck list.txt --policy both -
 | `--format` | Standard, Pioneer, Modern, Legacy, Vintage, Pauper, Premodern, Duel Commander. Commander and cEDH are four-player, so they run `--goldfish` only |
 | `--deck` | The text export. A Moxfield plain export puts the commander after a blank line at the end, and that's read correctly. Otherwise pass `--commander` |
 | `--swap 'OUT -> IN'` | A variant. Repeat it for several. Each swap goes into the same library slot, so every variant sees the same shuffles |
-| `--policy` | `greedy` taps out every turn. `hold` keeps counter mana up once a threat is down. `both` runs the two side by side |
+| `--policy` | `greedy` taps out every turn. `hold` keeps counter mana up once a threat is down. `plan` weighs each cast against what holding an answer is worth on their next turn. `both` runs greedy and hold; `all` runs all three |
+| `--hold-weight` | `plan` only. How much a held answer counts against casting now. 1 by default; a comma list sweeps it (`0.5,1,1.5,2`). At 0 the planner plays exactly like greedy |
+| `--opponents-plan` | The opponents use the planner too, so control pilots keep their counters up |
 | `--respect-deadpool` | Against a Deadpool commander still in the command zone, hold creatures of 3+ mana and play control. Off by default: on a Kefka list it lost 28% → 12% against Deadpool (2026-12-20) |
 | `--goldfish` | No opponent. Reports mulligans, land drops, threat timing and the commander on curve |
 | `--games`, `--turns` | 1,000 games and 10 turns by default. 10,000 games settles a 1-point difference between variants |
@@ -76,13 +78,15 @@ Models:
 - Instant removal before combat and at the end step, and sweepers when they kill more of the opponent's board.
 - Evoke and pitch costs, delve, and "costs {N} less" clauses.
 - Simple combat with evasion, deathtouch, lifelink and monarch.
+- Under `plan`: holding a counter or removal for the opponent's next turn, judged from their commander, their hand size and the cards not yet seen; mana kept for Deadpool's sacrifice or Phoenix's bestow.
 
 Doesn't model:
 
 - Sideboarded games: it plays game 1 only.
 - Multiplayer.
 - Partner commanders.
-- Counter wars past one layer.
+- Counter wars past one layer. So the planner can't hold a counter to protect our own spell.
+- The planner weighs stopping their next spell, never the damage taken while holding.
 - Combat tricks and bluffs.
 - Opposing combo kills, and Uro or Phlage escape loops. Win rates against combo and control decks come out too high because of this.
 
@@ -99,6 +103,12 @@ plain permanent. Read the traces when a result looks odd.
   under 1 point real.
 - **Field numbers are weighted by meta share** among the pools played, not by the
   whole format.
+- **On the planner (2026-12-21, Kefka list):** `plan` at weight 1 tied greedy
+  on wins, lost 1.5 points less often and countered the commander 10 points
+  more. Weight 0.5 was +0.4 on wins, inside the noise. Above 1 it held too
+  much and lost wins. Greedy stays the default until a list shows `plan`
+  winning more. The new lines (mana left up, answers used, end-step flash
+  plays) show what a policy changed.
 - **Goldfish land and mulligan numbers are the most reliable output**, because they
   depend on the fewest heuristics. Matchup numbers depend on the most.
 
@@ -112,3 +122,6 @@ a number from it:
 - The same seeds give the same numbers.
 - A same-slot swap changes nothing else.
 - An illegal deck exits 2 without writing anything.
+- The planner keeps Wash Away up against a castable Deadpool, taps out when
+  nothing it holds can hit, reserves {3} for the Deadpool sacrifice, and at
+  hold weight 0 plays greedy's games exactly.

@@ -43,9 +43,20 @@ def _args(argv=None):
     p.add_argument("--turns", type=int, default=10, help="turns each (default 10)")
     p.add_argument(
         "--policy",
-        choices=["greedy", "hold", "both"],
+        choices=["greedy", "hold", "plan", "both", "all"],
         default="greedy",
-        help="greedy taps out; hold keeps counter mana up once a threat is down",
+        help="greedy taps out; hold keeps counter mana up once a threat is down; plan weighs each turn's "
+        "casts against what holding an answer is worth; both = greedy and hold; all = all three",
+    )
+    p.add_argument(
+        "--hold-weight",
+        default="1",
+        help="plan only: how much a held answer counts against casting now. A comma list sweeps it, e.g. 0.5,1,1.5,2",
+    )
+    p.add_argument(
+        "--opponents-plan",
+        action="store_true",
+        help="opponents use the planner too, so they hold up counters the way their pilots do",
     )
     p.add_argument(
         "--respect-deadpool",
@@ -179,15 +190,29 @@ def main(argv=None):
             keys |= set(lst["cards"]) | ({lst["commander"]} if lst["commander"] else set())
     engine.set_db(index.subset(keys))
 
-    policies = ["greedy", "hold"] if a.policy == "both" else [a.policy]
+    policies = {"both": ["greedy", "hold"], "all": ["greedy", "hold", "plan"]}.get(a.policy, [a.policy])
+    try:
+        weights = [float(w) for w in str(a.hold_weight).split(",") if w.strip()]
+    except ValueError:
+        print(f"deck-sim: --hold-weight needs numbers, got {a.hold_weight!r}", file=sys.stderr)
+        return 1
+    if not weights:
+        weights = [1.0]
+    runs = []
+    for pol in policies:
+        if pol == "plan":
+            runs += [(f"plan w={w:g}" if len(weights) > 1 else "plan", pol, w) for w in weights]
+        else:
+            runs.append((pol, pol, 1.0))
+    kw = dict(turns=a.turns, adapt=a.respect_deadpool, opp_plan=a.opponents_plan)
     results, traces = {}, []
     for label, cards in variants:
         us = {"cards": cards, "commander": cmd, "ident": ident}
-        for pol in policies:
-            tag = f"{label} | {pol}" if len(policies) > 1 else label
+        for run_name, pol, hw in runs:
+            tag = f"{label} | {run_name}" if len(runs) > 1 else label
             if a.goldfish:
                 rows = [
-                    engine.play(us, None, prof, s, policy=pol, turns=a.turns, adapt=a.respect_deadpool)
+                    engine.play(us, None, prof, s, policy=pol, hold_weight=hw, **kw)
                     for s in range(a.seed, a.seed + a.games)
                 ]
                 results[tag] = {"goldfish": engine.summarise(rows, prof["commander"], goldfish=True)}
@@ -197,14 +222,12 @@ def main(argv=None):
                 rows = []
                 for s in range(a.seed, a.seed + a.games):
                     lst = pool["lists"][random.Random(s * 7919 + 17).randrange(len(pool["lists"]))]
-                    rows.append(engine.play(us, lst, prof, s, policy=pol, turns=a.turns, adapt=a.respect_deadpool))
+                    rows.append(engine.play(us, lst, prof, s, policy=pol, hold_weight=hw, **kw))
                 results[tag][opp_key] = engine.summarise(rows, prof["commander"])
-                if a.trace and label == "as is" and pol == policies[0]:
+                if a.trace and label == "as is" and run_name == runs[0][0]:
                     for s in range(a.seed, a.seed + a.trace):
                         lst = pool["lists"][random.Random(s * 7919 + 17).randrange(len(pool["lists"]))]
-                        m, log = engine.play(
-                            us, lst, prof, s, policy=pol, turns=a.turns, trace=True, adapt=a.respect_deadpool
-                        )
+                        m, log = engine.play(us, lst, prof, s, policy=pol, hold_weight=hw, trace=True, **kw)
                         traces.append((opp_key, s, m, log))
 
     out_dir = a.out or resolve_output_dir(prof["name"])
@@ -218,7 +241,8 @@ def main(argv=None):
         "commander": cmd,
         "games": a.games,
         "turns": a.turns,
-        "policies": policies,
+        "policies": [r[0] for r in runs],
+        "opponents_plan": a.opponents_plan,
         "variants": [v[0] for v in variants],
         "opponent_report": report,
         "shares": shares,
@@ -237,7 +261,9 @@ def main(argv=None):
         f"# deck-sim: {name}, {prof['name']}, {stamp}",
         "",
         f"{a.games} games per {'run' if a.goldfish else 'matchup'} per variant, {a.turns} turns each, "
-        f"policy {', '.join(policies)}. Game 1 only. Compare variants; don't read win rates as predictions.",
+        f"policy {', '.join(r[0] for r in runs)}"
+        f"{', opponents planning' if a.opponents_plan else ''}. Game 1 only. "
+        "Compare variants; don't read win rates as predictions.",
         "",
     ]
     for tag, r in results.items():

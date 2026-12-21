@@ -13,6 +13,7 @@ import itertools
 import random
 import re
 import statistics
+import types
 
 DB = {}  # card name -> MTGJSON atomic faces; set with set_db()
 
@@ -445,6 +446,22 @@ SPECIAL = {
 }
 
 
+def spell_value(c, from_cmd=False):
+    """What a spell is worth stopping: the same value cast() hands the response window."""
+    if "threat" in c["roles"] or from_cmd:
+        return threat_value(c, from_cmd)
+    return 4 if c["roles"] & {"discard", "removal"} else 2.5
+
+
+# Turn planner constants (policy "plan"). Heuristics, not measurements: hold_weight is the knob to sweep.
+PLAN_TOP = 6  # spells considered each main phase, by priority
+PLAN_MAX_CASTS = 3  # most spells in one plan
+PLAN_CMD_P = 0.9  # chance an affordable commander gets cast next turn
+PLAN_SAC_VALUE = 9.0  # paying Deadpool's {3} sacrifice: its 3-life upkeep drain, counted for 3 turns
+PLAN_BESTOW_VALUE = 4.0  # +2/+2, flying and haste on our best creature
+FLEX_FACES = ("Siphon Insight", "Sauron's Ransom", "Consult the Star Charts", "Vivi's Persistence")
+
+
 # ------------------------------------------------------------------ player
 class Player:
     def __init__(s, name, cards, commander, ident, rng, life=20, floor=5, tax=2):
@@ -658,9 +675,14 @@ def powerful_thief(b):
 class Game:
     """One game. `opp` is None for a goldfish: the other seat never acts."""
 
-    def __init__(s, us, opp, profile, seed, policy="greedy", trace=False, turns=10, adapt=False):
+    def __init__(
+        s, us, opp, profile, seed, policy="greedy", trace=False, turns=10, adapt=False, hold_weight=1.0, opp_plan=False
+    ):
         s.rng = random.Random(seed)
         s.adapt = adapt
+        s.hold_weight = hold_weight
+        s.opp_plan = opp_plan
+        s.last_hold = {}
         s.expose_mv = 3
         s.seed = seed
         s.trace = trace
@@ -845,6 +867,190 @@ class Game:
                 used.add(id(c))
                 v += s.priority(P, c) + len(r[0])
         return v
+
+    # ---- turn planner (policy "plan", 2.6.0)
+    # Each main phase compares the greedy line with plans that cast fewer spells and keep an instant up.
+    # A held card is worth what it can answer on the opponent's next turn, from what a player can see:
+    # their commander if they can afford it, and the cards we haven't seen yet, weighted by hand size.
+    # Plans other than the greedy line can't score more for their spells than the greedy line does, so
+    # they win only by holding something, and hold_weight 0 plays exactly like greedy.
+
+    def planning(s, P):
+        return s.policy == "plan" if P is s.us else s.opp_plan
+
+    def mana_only(s, P, k, srcs):
+        """The mana k costs on the opponent's turn, paid from srcs, or None. Pitch and free modes need no mana."""
+        g, pips = cost_of(P, k, opp_turn=True)
+        r = can_pay(srcs, g, pips, k["inst_sorc"], P.life, P.floor)
+        return r[0] if r else None
+
+    def kills(s, P, k, x):
+        """Would removal k hit creature spell x once it's on the battlefield?"""
+        if not x["creature"]:
+            return False
+        fake = dict(card=x, p=x["p"] or 0, t=x["tough"] or 1, kw=set(x["kw"]), token=False, cmd=False, sick=True)
+        return s.removal_target(P, types.SimpleNamespace(board=[fake]), k) is fake
+
+    def threat_model(s, P, opts):
+        """EV of holding each card for the opponent's next turn: [(card, ev, chance it gets used)]."""
+        O = s.other(P)
+        cands = [
+            k
+            for k in P.hand
+            if k["instant"]
+            and ("counter" in k["roles"] or "removal" in k["roles"])
+            and (castable(P, k, [], opp_turn=True) or (None, None, "normal"))[2] not in ("pitch", "daze", "alt")
+        ]
+        if not cands:
+            return []
+        O.turn += 1
+        nxt = O.sources()
+        O.turn -= 1
+        if O.hand:
+            nxt = nxt + [O.ident or "C"]  # a land drop
+        n = len(nxt)
+        unseen = O.lib + O.hand
+        live = [x for x in unseen if not x["land"] and x["mv"] <= n]
+        draws = len(O.hand) + 1
+        cmd_p, cmd_v = 0.0, 0.0
+        if O.cmd is not None and O.cmd_zone and O.cmd["mv"] + O.tax * O.cmd_casts <= n:
+            cmd_p = PLAN_CMD_P
+            cmd_v = spell_value(O.cmd, True)
+            if O.cmd["face"] == "Deadpool, Trading Card":  # it takes our best creature's text
+                ours = [b["card"] for b in P.board if b["card"]["creature"] and not b["token"]]
+                ours += [c for c in opts if c["creature"]]
+                cmd_v += max([threat_value(c) for c in ours] or [0])
+        out = []
+        for k in cands:
+            if "counter" in k["roles"]:
+
+                def hits(x, fc=False):
+                    left = ["C"] * max(0, n - x["mv"] - (O.tax * O.cmd_casts if fc else 0))
+                    return counter_legal(k["counter"], x, O, fc, left) and (fc or spell_value(x) >= 3.5)
+
+                ans = [x for x in live if hits(x)]
+                on_cmd = cmd_p and hits(O.cmd, True)
+                board_v = 0.0
+            else:
+                ans = [x for x in live if s.kills(P, k, x) and spell_value(x) >= 3]
+                on_cmd = cmd_p and s.kills(P, k, O.cmd)
+                t = s.removal_target(P, O, k)
+                board_v = threat_value(t["card"], t["cmd"]) if t and threat_value(t["card"], t["cmd"]) >= 3 else 0.0
+            f = len(ans) / len(unseen) if unseen else 0.0
+            hand_p = 1 - (1 - f) ** draws if f else 0.0
+            hand_v = statistics.mean(spell_value(x) for x in ans) if ans else 0.0
+            if on_cmd:
+                p = cmd_p + (1 - cmd_p) * hand_p
+                ev = cmd_p * cmd_v + (1 - cmd_p) * hand_p * hand_v
+            else:
+                p, ev = hand_p, hand_p * hand_v
+            if board_v > ev:
+                p, ev = 1.0, board_v
+            if ev > 0:
+                out.append((k, ev, p))
+        return out
+
+    def reserves(s, P):
+        """Mana kept back for a play we'd make anyway: [(label, generic, pips, value)]."""
+        out = []
+        for b in P.board:
+            if swapped_victim(b):
+                sweeper_coming = any("sweeper" in c["roles"] for c in P.hand)
+                big_body = b["p"] >= 4 and P.life > 10
+                if P.life <= 9 or not (sweeper_coming or big_body):
+                    out.append(("Deadpool sacrifice", 3, [], PLAN_SAC_VALUE))
+                break
+        for zone in (P.hand, P.gy):
+            for ph in zone:
+                if SPECIAL.get(ph["face"], {}).get("bestow") and sum(x["mv"] for x in P.gy if x is not ph) >= 6:
+                    if any(b["card"]["creature"] and not b["token"] for b in P.board):
+                        out.append(("Phoenix bestow", 0, ["R"], PLAN_BESTOW_VALUE))
+                        return out
+        return out
+
+    def flex_value(s, P, srcs, skip):
+        """The best end-step flash play the mana in srcs pays for (flash_window makes it if the hold goes unused)."""
+        best = 0.0
+        for c in P.hand:
+            if any(c is x for x in skip) or not c["instant"] or "counter" in c["roles"] or s.exposed(P, c):
+                continue
+            if not (c["creature"] or c["face"] in FLEX_FACES):
+                continue
+            combo = s.mana_only(P, c, srcs)
+            if combo is not None:
+                best = max(best, s.priority(P, c) + len(combo))
+        return best
+
+    def hold_term(s, P, left, tm, res, skip):
+        """What leaving `left` untapped is worth: the best single hold or reserve, plus flex for unused mana."""
+        best, label = s.flex_value(P, left, skip), None
+        for k, ev, p in tm:
+            if any(k is x for x in skip):
+                continue
+            combo = s.mana_only(P, k, left)
+            if combo is None:
+                continue
+            rest = spend(left, combo)
+            v = ev + p * s.flex_value(P, rest, skip + (k,)) + (1 - p) * s.flex_value(P, left, skip + (k,))
+            if v > best:
+                best, label = v, k["face"]
+        for name, g, pips, val in res:
+            r = can_pay(left, g, pips, False, P.life, P.floor)
+            if r is None:
+                continue
+            v = val + s.flex_value(P, spend(left, r[0]), skip)
+            if v > best:
+                best, label = v, name
+        return best, label
+
+    def plan_turn(s, P, opts, srcs):
+        """The spell to cast next under the plan policy, or None to stop and keep the rest up."""
+        order = sorted(opts, key=lambda c: -s.priority(P, c))
+        hw = s.hold_weight
+        if hw <= 0:
+            return order[0]
+        tm = s.threat_model(P, opts)
+        res = s.reserves(P)
+
+        def line(cands, strict):
+            left, val, cast = srcs[:], 0.0, []
+            for c in cands:
+                r = castable(P, c, left, from_cmd=(c is P.cmd))
+                if not r:
+                    if strict:
+                        return None
+                    continue
+                left = spend(left, r[0])
+                val += s.priority(P, c) + len(r[0])
+                cast.append(c)
+            return left, val, tuple(cast)
+
+        g_left, g_val, g_cast = line(order, False)
+        g_hold, g_label = s.hold_term(P, g_left, tm, res, g_cast)
+        best = (g_val + hw * g_hold, g_cast, g_label)
+        top = order[:PLAN_TOP]
+        for n in range(0, PLAN_MAX_CASTS + 1):
+            for sub_ in itertools.combinations(top, n):
+                if sub_ == g_cast:
+                    continue
+                got = line(sub_, True)
+                if got is None:
+                    continue
+                left, val, cast = got
+                h, label = s.hold_term(P, left, tm, res, cast)
+                if label is None:
+                    continue  # only a plan that keeps something up can beat the greedy line
+                sc = min(val, g_val) + hw * h
+                if sc > best[0] + 1e-9:
+                    best = (sc, cast, label)
+        s.last_hold[P.name] = best[2]
+        if best[1] is g_cast:
+            return order[0]
+        if best[1] and best[2]:
+            s.say(P.name, "plans", [c["face"] for c in best[1]], "keeping up", best[2])
+        elif best[2]:
+            s.say(P.name, "plans to keep up", best[2])
+        return best[1][0] if best[1] else None
 
     # ---- priorities
     def proactive(P_self, P):
@@ -1664,6 +1870,12 @@ class Game:
                 b["p"] = s.goyf(P, opp, SPECIAL[b["card"]["face"]])  # a Deadpool wearing a goyf's text
                 b["t"] = b["p"] + 1
         s.pending_bounce = None
+        kept = getattr(P, "kept_up", None)
+        if kept:
+            P.stats["holds_up"] += 1
+            if any(k not in P.hand for k in kept):
+                P.stats["holds_used"] += 1
+        P.kept_up = None
         for b in P.board:
             b["sick"] = False
         if P.turn > 1 or P is not (s.us if s.on_play else s.op):
@@ -1730,7 +1942,12 @@ class Game:
                 opts = [c for c in opts if c["face"] != "Detective's Phoenix"]
             if not opts:
                 break
-            c = max(opts, key=lambda c: s.priority(P, c))
+            if s.planning(P):
+                c = s.plan_turn(P, opts, srcs)
+                if c is None:
+                    break
+            else:
+                c = max(opts, key=lambda c: s.priority(P, c))
             srcs, ok = s.cast(P, c, srcs, opp, from_cmd=(c is P.cmd))
             if not ok:
                 break
@@ -1765,6 +1982,15 @@ class Game:
         s.transform(P, opp)
         s.bestow(P, opp)
         srcs = P.untapped
+        P.stats["mana_left"] += len(P.untapped)
+        P.stats["main_phases"] += 1
+        P.kept_up = [
+            k
+            for k in P.hand
+            if k["instant"]
+            and ("counter" in k["roles"] or "removal" in k["roles"])
+            and s.mana_only(P, k, P.untapped) is not None
+        ]
         s.removal_window(opp, P)
         s.combat(P, opp)
         for b in P.board:
@@ -1873,6 +2099,7 @@ class Game:
             if r and r[2] == "normal" and k in D.hand:
                 D.untapped = spend(D.untapped, r[0])
                 D.hand.remove(k)
+                D.stats["flex_plays"] += 1
                 s.say(D.name, "EOT flash", k["face"])
                 if k["creature"]:
                     s.enter(D, k, A, sick=False)
@@ -1937,6 +2164,11 @@ class Game:
         m["us_removal"] = s.us.stats["removal_used"] + s.us.stats["sweepers"]
         m["op_removal"] = s.op.stats["removal_used"] + s.op.stats["sweepers"]
         m["us_sweepers"] = s.us.stats["sweepers"]
+        st = s.us.stats
+        m["us_mana_left"] = st["mana_left"] / st["main_phases"] if st["main_phases"] else 0.0
+        m["us_holds_up"] = st["holds_up"]
+        m["us_holds_used"] = st["holds_used"]
+        m["us_flex"] = st["flex_plays"]
         m["result"] = "win" if s.op.life <= 0 < s.us.life else ("loss" if s.us.life <= 0 else "open")
         m["op_cmd_on_board"] = 1 if any(b["cmd"] for b in s.op.board) else 0
         m["us_creatures_killed_by_them"] = 0
@@ -1993,8 +2225,31 @@ def instantiate(names, ident):
     return [card_for(n, ident) for n in names]
 
 
-def play(us, opp, profile, seed, policy="greedy", turns=10, trace=False, adapt=False, expose_mv=3):
-    g = Game(us, opp, profile, seed, policy=policy, trace=trace, turns=turns, adapt=adapt)
+def play(
+    us,
+    opp,
+    profile,
+    seed,
+    policy="greedy",
+    turns=10,
+    trace=False,
+    adapt=False,
+    expose_mv=3,
+    hold_weight=1.0,
+    opp_plan=False,
+):
+    g = Game(
+        us,
+        opp,
+        profile,
+        seed,
+        policy=policy,
+        trace=trace,
+        turns=turns,
+        adapt=adapt,
+        hold_weight=hold_weight,
+        opp_plan=opp_plan,
+    )
     g.expose_mv = expose_mv
     m = g.run()
     m["opp_list"] = g.opp_list_id
@@ -2029,6 +2284,10 @@ def summarise(rows, commander_format=True, goldfish=False):
             "our counters used": avg(lambda r: r["us_counters"]),
             "their removal used": avg(lambda r: r["op_removal"]),
             "their counters used": avg(lambda r: r["op_counters"]),
+            "mana left up per turn": avg(lambda r: r.get("us_mana_left", 0)),
+            "turns ending with an answer up": avg(lambda r: r.get("us_holds_up", 0)),
+            "of those, the answer got used": avg(lambda r: r.get("us_holds_used", 0)),
+            "flash plays at their end step": avg(lambda r: r.get("us_flex", 0)),
         }
     )
     if commander_format:

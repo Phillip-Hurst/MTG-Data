@@ -1,5 +1,54 @@
 # Changelog
 
+## 2.6.0 - 2026-12-21
+
+A turn planner for `deck-sim`: `--policy plan`. Each main phase weighs
+casting a spell now against keeping an answer up for the opponent's next
+turn.
+
+- **How it decides.** It plays the greedy line unless a plan that casts
+  fewer spells (up to 3 of the top 6 by priority) keeps something up that's
+  worth more. A plan other than the greedy line can't score its spells above
+  the greedy line's, so it wins only by holding. At `--hold-weight 0` the
+  planner plays greedy move for move, and a test pins that.
+- **What a held card is worth** comes from what a player can see:
+  - their commander, if they can afford it next turn (counted at 90%), plus
+    the value of our best creature when that commander is Deadpool;
+  - the cards we haven't seen, weighted by their hand size, counting only
+    spells the held card can legally hit (`counter_legal()` for counters,
+    the removal rules for removal) and that the response window would
+    bother answering;
+  - a target already on their board, for held removal.
+- **Mana for the end step.** Mana a hold leaves unused is valued at the
+  best flash creature or instant draw it pays for, because `flash_window`
+  casts one.
+- **Reserves.** {3} for Deadpool's sacrifice (counted as 3 turns of its
+  drain) and {R} for Phoenix's bestow, when the sim would make that play.
+- **`--hold-weight`** scales every reason to leave mana up. A comma list
+  sweeps it (`0.5,1,1.5,2`). `--policy all` runs greedy, hold and plan.
+- **`--opponents-plan`** gives the opponents the planner too.
+- **New metrics, every policy:** mana left up per turn, turns ending with an
+  answer up and how many got used, flash plays at their end step.
+- **Not built:** casting Kefka only when it resolves. The engine has no
+  counter wars, so keeping a counter up doesn't protect our own spell.
+- **Result on Phill's Kefka list (3,000 games per matchup, same seeds):**
+
+  | Policy | We win | They win | Countered their commander |
+  |---|---:|---:|---:|
+  | greedy | 54.6% | 24.6% | 37.3% |
+  | hold | 52.0% | 26.0% | 43.2% |
+  | plan, weight 0.5 | 55.1% | 24.0% | 40.0% |
+  | plan, weight 1 | 54.7% | 23.1% | 47.7% |
+  | plan, weight 1.5 | 52.6% | 23.4% | 51.9% |
+  | plan, weight 2 | 51.0% | 24.1% | 52.8% |
+
+  The planner doesn't beat greedy on wins, so greedy stays the default.
+  At weight 1 it ties greedy, loses 1.5 points less often, and counters
+  the commander 10 points more. Greedy at 3,000 games reproduced 2.5.0's
+  numbers exactly, field by field, and the commander-counter rate matched
+  a count from the trace logs (146 of 400).
+- Turn time is about 1.4 times greedy's.
+
 ## 2.5.0 - 2026-12-20
 
 Deadpool threat assessment, the same for both players. These are Phill's

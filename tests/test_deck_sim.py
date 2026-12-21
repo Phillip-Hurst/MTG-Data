@@ -469,3 +469,95 @@ def test_a_plain_thief_is_not_prioritised():
     g.enter(g.us, engine.card_for("Grizzly Bears", "G"), them)
     g.enter(them, engine.card_for("Deadpool, Trading Card", "BR"), g.us)
     assert not engine.powerful_thief(them.board[-1])
+
+
+# ---------------------------------------------------------------- 2.6.0: the turn planner (policy "plan")
+
+
+def _land(colours):
+    return dict(info={"c": colours, "t": ()}, ready=0, name="Placeholder land", card=None)
+
+
+def _position(opp_cmd_in_zone=True, opp_hand=("Grizzly Bears",), hold_weight=1.0):
+    """Us on 5+ mana with a Kefka shell; them on Deadpool with 3 lands."""
+    dc = formats.profile("Duel Commander")
+    us = {"cards": ["Island"] * 99, "commander": "Kefka, Court Mage // Kefka, Ruler of Ruin", "ident": "UBR"}
+    them = {"cards": ["Swamp"] * 99, "commander": "Deadpool, Trading Card", "ident": "BR", "id": "t"}
+    g = engine.Game(us, them, dc, 0, policy="plan", hold_weight=hold_weight)
+    P, Q = g.us, g.op
+    P.turn = Q.turn = 4
+    P.cmd_zone = False  # Kefka is out of the picture: the test is about the 3-drop
+    Q.lands = [_land("BR") for _ in range(3)]
+    Q.hand = [engine.card_for(n, "BR") for n in opp_hand]
+    Q.lib = [engine.card_for("Grizzly Bears", "BR") for _ in range(30)]
+    Q.cmd_zone = opp_cmd_in_zone
+    return g, P, Q
+
+
+def _main_phase(g, P, srcs):
+    """The take_turn cast loop for the planner, without the draw, land and combat around it."""
+    cast = []
+    for _ in range(8):
+        opts = [c for c in g.proactive(P) if engine.castable(P, c, srcs, from_cmd=(c is P.cmd))]
+        if not opts:
+            break
+        c = g.plan_turn(P, opts, srcs)
+        if c is None:
+            break
+        srcs, ok = g.cast(P, c, srcs, g.op, from_cmd=(c is P.cmd))
+        if not ok:
+            break
+        cast.append(c["face"])
+    return cast, srcs
+
+
+def test_plan_keeps_wash_away_up_for_a_castable_deadpool():
+    g, P, Q = _position()
+    P.hand = [engine.card_for(n, "UBR") for n in ("Barrowgoyf", "Psychic Frog", "Wash Away")]
+    cast, left = _main_phase(g, P, ["U", "B", "R", "U", "B"])
+    assert cast == ["Barrowgoyf"]  # the Frog waits
+    wash = next(c for c in P.hand if c["face"] == "Wash Away")
+    assert engine.castable(P, wash, left, opp_turn=True)
+    assert g.last_hold["us"] == "Wash Away"
+
+
+def test_plan_taps_out_when_nothing_it_holds_can_hit():
+    g, P, Q = _position(opp_cmd_in_zone=False, opp_hand=())  # Deadpool is already out, their hand is empty
+    P.hand = [engine.card_for(n, "UBR") for n in ("Barrowgoyf", "Psychic Frog", "Wash Away")]
+    cast, _ = _main_phase(g, P, ["U", "B", "R", "U", "B"])
+    assert sorted(cast) == ["Barrowgoyf", "Psychic Frog"]
+
+
+def test_plan_reserves_three_for_the_deadpool_sacrifice():
+    g, P, Q = _position(opp_cmd_in_zone=False, opp_hand=())
+    g.enter(P, engine.card_for("Grizzly Bears", "UBR"), Q)
+    g.enter(Q, engine.card_for("Deadpool, Trading Card", "BR"), P)  # our Bears now carries Deadpool's text
+    assert engine.swapped_victim(P.board[0])
+    P.hand = [engine.card_for(n, "UBR") for n in ("Barrowgoyf", "Psychic Frog")]
+    cast, left = _main_phase(g, P, ["U", "B", "R", "U", "B", "R"])
+    assert cast == ["Barrowgoyf"] and len(left) == 3
+    assert g.last_hold["us"] == "Deadpool sacrifice"
+
+
+def test_plan_with_no_hold_weight_plays_exactly_like_greedy():
+    dc = formats.profile("Duel Commander")
+    names = ["Counterspell", "Wash Away", "Spell Snare", "Psychic Frog", "Barrowgoyf", "Lightning Bolt", "Opt"]
+    us = {
+        "cards": [n for n in names for _ in range(5)] + ["Island"] * 34 + ["Swamp"] * 15 + ["Mountain"] * 15,
+        "commander": "Kefka, Court Mage // Kefka, Ruler of Ruin",
+        "ident": "UBR",
+    }
+    them = {
+        "cards": ["Grizzly Bears"] * 30 + ["Tifa Lockhart"] * 10 + ["Forest"] * 59,
+        "commander": "Deadpool, Trading Card",
+        "ident": "BRG",
+        "id": "t",
+    }
+    for seed in range(25):
+        a = engine.play(us, them, dc, seed, policy="greedy")
+        b = engine.play(us, them, dc, seed, policy="plan", hold_weight=0)
+        assert a == b, seed
+    # and with weight on, the planner changes something somewhere, the same way every time
+    c = [engine.play(us, them, dc, s, policy="plan") for s in range(25)]
+    assert c == [engine.play(us, them, dc, s, policy="plan") for s in range(25)]
+    assert c != [engine.play(us, them, dc, s, policy="greedy") for s in range(25)]
