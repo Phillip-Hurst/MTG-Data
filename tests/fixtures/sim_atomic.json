@@ -3476,5 +3476,251 @@
     "Planeswalker"
    ]
   }
+ ],
+ "Hexing Squelcher": [
+  {
+   "colorIdentity": [
+    "R"
+   ],
+   "colors": [
+    "R"
+   ],
+   "keywords": [
+    "Ward"
+   ],
+   "layout": "normal",
+   "legalities": {
+    "alchemy": "Legal",
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "future": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "standard": "Legal",
+    "standardbrawl": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{1}{R}",
+   "manaValue": 2.0,
+   "name": "Hexing Squelcher",
+   "power": "2",
+   "subtypes": [
+    "Goblin",
+    "Sorcerer"
+   ],
+   "supertypes": [],
+   "text": "This spell can't be countered.\nWard—Pay 2 life.\nSpells you control can't be countered.\nOther creatures you control have \"Ward—Pay 2 life.\"",
+   "toughness": "2",
+   "types": [
+    "Creature"
+   ]
+  }
+ ],
+ "Chaos Defiler": [
+  {
+   "colorIdentity": [
+    "B",
+    "R"
+   ],
+   "colors": [
+    "B",
+    "R"
+   ],
+   "keywords": [
+    "Battle Cannon",
+    "Trample"
+   ],
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "oathbreaker": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{3}{B}{R}",
+   "manaValue": 5.0,
+   "name": "Chaos Defiler",
+   "power": "5",
+   "subtypes": [
+    "Demon",
+    "Construct"
+   ],
+   "supertypes": [],
+   "text": "Trample\nBattle Cannon — When this creature enters or dies, for each opponent, choose a nonland permanent that player controls. Destroy one of them chosen at random.",
+   "toughness": "4",
+   "types": [
+    "Artifact",
+    "Creature"
+   ]
+  }
+ ],
+ "The Wondrous Wasp": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "keywords": [
+    "Flash",
+    "Flying",
+    "Wasp's Sting"
+   ],
+   "layout": "normal",
+   "legalities": {
+    "alchemy": "Legal",
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "future": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "standard": "Legal",
+    "standardbrawl": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{1}{U}",
+   "manaValue": 2.0,
+   "name": "The Wondrous Wasp",
+   "power": "2",
+   "subtypes": [
+    "Human",
+    "Hero"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "text": "Flash\nFlying\nWasp's Sting — When The Wondrous Wasp enters, tap up to one target creature. It loses all abilities for as long as The Wondrous Wasp remains on the battlefield.",
+   "toughness": "1",
+   "types": [
+    "Creature"
+   ]
+  }
+ ],
+ "Duress": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal",
+   "legalities": {
+    "alchemy": "Legal",
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "future": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pauper": "Legal",
+    "paupercommander": "Legal",
+    "penny": "Legal",
+    "pioneer": "Legal",
+    "predh": "Legal",
+    "premodern": "Legal",
+    "standard": "Legal",
+    "standardbrawl": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{B}",
+   "manaValue": 1.0,
+   "name": "Duress",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Target opponent reveals their hand. You choose a noncreature, nonland card from it. That player discards that card.",
+   "types": [
+    "Sorcery"
+   ]
+  }
+ ],
+ "Inquisition of Kozilek": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "predh": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{B}",
+   "manaValue": 1.0,
+   "name": "Inquisition of Kozilek",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Target player reveals their hand. You choose a nonland card from it with mana value 3 or less. That player discards that card.",
+   "types": [
+    "Sorcery"
+   ]
+  }
+ ],
+ "Dreams of Steel and Oil": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{B}",
+   "manaValue": 1.0,
+   "name": "Dreams of Steel and Oil",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Target opponent reveals their hand. You choose an artifact or creature card from it, then choose an artifact or creature card from their graveyard. Exile the chosen cards.",
+   "types": [
+    "Sorcery"
+   ]
+  }
  ]
 }

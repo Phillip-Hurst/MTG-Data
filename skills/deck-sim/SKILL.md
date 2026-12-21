@@ -77,6 +77,8 @@ Models:
 - Commander tax.
 - A stack on every spell: both players answer in turn until both pass, so counters get countered. Counters keep their real restrictions (mana value, colour, "not cast from its owner's hand", colourless only, only spells that target your permanents). Soft counters are paid at resolution if the controller can. "Can't be countered" is honoured.
 - Protection cast in response: Veil of Summer, Surge of Salvation, Flare of Fortitude, phasing (Slip Out the Back, Galadriel's Dismissal), protection from a colour (Reverent Mantra, Brave the Elements). Removal locks its target when cast and fizzles if the target turned illegal.
+- Targeted discard with its real restriction: Duress takes a noncreature, nonland card, Inquisition of Kozilek one with mana value 3 or less, and Dreams of Steel and Oil an artifact or creature, which it exiles along with one from the graveyard. A cast that finds nothing legal counts as a whiff.
+- Ward paid in life (Hexing Squelcher), "spells you control can't be countered", Chaos Defiler's Battle Cannon on entering and dying, and The Wondrous Wasp's tap-and-blank.
 - Instant removal before combat and at the end step, and sweepers when they kill more of the opponent's board.
 - Evoke and pitch costs, delve, and "costs {N} less" clauses.
 - Simple combat with evasion, deathtouch, lifelink and monarch.
@@ -115,6 +117,10 @@ plain permanent. Read the traces when a result looks odd.
 - **2.7.0 changed every matchup number.** The stack and the planner's
   damage term moved the Kefka field about 1 point. Don't compare a 2.7.0
   run with a 2.6.0 one; rerun both variants, or pass `--one-layer`.
+- **2.7.1 fixed discard.** Through 2.7.0, Dreams of Steel and Oil played as
+  Thoughtseize, and Duress and Inquisition ignored their restrictions. A list
+  with none of the three gives the same numbers on both versions; a list with
+  any of them needs rerunning.
 - **Goldfish land and mulligan numbers are the most reliable output**, because they
   depend on the fewest heuristics. Matchup numbers depend on the most.
 
@@ -136,3 +142,6 @@ a number from it:
 - Counter wars, Veil of Summer, Surge of Salvation, Rebuff the Wicked,
   phasing, uncounterable removal and soft counters each have a fixed
   position. Nobody answers a stack that's already going their way.
+- Each discard restriction takes only what it may and whiffs on a hand with
+  nothing legal; Dreams exiles from hand and graveyard. Squelcher's ward,
+  the Defiler's trigger and the Wasp's blank each have a fixed position.

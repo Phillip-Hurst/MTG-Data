@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.7.1 - 2026-12-21
+
+Discard plays by its own text, and deck-sim plays three new cards.
+
+- **Discard restrictions.** Through 2.7.0, Dreams of Steel and Oil played
+  as Thoughtseize, and Duress and Inquisition of Kozilek ignored their
+  restrictions. Each now takes only what it may:
+  - Duress: a noncreature, nonland card. A noncreature artifact is fair game.
+  - Inquisition of Kozilek: a nonland card with mana value 3 or less.
+  - Dreams of Steel and Oil: an artifact or creature card from hand, then
+    one from the graveyard, and both are exiled, so neither can come back
+    by reanimation.
+  - A cast that finds nothing legal is counted as `discard_whiffs`.
+  - The tagger reads these from oracle text, with the override table as
+    the backstop.
+- **Hexing Squelcher.** Can't be countered, ward of 2 life on itself and
+  every other creature its controller has, and its controller's spells
+  can't be countered. Removal that can't pay the ward isn't cast.
+- **Chaos Defiler.** Battle Cannon on entering and on dying: in a 1v1
+  game, destroy the opponent's best nonland permanent. It doesn't target,
+  so hexproof and ward don't stop it.
+- **The Wondrous Wasp.** On entering, taps the opponent's best creature,
+  which loses all abilities while the Wasp stays. Tapped creatures don't
+  attack; the blank lifts when the Wasp leaves.
+- 13 new tests, 545 in all. Six of them fail on 2.7.0's discard.
+
 ## 2.7.0 - 2026-12-21
 
 Spells now fight on a stack, and the planner counts the damage it takes

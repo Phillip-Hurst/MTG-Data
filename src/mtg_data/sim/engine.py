@@ -216,6 +216,15 @@ def build_card(name, ident):
     # counterspells
     if "This spell can't be countered" in t:
         c["uncounterable"] = True
+    # 2.7.1: statics on a permanent (Hexing Squelcher). Instants that say this are protection, parsed below.
+    if not c["instant"] and "Spells you control can't be countered" in t:
+        c["unc_static"] = True
+    m = re.search(r"(?:^|\n)Ward\u2014Pay (\d+) life", t)
+    if m:
+        c["ward_life"] = int(m.group(1))
+    m = re.search(r"Other creatures you control have \"Ward\u2014Pay (\d+) life", t)
+    if m:
+        c["grant_ward_life"] = int(m.group(1))
     m = re.search(r"[Cc]ounter target ([^.]*?)spell([^.]*)\.", t)
     if m:
         pre, post = m.group(1).lower(), m.group(2).lower()
@@ -336,11 +345,27 @@ def build_card(name, ident):
             c["protect"] = pr
             c["roles"].add("protect")
     # discard
-    if re.search(
-        r"reveals their hand\. You choose an? (?:nonland |nonland, noncreature |nonland, nonartifact )?card", t
-    ):
+    m_d = re.search(
+        r"reveals their hand\. You choose an? (nonland |nonland, noncreature |nonland, nonartifact |noncreature, nonland "
+        r"|artifact or creature )?card( from it with mana value 3 or less)?",
+        t,
+    )
+    if m_d:
         c["discard"] = "choose"
         c["roles"].add("discard")
+        q = (m_d.group(1) or "").strip()
+        if q.startswith("artifact or creature"):
+            c["discard_filter"] = "ac"
+        elif m_d.group(2):
+            c["discard_filter"] = "mv3"
+        elif "noncreature" in q:
+            c["discard_filter"] = "noncreature"
+        elif "nonartifact" in q:
+            c["discard_filter"] = "nonartifact"
+        if "Exile the chosen cards" in t:
+            c["discard_exile"] = True
+        if "artifact or creature card from their graveyard" in t:
+            c["gy_exile"] = "ac"
     elif "discards two cards at random" in t:
         c["discard"] = "hymn"
         c["roles"].add("discard")
@@ -404,8 +429,11 @@ OVR = {
     "Oust": dict(removal=dict(kind="exile"), roles={"removal"}),
     "Unexpectedly Absent": dict(removal=dict(kind="bounce"), roles={"removal"}),
     "Wrath of the Skies": dict(roles={"sweeper"}),
-    "Duress": dict(discard="choose", roles={"discard"}),
-    "Dreams of Steel and Oil": dict(discard="choose", roles={"discard"}),
+    "Duress": dict(discard="choose", discard_filter="noncreature", roles={"discard"}),
+    "Dreams of Steel and Oil": dict(
+        discard="choose", discard_filter="ac", discard_exile=True, gy_exile="ac", roles={"discard"}
+    ),
+    "Inquisition of Kozilek": dict(discard="choose", discard_filter="mv3", roles={"discard"}),
     "Pyroblast": dict(removal=dict(kind="destroy", color="U"), roles={"removal"}),
     "Red Elemental Blast": dict(
         removal=dict(kind="destroy", color="U"), counter=dict(color="U"), roles={"removal", "counter"}
@@ -480,6 +508,8 @@ SPECIAL = {
     "Kaito, Bane of Nightmares": dict(),
     "Ral Zarek, Guest Lecturer": dict(pw_discard=True),
     "Fury": dict(removal=dict(kind="damage", n=4)),
+    "Chaos Defiler": dict(chaos=True),  # enters or dies: destroy a nonland permanent of the opponent's (1v1: our pick)
+    "The Wondrous Wasp": dict(wasp=True),  # enters: tap a creature; it loses all abilities while the Wasp stays
     "Subtlety": dict(),
     "Mental Misstep": dict(),
     "Gitaxian Probe": dict(),
@@ -564,6 +594,25 @@ class Player:
 
     def land_types(s):
         return [t for l in s.lands for t in l["info"]["t"]]
+
+
+def is_artifact(c):
+    return "Artifact" in c.get("types", ())
+
+
+def discard_ok(c, flt):
+    """Can a 'reveals their hand, you choose' spell with restriction flt take card c? Lands never."""
+    if c["land"]:
+        return False
+    if flt == "ac":
+        return bool(c["creature"] or is_artifact(c))
+    if flt == "mv3":
+        return (c.get("mv") or 0) <= 3
+    if flt == "noncreature":
+        return not c["creature"]
+    if flt == "nonartifact":
+        return not is_artifact(c)
+    return True
 
 
 def card_value(P, c, opp=None):
@@ -662,6 +711,8 @@ def castable(P, c, srcs, from_cmd=False, opp_turn=False):
 
 def counter_legal(k, spell, caster, from_cmd, caster_srcs_left):
     c = spell
+    if c.get("uncounterable") or static_uncounterable(caster):
+        return False
     if k.get("noncreature") and c["creature"]:
         return False
     if "types" in k and not set(k["types"]) & set(c["types"]):
@@ -717,6 +768,44 @@ def powerful_thief(b):
     if "_orig" not in c or c["face"] == "Deadpool, Trading Card" or c["_orig"]["face"] != "Deadpool, Trading Card":
         return False
     return bool(set(SPECIAL.get(c["face"], {})) & POWERFUL_TEXT) or bool(b["kw"] & POWERFUL_KW)
+
+
+def static_uncounterable(caster):
+    """Does a permanent the caster controls stop their spells being countered (Hexing Squelcher)?"""
+    return any(b["card"].get("unc_static") for b in getattr(caster, "board", ()))
+
+
+def ward_life(V, b):
+    """Life a spell or ability targeting board entry b (controlled by V) must pay for ward. 0 if none."""
+    n = b["card"].get("ward_life", 0)  # a blanked creature's card dict carries ward_life=0
+    for o in getattr(V, "board", ()):
+        if o is not b and b["card"]["creature"] and o["card"].get("grant_ward_life"):
+            n = max(n, o["card"]["grant_ward_life"])
+    return n
+
+
+def blank(b, src):
+    """The Wondrous Wasp: board entry b loses all abilities while src stays on the battlefield."""
+    c = b["card"]
+    b["blank"] = dict(src=src, card=c, kw=b["kw"], p=b["p"], t=b["t"])
+    b["card"] = dict(
+        c,
+        face=c["face"] + " (no abilities)",
+        kw=set(),
+        removal=None,
+        unc_static=False,
+        ward_life=0,
+        grant_ward_life=0,
+        _orig=c,
+    )
+    b["kw"] = set()
+    if c["p"] is None:  # a characteristic-defining */* without its text is 0/0, kept alive at 0/1
+        b["p"], b["t"] = 0, 1
+
+
+def unblank(b):
+    x = b.pop("blank")
+    b["card"], b["kw"], b["p"], b["t"] = x["card"], x["kw"], x["p"], x["t"]
 
 
 class Game:
@@ -1285,7 +1374,7 @@ class Game:
                 j = o["tgt"]
                 t = stack[j]
                 unc = s.unc.get(t["ctl"].name) == s.turn_id or t["ctl"].name in ctx.get("unc", ())
-                if j in countered or t["card"].get("uncounterable") or unc:
+                if j in countered or t["card"].get("uncounterable") or static_uncounterable(t["ctl"]) or unc:
                     continue
                 soft = k["counter"].get("soft")
                 if soft:
@@ -1569,7 +1658,7 @@ class Game:
             if swapped is not None:
                 c, sp = swapped, SPECIAL.get(swapped["face"], {})
         etb_worth = sum(
-            1 for k in ("etb_draw", "etb_token", "etb_ping", "etb_discard", "kefka", "monarch") if k in sp
+            1 for k in ("etb_draw", "etb_token", "etb_ping", "etb_discard", "kefka", "monarch", "chaos", "wasp") if k in sp
         ) * 2 + sp.get("etb_draw", 0)
         if c.get("removal") and c["creature"]:
             etb_worth += 3
@@ -1596,6 +1685,10 @@ class Game:
             s.take_card(opp, P)
         if sp.get("kefka"):
             s.kefka(P, opp)
+        if sp.get("chaos"):
+            s.chaos(P, opp, c)
+        if sp.get("wasp") and P.board and P.board[-1]["card"] is c:
+            s.wasp(P, opp, P.board[-1])
         if sp.get("etb_ping"):
             n = sp["etb_ping"] if sp["etb_ping"] != "power" else P.board[-1]["p"]
             s.damage_best(opp, n, P)
@@ -1791,14 +1884,17 @@ class Game:
                 P.hand.remove(w)
                 P.gy.append(w)
 
-    def take_card(s, V, P):
-        """P makes V discard their best nonland card."""
-        nl = [c for c in V.hand if not c["land"]]
-        if nl:
-            b = max(nl, key=lambda c: card_value(V, c))
-            V.hand.remove(b)
-            V.gy.append(b)
-            s.say(P.name, "takes", b["face"])
+    def take_card(s, V, P, flt=None, exile=False):
+        """P makes V discard (or exile) their best nonland card the spell's restriction allows."""
+        nl = [c for c in V.hand if discard_ok(c, flt)]
+        if not nl:
+            V.stats["discard_whiffs"] += 1
+            s.say(P.name + "'s discard finds nothing it can take")
+            return
+        b = max(nl, key=lambda c: card_value(V, c))
+        V.hand.remove(b)
+        (V.exile if exile else V.gy).append(b)
+        s.say(P.name, "exiles" if exile else "takes", b["face"])
 
     def damage_best(s, V, n, P):
         tg = [b for b in V.board if b["card"]["creature"] and b["t"] <= n and "Hexproof" not in b["kw"]]
@@ -1808,14 +1904,72 @@ class Game:
         else:
             V.life -= n
 
+    def chaos(s, P, V, src):
+        """Chaos Defiler's Battle Cannon, 1v1: P picks one nonland permanent V controls and it's destroyed.
+        No target, so hexproof and ward don't apply; indestructible and phasing do."""
+
+        def rank(b):
+            v = threat_value(b["card"], b["cmd"]) if not b["token"] else b["p"] + 0.5 * b["t"]
+            return v + (10 if powerful_thief(b) else 0) - (20 if swapped_victim(b) else 0)
+
+        live = [b for b in V.board if not (isinstance(V, Player) and s.shielded(V, b, src, "destroy"))]
+        if live:
+            b = max(live, key=rank)
+            if rank(b) > 1 or not V.rocks:
+                s.say(P.name + "'s", src["face"], "destroys", b["card"]["face"])
+                s.kill(V, b)
+                return
+        if V.rocks:
+            V.rocks.pop()
+            s.say(P.name + "'s", src["face"], "destroys a mana rock")
+
+    def wasp(s, P, V, me):
+        """The Wondrous Wasp: tap the opponent's best creature; it loses all abilities while the Wasp stays.
+        Targets, so hexproof, phasing and ward (paid in life) apply."""
+
+        def rank(b):
+            v = threat_value(b["card"], b["cmd"]) + (4 if SPECIAL.get(b["card"]["face"]) else 0)
+            v += 2 * len(b["kw"]) + (2 if b["card"].get("removal") else 0)
+            return v + (10 if powerful_thief(b) else 0) - (20 if swapped_victim(b) else 0)
+
+        cands = [
+            b
+            for b in V.board
+            if b["card"]["creature"]
+            and not b["token"]
+            and "blank" not in b
+            and "Hexproof" not in b["kw"]
+            and not (isinstance(V, Player) and s.phased(V, b))
+            and P.life - ward_life(V, b) > P.floor
+        ]
+        if not cands:
+            return
+        b = max(cands, key=rank)
+        w = ward_life(V, b)
+        if w:
+            P.life -= w
+            s.say(P.name, "pays", w, "life for ward")
+        b["tapped"] = True
+        blank(b, me)
+        s.say(P.name + "'s", "The Wondrous Wasp taps", b["card"]["_orig"]["face"], "and it loses all abilities")
+
     def kill(s, V, b, bounce=False):
         if b not in V.board:
             return
         V.board.remove(b)
+        for X in (s.us, s.op):  # the Wasp left: what it blanked gets its abilities back
+            for e in X.board:
+                if e.get("blank", {}).get("src") is b:
+                    unblank(e)
+                    s.say(X.name + "'s", e["card"]["face"], "gets its abilities back")
         if not b["token"]:
             V.stats["threats_lost"] += 1
         if b["token"]:
             return
+        if not bounce and SPECIAL.get(b["card"]["face"], {}).get("chaos"):
+            o = s.other(V)
+            if not s.try_trigger_counter(o, b["card"], 2):
+                s.chaos(V, o, b["card"])
         card = b["card"]
         while "_orig" in card:  # text swapped by Deadpool: the printed card goes to the zone
             card = card["_orig"]
@@ -1866,6 +2020,7 @@ class Game:
         cands = [b for b in cands if not swapped_victim(b)]  # it's draining its own controller: leave it
         if s.stack_fights and isinstance(V, Player):
             cands = [b for b in cands if s.can_hit(c, b, V)]
+        cands = [b for b in cands if P.life - ward_life(V, b) > P.floor]
         if not cands:
             return None
 
@@ -1886,6 +2041,13 @@ class Game:
         if b is None:
             return False
         rm = c.get("removal") or SPECIAL.get(c["face"], {}).get("removal")
+        w = ward_life(V, b) if rm["kind"] != "edict" else 0
+        if w:
+            if P.life - w <= P.floor:
+                s.say(P.name + "'s", c["face"], "is countered by ward: can't pay", w, "life")
+                return False
+            P.life -= w
+            s.say(P.name, "pays", w, "life for ward")
         s.say(P.name, "removes", b["card"]["face"], "with", c["face"])
         s.kill(V, b, bounce=rm["kind"] == "bounce")
         P.stats["removal_used"] += 1
@@ -2098,7 +2260,14 @@ class Game:
             return
         P.gy.append(c)
         if c.get("discard") == "choose":
-            s.take_card(opp, P)
+            s.take_card(opp, P, c.get("discard_filter"), c.get("discard_exile", False))
+            if c.get("gy_exile") == "ac":
+                g = [x for x in opp.gy if x["creature"] or is_artifact(x)]
+                if g:
+                    b = max(g, key=threat_value)
+                    opp.gy.remove(b)
+                    opp.exile.append(b)
+                    s.say(P.name, "exiles", b["face"], "from the graveyard")
         elif c.get("discard") == "hymn":
             for _ in range(2):
                 if opp.hand:
@@ -2155,7 +2324,9 @@ class Game:
     # ---- combat
     def combat(s, A, D):
         attackers = [
-            b for b in A.board if b["card"]["creature"] and not b["sick"] and b["p"] > 0 and not s.phased(A, b)
+            b
+            for b in A.board
+            if b["card"]["creature"] and not b["sick"] and not b.get("tapped") and b["p"] > 0 and not s.phased(A, b)
         ]
         aragorn_lock = A.monarch and any(b["card"]["face"] == "Aragorn, King of Gondor" for b in attackers)
         blockers = [b for b in D.board if b["card"]["creature"] and not b.get("tapped") and not s.phased(D, b)]
@@ -2296,6 +2467,7 @@ class Game:
         P.kept_up = None
         for b in P.board:
             b["sick"] = False
+            b.pop("tapped", None)
         if P.turn > 1 or P is not (s.us if s.on_play else s.op):
             P.draw(1, None if P.turn == 1 else opp)
         P.life -= sum(SPECIAL.get(b["card"]["face"], {}).get("upkeep_loss", 0) for b in P.board)

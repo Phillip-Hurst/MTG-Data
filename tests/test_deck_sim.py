@@ -725,3 +725,163 @@ def test_protection_waits_for_the_ability_not_the_planeswalker_spell():
     assert lili.get("removal", {}).get("kind") == "edict"  # her -2, read as removal
     g.cast(P, lili, ["B", "B", "B"], Q)
     assert Q.hand and not g.locked  # nothing to protect from yet
+
+
+# -------------------------------------------------------- 2.7.1: Hexing Squelcher, Chaos Defiler, The Wondrous Wasp
+
+
+def test_squelcher_stops_counters_on_its_controllers_spells():
+    g = _game()
+    squelcher = engine.card_for("Hexing Squelcher", "R")
+    assert squelcher["uncounterable"] and squelcher["unc_static"]
+    cs = engine.card_for("Counterspell", "U")["counter"]
+    frog = engine.card_for("Psychic Frog", "UB")
+    assert engine.counter_legal(cs, frog, g.us, False, [])
+    assert not engine.counter_legal(cs, squelcher, g.us, False, [])  # "This spell can't be countered"
+    g.enter(g.us, squelcher, g.op)
+    assert not engine.counter_legal(cs, frog, g.us, False, [])  # "Spells you control can't be countered"
+    assert engine.counter_legal(cs, frog, g.op, False, [])  # only its controller's spells
+
+
+def test_squelchers_ward_makes_removal_cost_two_life():
+    g = _game()
+    g.enter(g.op, engine.card_for("Hexing Squelcher", "R"), g.us)
+    g.enter(g.op, engine.card_for("Psychic Frog", "UB"), g.us)
+    frog = g.op.board[-1]
+    assert engine.ward_life(g.op, frog) == 2 and engine.ward_life(g.op, g.op.board[0]) == 2
+    life = g.us.life
+    g.us.life = g.us.floor + 2  # can't pay without dropping to the floor: no target
+    assert g.removal_target(g.us, g.op, engine.card_for("Lightning Bolt", "R")) is None
+    g.us.life = life
+    assert g.apply_removal(g.us, g.op, engine.card_for("Lightning Bolt", "R"))
+    assert g.us.life == life - 2
+
+
+def test_chaos_defiler_destroys_on_entering_and_on_dying():
+    g = _game()
+    them = g.op
+    g.enter(them, engine.card_for("Grizzly Bears", "G"), g.us)
+    g.enter(them, engine.card_for("Baleful Strix", "UB"), g.us)
+    ranked = max(them.board, key=lambda b: engine.threat_value(b["card"]))["card"]["face"]
+    g.enter(g.us, engine.card_for("Chaos Defiler", "BR"), them)
+    assert len(them.board) == 1 and them.board[0]["card"]["face"] != ranked  # its best creature went
+    defiler = g.us.board[-1]
+    g.kill(g.us, defiler)
+    assert them.board == []
+
+
+def test_chaos_defiler_bounced_does_not_trigger():
+    g = _game()
+    g.enter(g.op, engine.card_for("Grizzly Bears", "G"), g.us)
+    g.enter(g.op, engine.card_for("Baleful Strix", "UB"), g.us)
+    g.enter(g.us, engine.card_for("Chaos Defiler", "BR"), g.op)
+    g.kill(g.us, g.us.board[-1], bounce=True)
+    assert len(g.op.board) == 1
+
+
+def test_wondrous_wasp_blanks_a_creature_until_it_leaves():
+    g = _game()
+    them = g.op
+    g.enter(them, engine.card_for("Baleful Strix", "UB"), g.us)
+    strix = them.board[-1]
+    g.enter(g.us, engine.card_for("The Wondrous Wasp", "U"), them)
+    wasp = g.us.board[-1]
+    assert strix["tapped"] and not strix["kw"] and strix["card"]["face"] != "Baleful Strix"
+    g.take_turn(them, g.us)
+    assert not strix.get("tapped") and not strix["kw"]  # untaps, stays blank
+    g.kill(g.us, wasp)
+    assert strix["card"]["face"] == "Baleful Strix" and {"Flying", "Deathtouch"} <= strix["kw"]
+
+
+def test_wasp_turns_off_a_deadpool_thief_and_squelchers_static():
+    g = _game()
+    them = g.op
+    g.enter(g.us, engine.card_for("Barrowgoyf", "B"), them)
+    g.enter(them, engine.card_for("Deadpool, Trading Card", "BR"), g.us)
+    dp = them.board[-1]
+    assert engine.powerful_thief(dp)
+    g.enter(g.us, engine.card_for("The Wondrous Wasp", "U"), them)
+    assert not engine.powerful_thief(dp) and not dp["kw"]
+    g.kill(them, dp)
+    assert them.cmd_zone or them.gy[-1]["face"] == "Deadpool, Trading Card"  # the printed card leaves
+
+    g2 = _game()
+    g2.enter(g2.op, engine.card_for("Hexing Squelcher", "R"), g2.us)
+    assert engine.static_uncounterable(g2.op)
+    g2.enter(g2.us, engine.card_for("The Wondrous Wasp", "U"), g2.op)
+    assert not engine.static_uncounterable(g2.op)
+
+
+# -------------------------------------------------------- 2.7.1: discard restrictions (Duress, Inquisition, Dreams)
+
+
+def _hand(g, P, *names):
+    P.hand = [engine.card_for(n, "UBRG") for n in names]
+    return P.hand
+
+
+def test_discard_tagger_reads_each_restriction():
+    seize = engine.card_for("Thoughtseize", "B")
+    assert seize["discard"] == "choose" and seize.get("discard_filter") is None
+    assert engine.card_for("Duress", "B")["discard_filter"] == "noncreature"
+    assert engine.card_for("Inquisition of Kozilek", "B")["discard_filter"] == "mv3"
+    dreams = engine.card_for("Dreams of Steel and Oil", "B")
+    assert (dreams["discard_filter"], dreams["discard_exile"], dreams["gy_exile"]) == ("ac", True, "ac")
+
+
+def test_discard_text_parser_without_the_override_table():
+    for name, flt in (("Duress", "noncreature"), ("Inquisition of Kozilek", "mv3"), ("Dreams of Steel and Oil", "ac")):
+        saved = engine.OVR.pop(name)
+        engine._CACHE.clear()
+        try:
+            c = engine.card_for(name, "B")
+            assert c["discard"] == "choose" and c["discard_filter"] == flt, name
+        finally:
+            engine.OVR[name] = saved
+            engine._CACHE.clear()
+
+
+def test_duress_takes_a_noncreature_artifact_and_whiffs_on_creatures():
+    g = _game()
+    _hand(g, g.op, "Eddymurk Crab", "Sol Ring", "Island")
+    g.resolve(g.us, engine.card_for("Duress", "B"), g.op)
+    assert [c["face"] for c in g.op.gy] == ["Sol Ring"]
+    _hand(g, g.op, "Eddymurk Crab", "Psychic Frog", "Island")
+    g.resolve(g.us, engine.card_for("Duress", "B"), g.op)
+    assert len(g.op.hand) == 3 and g.op.stats["discard_whiffs"] == 1
+
+
+def test_inquisition_only_takes_mana_value_three_or_less():
+    g = _game()
+    _hand(g, g.op, "Eddymurk Crab", "Overlord of the Balemurk", "Counterspell")
+    g.resolve(g.us, engine.card_for("Inquisition of Kozilek", "B"), g.op)
+    assert [c["face"] for c in g.op.gy] == ["Counterspell"]
+    _hand(g, g.op, "Eddymurk Crab", "Overlord of the Balemurk", "Island")
+    g.resolve(g.us, engine.card_for("Inquisition of Kozilek", "B"), g.op)
+    assert len(g.op.hand) == 3 and g.op.stats["discard_whiffs"] == 1
+
+
+def test_dreams_exiles_an_artifact_or_creature_from_hand_and_graveyard():
+    g = _game()
+    _hand(g, g.op, "Counterspell", "Sol Ring", "Lightning Bolt")
+    g.op.gy = [engine.card_for("Baleful Strix", "UB"), engine.card_for("Opt", "U")]
+    g.resolve(g.us, engine.card_for("Dreams of Steel and Oil", "B"), g.op)
+    assert [c["face"] for c in g.op.exile] == ["Sol Ring", "Baleful Strix"]
+    assert [c["face"] for c in g.op.gy] == ["Opt"]  # Dreams exiles; nothing it takes reaches the graveyard
+    assert [c["face"] for c in g.op.hand] == ["Counterspell", "Lightning Bolt"]
+
+
+def test_dreams_still_exiles_from_the_graveyard_when_the_hand_whiffs():
+    g = _game()
+    _hand(g, g.op, "Counterspell", "Island")
+    g.op.gy = [engine.card_for("Psychic Frog", "UB")]
+    g.resolve(g.us, engine.card_for("Dreams of Steel and Oil", "B"), g.op)
+    assert g.op.stats["discard_whiffs"] == 1 and len(g.op.hand) == 2
+    assert [c["face"] for c in g.op.exile] == ["Psychic Frog"] and not g.op.gy
+
+
+def test_thoughtseize_is_unrestricted():
+    g = _game()
+    _hand(g, g.op, "Eddymurk Crab", "Island")
+    g.resolve(g.us, engine.card_for("Thoughtseize", "B"), g.op)
+    assert [c["face"] for c in g.op.gy] == ["Eddymurk Crab"]
