@@ -87,6 +87,8 @@ STAGES = {
     "simulate": [
         ("deck-sim", "mtg_data.sim.deck_sim",
          "Play your list against the format's top decks, or goldfish it"),
+        ("card-census", "mtg_data.sim.card_census",
+         "How much of a format deck-sim reads, and the unread templates to teach it next"),
     ],
     "review": [
         ("untapped-log", "mtg_data.review.untapped_log",

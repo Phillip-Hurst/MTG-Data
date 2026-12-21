@@ -15,21 +15,31 @@ touches the network.
 import gzip
 import json
 import os
+import re
 from math import comb
 
 import pytest
 
 from mtg_data.sim import cardpool, engine, formats, opponents
+from mtg_data.sim import forge as forgemod
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(HERE, "fixtures", "sim_atomic.json"), encoding="utf-8") as _fh:
     ATOMIC = json.load(_fh)
 INDEX = cardpool.Index(ATOMIC)
+with open(os.path.join(HERE, "fixtures", "forge_scripts.txt"), encoding="utf-8") as _fh:
+    _blocks = re.split(r"(?m)^---$", re.sub(r"(?m)^#.*\n", "", _fh.read()))
+FORGE = {f[0]["name"]: f for f in (forgemod.parse_script(b.strip()) for b in _blocks) if f}
 
 
 @pytest.fixture(autouse=True)
-def _db():
+def _db(monkeypatch):
+    def offline(*a, **k):
+        raise OSError("tests don't fetch Forge's scripts")
+
+    monkeypatch.setattr(forgemod, "fetch_scripts", offline)
     engine.set_db(ATOMIC)
+    engine.set_forge(FORGE)
     engine._CACHE.clear()
 
 
@@ -722,7 +732,7 @@ def test_protection_waits_for_the_ability_not_the_planeswalker_spell():
     Q.hand, Q.untapped = _cards("Slip Out the Back"), ["U"]
     P.hand = _cards("Liliana of the Veil")
     lili = P.hand[0]
-    assert lili.get("removal", {}).get("kind") == "edict"  # her -2, read as removal
+    assert engine.AUTO["Liliana of the Veil"]["loyalty"][1]["atoms"][0][1]["kind"] == "edict"  # her -2
     g.cast(P, lili, ["B", "B", "B"], Q)
     assert Q.hand and not g.locked  # nothing to protect from yet
 
@@ -1043,3 +1053,584 @@ def test_starting_town_is_untapped_on_our_first_three_turns_only():
     for turn, want in ((1, "untapped"), (3, "untapped"), (4, "tapped")):
         P.turn = turn
         assert {o[2] for o in g.land_opts(P)} == {want}, turn
+
+
+# ------------------------------------------------------------------------- 2.8.0: card coverage
+
+
+def test_coverage_names_what_the_engine_plays_and_what_it_ignores():
+    from mtg_data.sim import coverage
+
+    want = {
+        "Grizzly Bears": "read",  # vanilla: no script needed
+        "Brainstorm": "read",  # every block in its Forge script is played
+        "Kolaghan's Command": "read",  # all four modes
+        "Skullclamp": "read",  # equip, +1/-1, and the dies trigger
+        "Drannith Magistrate": "read",
+        "Consult the Star Charts": "hand-coded",
+        "Cryptic Command": "partial",  # TapAll isn't played
+        "Murktide Regent": "partial",  # "an instant or sorcery leaves your graveyard" isn't
+        "Vivi Ornitier": "partial",  # mana equal to its power isn't
+        "Counterspell": "partial",  # no Forge script in this fixture: the oracle tagger reads it
+        "Intuition": "ignored",  # no script, and nothing the tagger reads
+        "Oko, Thief of Crowns": "partial",  # +2 and +1 played; the exchange ultimate isn't
+    }
+    for name, status in want.items():
+        st = coverage.card_status(name, ATOMIC)
+        assert st and st[0] == status, (name, st)
+    assert coverage.card_status("Island", ATOMIC) is None  # lands are the land reader's job
+    assert coverage.card_status("Cryptic Command", ATOMIC)[1] == ["not played: api:TapAll, mode:TapThem"]
+    assert coverage.card_status("Counterspell", ATOMIC)[1] == ["no Forge script: read by the oracle-text tagger"]
+    assert "pw:TargetOnly" in coverage.card_status("Oko, Thief of Crowns", ATOMIC)[1][0]
+
+
+def test_coverage_base_keys_match_what_build_card_always_sets():
+    from mtg_data.sim import coverage
+
+    assert set(engine.card_for("Grizzly Bears", "G")) == coverage.BASE_KEYS
+
+
+def test_coverage_counts_copies_and_skips_lands():
+    from mtg_data.sim import coverage
+
+    cv = coverage.summarise(["Grizzly Bears"] * 3 + ["Black Lotus"] + ["Island"] * 10, ATOMIC)
+    assert cv["nonland"] == 4 and cv["played_in_full_pct"] == 75.0
+    assert cv["not_in_full"]["Black Lotus"] == {
+        "status": "ignored",
+        "reasons": ["a permanent with no ability read", "no Forge script"],
+        "copies": 1,
+    }
+
+
+def test_coverage_flag_reports_without_playing_and_flags_low_pools(tmp_path, monkeypatch, capsys):
+    with gzip.open(tmp_path / cardpool.CACHE_NAME, "wt", encoding="utf-8") as fh:
+        json.dump({"data": ATOMIC}, fh)
+    deck = tmp_path / "list.txt"
+    deck.write_text("52 Island\n4 Brainstorm\n4 Murktide Regent\n", encoding="utf-8")
+    hate = ["Island"] * 40 + ["Intuition"] * 4 + ["Black Lotus"] * 4 + ["Grizzly Bears"] * 4
+    pool = {"Hatebears": [{"id": str(i), "cards": hate, "commander": None} for i in range(3)]}
+    (tmp_path / "pool.json").write_text(json.dumps(pool), encoding="utf-8")
+    monkeypatch.setenv("MTG_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MTG_OUTPUT_DIR", str(tmp_path / "out"))
+    monkeypatch.setattr(forgemod, "load_scripts", lambda *a, **k: FORGE)
+    from mtg_data.sim import deck_sim
+
+    rc = deck_sim.main(["--format", "Legacy", "--deck", str(deck), "--pool", str(tmp_path / "pool.json"), "--coverage"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "50.0% of our nonland cards are played in full" in out
+    assert "low coverage against Hatebears: 33.3%" in out
+    written = sorted(os.listdir(tmp_path / "out"))
+    assert written[0].startswith("[C] deck-sim coverage") and written[1].startswith("deck_sim_coverage")
+    assert not any(n.startswith("deck_sim_list") for n in written)  # no games were played
+
+
+def test_consult_the_star_charts_kicks_with_spare_mana_and_goes_to_the_graveyard():
+    for mana, want in ((["U", "U"], 1), (["U", "U", "U", "U"], 2)):
+        g = _game()
+        P = g.us
+        P.turn, P.lands = 6, [_land("U") for _ in range(6)]
+        _hand(g, P, "Consult the Star Charts")
+        P.lib = [
+            engine.card_for(n, "UBR") for n in ("Counterspell", "Lightning Bolt", "Island", "Opt", "Island", "Opt")
+        ]
+        P.untapped = list(mana)
+        g.flash_window(P, g.op)
+        assert len(P.hand) == want and not P.untapped
+        assert [c["face"] for c in P.gy] == ["Consult the Star Charts"]
+
+
+# ------------------------------------------------------------- 2.8.0: triggered abilities from text
+
+
+def _rules(name, ident="WUBRG"):
+    c = engine.card_for(INDEX.resolve(name), ident)
+    return engine.AUTO.get(c["face"], {}), c
+
+
+def test_forge_scripts_translate_into_triggers_and_effects():
+    assert _rules("Vivi Ornitier")[0]["cast"] == [("counters", 1), ("burn", 1)]
+    assert "ab:Mana(variable)" in _rules("Vivi Ornitier")[1]["forge_unsupported"]  # mana equal to its power
+    assert _rules("Boggart Trawler")[0] == {"etb": [("gy_exile",)]}
+    sky, c = _rules("Skyclave Apparition")
+    assert sky["etb"][0][0] == "removal" and sky["etb"][0][1]["kind"] == "exile"
+    assert "trig:ChangesZone" in c["forge_unsupported"]  # the leaves trigger isn't played
+    assert _rules("Vendilion Clique")[0] == {"etb": [("take_bottom",)]}
+    assert _rules("Tersa Lightshatter")[0] == {"etb": [("self_discard_draw", 2)]}
+    assert _rules("Doomed Traveler")[0] == {"dies": [("token", 1, 1, 1)]}
+    assert _rules("Gau, Feral Youth")[0] == {"attack": [("counters", 1)]}
+    assert _rules("Murktide Regent")[0] == {"delve_counters": True}
+    assert _rules("Dauthi Voidwalker")[0] == {"static": [("gy_to_exile", "opp")]}
+    assert _rules("Opposition Agent")[0] == {"static": [("search_steal",)]}
+
+
+def test_forge_filters_read_types_colours_mana_value_and_control():
+    f = forgemod.Filter("Creature.cmcLE3+YouCtrl,Artifact")
+    bears, crab, ring = (engine.card_for(n, "WUBRG") for n in ("Grizzly Bears", "Eddymurk Crab", "Sol Ring"))
+    assert f.match(bears, ("you",)) and not f.match(bears, ("opp",)) and not f.match(crab, ("you",))
+    assert f.match(ring, ("opp",))  # the artifact alternative has no control condition
+    assert forgemod.Filter("Card.cmcLE6+Red,Card.cmcLE6+Green").match(engine.card_for("Lightning Bolt", "R"))
+    assert not forgemod.Filter("Card.nonCreature").match(bears)
+
+
+def test_forge_amounts_evaluate_their_formulas():
+    svars = {
+        "X": "Count$Compare Y GE2.2.1",
+        "Y": "SVar$Z1/Plus.Z2",
+        "Z1": "Count$ValidGraveyard Instant.YouOwn/LimitMax.1",
+        "Z2": "Count$ValidGraveyard Sorcery.YouOwn/LimitMax.1",
+    }
+    bolt, opt = (engine.card_for(n, "UR") for n in ("Lightning Bolt", "Opt"))
+    ponder = engine.card_for("Ponder", "U")
+    assert forgemod.evaluate("X", svars, dict(gy=[bolt, opt])) == 1
+    assert forgemod.evaluate("X", svars, dict(gy=[bolt, ponder])) == 2
+    assert forgemod.evaluate("Count$Revolt.4.2", {}, dict(revolt=True)) == 4
+    env = {}
+    forgemod.evaluate("Count$SomethingNew", {}, env)
+    assert env["unknown"] == "SomethingNew"  # an unknown form is flagged, not guessed silently
+
+
+def test_hand_coded_cards_keep_their_own_code():
+    c = engine.card_for("Orcish Bowmasters", "B")  # SPECIAL
+    assert "Orcish Bowmasters" not in engine.AUTO and not c.get("forge")
+    assert engine.card_for("Brainstorm", "U").get("forge")  # Forge reads it now; the engine doesn't name it
+
+
+def test_a_noncreature_spell_grows_vivi_and_burns_the_opponent():
+    g = _game()
+    g.enter(g.us, engine.card_for("Vivi Ornitier", "UR"), g.op)
+    vivi, life = g.us.board[-1], g.op.life
+    g.on_cast(g.us, engine.card_for("Lightning Bolt", "R"), g.op)
+    g.on_cast(g.us, engine.card_for("Grizzly Bears", "G"), g.op)  # a creature spell: no trigger
+    assert (vivi["p"], vivi["t"], g.op.life) == (1, 4, life - 1)
+
+
+def test_dies_triggers_fire_on_dying_and_not_on_exile():
+    g = _game()
+    g.enter(g.us, engine.card_for("Doomed Traveler", "W"), g.op)
+    g.kill(g.us, g.us.board[-1])
+    assert [b["p"] for b in g.us.board] == [1] and g.us.board[0]["token"]
+    g.enter(g.us, engine.card_for("Doomed Traveler", "W"), g.op)
+    g.kill(g.us, g.us.board[-1], exiled=True)
+    assert len(g.us.board) == 1 and g.us.exile[-1]["face"] == "Doomed Traveler"
+
+
+def test_skyclave_exiles_mana_value_four_or_less_into_exile():
+    g = _game()
+    g.op.board = [_bf("Eddymurk Crab"), _bf("Grizzly Bears")]
+    g.enter(g.us, engine.card_for("Skyclave Apparition", "W"), g.op)
+    assert [b["card"]["face"] for b in g.op.board] == ["Eddymurk Crab"]
+    assert [c["face"] for c in g.op.exile] == ["Grizzly Bears"] and not g.op.gy
+
+
+def test_a_creature_whose_removal_the_tagger_reads_removes_once():
+    g = _game()
+    g.op.board = [_bf("Grizzly Bears"), _bf("Grizzly Bears")]
+    g.enter(g.us, engine.card_for("Solitude", "W"), g.op)
+    assert len(g.op.board) == 1
+
+
+def test_only_cards_that_say_so_get_delve_counters():
+    assert engine.card_for("Murktide Regent", "U").get("delve_counters")
+    assert not engine.card_for("Tasigur, the Golden Fang", "UBG").get("delve_counters")
+
+
+def test_attack_triggers_fire_when_attacking():
+    g = _game()
+    g.enter(g.us, engine.card_for("Gau, Feral Youth", "R"), g.op, sick=False)
+    gau = g.us.board[-1]
+    g.combat(g.us, g.op)
+    assert gau["p"] == gau["card"]["p"] + 1
+
+
+# ------------------------------------------------------------------- 2.8.0: static hate effects
+
+
+def _statics_game():
+    g = _game()
+    g.us.untapped = ["U", "B", "R"] * 3
+    return g
+
+
+def test_drannith_magistrate_keeps_our_commander_in_the_command_zone():
+    g = _statics_game()
+    g.enter(g.op, engine.card_for("Drannith Magistrate", "W"), g.us)
+    kefka = engine.card_for("Kefka, Court Mage // Kefka, Ruler of Ruin", "UBR")
+    assert engine.castable(g.us, kefka, g.us.untapped, from_cmd=True) is None
+    assert engine.castable(g.us, kefka, g.us.untapped) is not None  # from hand is fine
+
+
+def test_voice_of_victory_stops_spells_on_its_controllers_turn_only():
+    g = _statics_game()
+    g.enter(g.op, engine.card_for("Voice of Victory", "R"), g.us)
+    bolt = engine.card_for("Lightning Bolt", "R")
+    g.active = g.op
+    assert engine.castable(g.us, bolt, g.us.untapped, opp_turn=True) is None
+    g.active = g.us
+    assert engine.castable(g.us, bolt, g.us.untapped) is not None
+
+
+def test_thalia_taxes_every_noncreature_spell_and_flute_taxes_the_named_commander():
+    g = _statics_game()
+    g.enter(g.op, engine.card_for("Thalia, Guardian of Thraben", "W"), g.us)
+    assert engine.cost_of(g.us, engine.card_for("Counterspell", "U"))[0] == 1
+    assert engine.cost_of(g.op, engine.card_for("Counterspell", "U"))[0] == 1  # Thalia taxes her side too
+    assert engine.cost_of(g.us, engine.card_for("Grizzly Bears", "G"))[0] == 1  # creatures aren't taxed
+    g2 = _statics_game()
+    g2.us.cmd = engine.card_for("Kefka, Court Mage // Kefka, Ruler of Ruin", "UBR")
+    g2.enter(g2.op, engine.card_for("Disruptor Flute", "W"), g2.us)
+    assert g2.op.board[-1]["named"] == "Kefka, Court Mage"
+    assert engine.cost_of(g2.us, g2.us.cmd)[0] == 2 + 3
+
+
+def test_silence_stops_the_opponent_for_one_turn():
+    g = _statics_game()
+    g.turn_id = 7
+    g.resolve(g.op, engine.card_for("Silence", "W"), g.us)
+    bolt = engine.card_for("Lightning Bolt", "R")
+    assert engine.castable(g.us, bolt, g.us.untapped, opp_turn=True) is None
+    g.turn_id = 8
+    assert engine.castable(g.us, bolt, g.us.untapped) is not None
+
+
+def test_archon_of_emeria_allows_one_spell_a_turn_each():
+    g = _statics_game()
+    g.turn_id = 3
+    g.enter(g.op, engine.card_for("Archon of Emeria", "W"), g.us)
+    bolt = engine.card_for("Lightning Bolt", "R")
+    assert engine.castable(g.us, bolt, g.us.untapped) is not None
+    g.on_cast(g.us, bolt, g.op)
+    assert engine.castable(g.us, bolt, g.us.untapped) is None
+    g.turn_id = 4
+    assert engine.castable(g.us, bolt, g.us.untapped) is not None
+
+
+# ----------------------------------------------------------------- 2.8.0: tutors and reanimation
+
+
+def test_tutors_follow_their_filter_and_destination():
+    def spell(n):
+        return [(a[0], a[1], a[2].spec) if a[0] == "tutor" else a for a in _rules(n)[0]["spell"]]
+
+    assert spell("Enlightened Tutor") == [("tutor", "top", "Artifact,Enchantment")]
+    assert spell("Worldly Tutor") == [("tutor", "top", "Creature")]
+    assert spell("Vampiric Tutor") == [("tutor", "top", "Card"), ("lose", 2)]
+    g = _game()
+    P = g.us
+    P.lib = [engine.card_for(n, "WUBRG") for n in ("Island", "Grizzly Bears", "Sol Ring", "Eddymurk Crab", "Opt")]
+    g.resolve(P, engine.card_for("Enlightened Tutor", "W"), g.op)
+    assert P.lib[0]["face"] == "Sol Ring" and not P.hand  # on top, not in hand
+    g.resolve(P, engine.card_for("Worldly Tutor", "G"), g.op)
+    assert P.lib[0]["face"] == "Eddymurk Crab"
+    assert engine.card_for("Worldly Tutor", "G").get("eot")  # an instant: cast at their end step
+
+
+def test_reanimation_returns_the_best_legal_creature_and_pays_for_it():
+    g = _game()
+    P = g.us
+    P.gy = [engine.card_for(n, "UBRG") for n in ("Eddymurk Crab", "Grizzly Bears", "Opt")]
+    g.resolve(P, engine.card_for("Unearth", "B"), g.op)  # mana value 3 or less
+    assert [b["card"]["face"] for b in P.board] == ["Grizzly Bears"]
+    life = P.life
+    g.op.gy = [engine.card_for("Eddymurk Crab", "U")]
+    g.resolve(P, engine.card_for("Reanimate", "B"), g.op)  # from any graveyard, lose its mana value
+    assert P.board[-1]["card"]["face"] == "Eddymurk Crab" and P.life == life - 7
+
+
+def test_animate_dead_family_auras_reanimate_as_they_enter():
+    g = _game()
+    g.op.gy = [engine.card_for("Eddymurk Crab", "U")]
+    g.enter(g.us, engine.card_for("Dance of the Dead", "B"), g.op)
+    assert any(b["card"]["face"] == "Eddymurk Crab" for b in g.us.board)
+
+
+def test_containment_priest_and_cage_stop_reanimation():
+    for hate, gone_to in (("Containment Priest", "exile"), ("Grafdigger's Cage", "gy")):
+        g = _game()
+        g.enter(g.op, engine.card_for(hate, "W"), g.us)
+        g.us.gy = [engine.card_for("Grizzly Bears", "G")]
+        g.resolve(g.us, engine.card_for("Unearth", "B"), g.op)
+        assert not any(b["card"]["face"] == "Grizzly Bears" for b in g.us.board), hate
+        assert any(c["face"] == "Grizzly Bears" for c in getattr(g.us, gone_to)), hate
+
+
+def test_stoneforge_finds_an_equipment():
+    g = _game()
+    g.us.lib = [engine.card_for(n, "W") for n in ("Grizzly Bears", "Umezawa's Jitte", "Island")]
+    g.enter(g.us, engine.card_for("Stoneforge Mystic", "W"), g.op)
+    assert [c["face"] for c in g.us.hand] == ["Umezawa's Jitte"]
+
+
+def test_reanimation_waits_for_a_target_worth_it():
+    g = _game()
+    unearth, dance = engine.card_for("Unearth", "B"), engine.card_for("Dance of the Dead", "B")
+    assert not g.worth_reanimating(g.us, unearth) and not g.worth_reanimating(g.us, dance)  # empty graveyards
+    g.us.gy = [engine.card_for("Grizzly Bears", "G")]
+    assert not g.worth_reanimating(g.us, unearth)  # a Bear isn't worth a card
+    g.op.gy = [engine.card_for("Eddymurk Crab", "U")]
+    assert g.worth_reanimating(g.us, dance) and not g.worth_reanimating(g.us, unearth)  # Unearth: ours, 3 or less
+
+
+# ---------------------------------------------------------------------- 2.8.0: modal spells
+
+
+def test_modal_spells_split_into_modes():
+    r, c = _rules("Cryptic Command")
+    assert r["choose"] == 2 and not r["repeat"]
+    assert [m[0][0] if m else None for m in r["modes"]] == ["counter_mode", "removal", None, "draw"]
+    assert "mode:TapThem" in c["forge_unsupported"]
+    r, _ = _rules("Fiery Confluence")
+    assert r["choose"] == 3 and r["repeat"] and r["modes"][1] == [("burn", 2)]
+    r, _ = _rules("Kolaghan's Command")
+    assert [m[0][0] for m in r["modes"]] == ["regrow", "their_discard", "removal", "ping"]
+
+
+def test_kolaghans_command_picks_the_two_best_modes():
+    g = _game()
+    g.op.board = [_bf("Grizzly Bears")]
+    _hand(g, g.op, "Counterspell")
+    g.resolve(g.us, engine.card_for("Kolaghan's Command", "BR"), g.op)
+    assert not g.op.board and not g.op.hand  # 2 damage to the Bears, and a discard
+
+
+def test_fiery_confluence_burns_out_an_opponent_at_six():
+    g = _game()
+    g.op.life = 6
+    g.us.board = [_bf("Grizzly Bears")]
+    g.resolve(g.us, engine.card_for("Fiery Confluence", "R"), g.op)
+    assert g.op.life == 0 and g.us.board  # three times 2 to the face, and our Bears live
+
+
+def test_cryptic_command_counters_and_draws():
+    g = _game()
+    g.active = g.op
+    g.us.hand = [engine.card_for("Cryptic Command", "U")]
+    g.us.untapped = ["U"] * 4
+    g.us.lib = [engine.card_for("Opt", "U")] * 3
+    k = g.fight(g.op, engine.card_for("Eddymurk Crab", "U"), False, 8)
+    assert k is not None and k["face"] == "Cryptic Command"
+    assert [c["face"] for c in g.us.hand] == ["Opt"]  # the second mode: draw a card
+
+
+# ------------------------------------------------- 2.8.0: equipment, protection from the board, blink
+
+
+def test_equipment_attaches_and_skullclamp_draws_when_its_creature_dies():
+    g = _game()
+    P = g.us
+    P.turn, P.untapped = 3, ["C"] * 5
+    P.lib = [engine.card_for("Opt", "U")] * 4
+    g.enter(P, engine.card_for("Skullclamp", "C"), g.op)
+    g.token(P, 1, 1)
+    g.equip_step(P, g.op)  # the 1/1 token gets +1/-1, dies, and we draw two
+    assert len(P.hand) == 2 and not any(b["card"]["creature"] for b in P.board)
+    assert P.board[0]["attached"] is None  # the Equipment stays
+
+
+def test_living_weapon_makes_a_germ_and_the_bonus_leaves_with_the_equipment():
+    g = _game()
+    g.enter(g.us, engine.card_for("Batterskull", "C"), g.op)
+    germ = next(b for b in g.us.board if b["token"])
+    assert (germ["p"], germ["t"]) == (4, 4) and {"Vigilance", "Lifelink"} <= germ["kw"]
+    g.kill(g.us, next(b for b in g.us.board if not b["token"]))  # remove the Equipment
+    assert (germ["p"], germ["t"], germ["kw"]) == (0, 0, set())
+
+
+def test_mother_of_runes_saves_a_creature_from_coloured_removal_once_a_turn():
+    g = _game()
+    g.op.board = [_bf("Grizzly Bears")]
+    g.enter(g.op, engine.card_for("Mother of Runes", "W"), g.us, sick=False)
+    bolt = engine.card_for("Lightning Bolt", "R")
+    assert not g.apply_removal(g.us, g.op, bolt)  # Mother taps to protect the Bears
+    assert len(g.op.board) == 2
+    assert g.apply_removal(g.us, g.op, bolt)  # Mother is tapped now
+    assert g.op.stats["protector_saves"] == 1
+
+
+def test_giver_of_runes_cannot_protect_itself():
+    g = _game()
+    g.enter(g.op, engine.card_for("Giver of Runes", "W"), g.us, sick=False)
+    assert g.apply_removal(g.us, g.op, engine.card_for("Lightning Bolt", "R"))
+
+
+def test_ephemerate_blinks_a_creature_out_of_removal_and_retriggers_it():
+    g = _game()
+    g.active = g.us
+    g.us.board = [_bf("Grizzly Bears")]
+    g.enter(g.op, engine.card_for("Skyclave Apparition", "W"), g.us)  # exiles our Bears
+    assert not g.us.board
+    g.us.board = [_bf("Grizzly Bears"), _bf("Grizzly Bears")]
+    g.op.hand = [engine.card_for("Ephemerate", "W")]
+    g.op.untapped = ["W"]
+    sky = next(b for b in g.op.board if b["card"]["face"] == "Skyclave Apparition")
+    k = g.fight(g.us, engine.card_for("Lightning Bolt", "R"), False, 6, target=sky)
+    assert k is None  # Bolt resolves, but finds nothing: Skyclave was blinked
+    assert any(b["card"]["face"] == "Skyclave Apparition" for b in g.op.board)
+    assert len(g.us.board) == 1  # Skyclave's enters trigger fired again
+
+
+def test_recruiter_and_esper_sentinel():
+    g = _game()
+    g.us.lib = [engine.card_for(n, "WUBRG") for n in ("Eddymurk Crab", "Grizzly Bears", "Island")]
+    g.enter(g.us, engine.card_for("Recruiter of the Guard", "W"), g.op)
+    assert [c["face"] for c in g.us.hand] == ["Grizzly Bears"]  # toughness 2 or less
+    g.turn_id = 5
+    g.op.lib = [engine.card_for("Opt", "U")] * 3
+    g.enter(g.op, engine.card_for("Esper Sentinel", "W"), g.us)
+    g.on_cast(g.us, engine.card_for("Lightning Bolt", "R"), g.op)
+    g.on_cast(g.us, engine.card_for("Lightning Bolt", "R"), g.op)
+    assert len(g.op.hand) == 1  # only the first noncreature spell each turn
+
+
+# ------------------------------------------- 3.0.0: Forge scripts, zone events, and the honest edges
+
+
+def test_dauthi_sends_the_opponents_cards_to_exile_not_the_graveyard():
+    g = _game()
+    g.enter(g.us, engine.card_for("Dauthi Voidwalker", "B"), g.op)
+    g.op.board = [_bf("Grizzly Bears")]
+    g.kill(g.op, g.op.board[0])
+    g.bury(g.op, engine.card_for("Lightning Bolt", "R"))  # a spell resolving, a discard: every route
+    g.bury(g.us, engine.card_for("Opt", "U"))  # ours still go to our graveyard
+    assert not g.op.gy and [c["face"] for c in g.op.exile] == ["Grizzly Bears", "Lightning Bolt"]
+    assert [c["face"] for c in g.us.gy] == ["Opt"]
+
+
+def test_opposition_agent_takes_the_land_an_opponent_fetches():
+    g = _game()
+    g.enter(g.us, engine.card_for("Opposition Agent", "B"), g.op)
+    g.op.turn = 2
+    g.op.hand = [engine.card_for("Scalding Tarn", "UR")]
+    g.op.lib = [engine.card_for(n, "UR") for n in ("Island", "Mountain", "Opt")]
+    g.play_land(g.op, g.us)
+    assert not g.op.lands and g.op.gy and g.op.gy[0]["face"] == "Scalding Tarn"
+    assert len(g.us.hand) == 1 and g.us.hand[0]["land"]  # ours to play
+    assert g.us.stats["searches_stolen"] == 1
+
+
+def test_sink_into_stupor_is_a_counter_and_a_bounce():
+    c = engine.card_for("Sink into Stupor // Soporific Springs", "U")
+    assert {"counter", "removal"} <= c["roles"] and c["removal"]["kind"] == "bounce"
+    assert engine.counter_legal(c["counter"], engine.card_for("Eddymurk Crab", "U"), None, False, [])
+    g = _game()
+    g.op.board = [_bf("Eddymurk Crab")]
+    g.resolve(g.us, c, g.op)
+    assert not g.op.board and g.op.hand[-1]["face"] == "Eddymurk Crab"
+
+
+def test_a_temporary_exile_is_not_played_as_removal():
+    rules, c = _rules("Flickerwisp")
+    assert not rules.get("etb") and "temporary exile" in c["forge_unsupported"]
+
+
+def test_fatal_push_reaches_four_with_revolt():
+    g = _game()
+    push = engine.card_for("Fatal Push", "B")
+    g.op.board = [_bf("Eddymurk Crab", p=5, t=5)]
+    g.op.board[0]["card"] = dict(g.op.board[0]["card"], mv=4)
+    assert g.removal_target(g.us, g.op, push) is None  # mana value 2 or less without revolt
+    g.us.revolt_turn = g.turn_id  # a permanent of ours left the battlefield this turn
+    assert g.removal_target(g.us, g.op, push) is g.op.board[0]
+
+
+def test_coverage_counts_a_card_partial_when_one_of_two_triggers_plays():
+    from mtg_data.sim import coverage
+
+    assert coverage.card_status("Skyclave Apparition", ATOMIC)[0] == "partial"
+
+
+# ---------------------------------------------------------------- 3.0.0: planeswalkers and activated abilities
+
+
+def test_planeswalkers_read_their_loyalty_abilities_and_starting_loyalty():
+    lil, c = _rules("Liliana of the Veil")
+    assert c["loyalty"] == 3
+    assert [ab["delta"] for ab in lil["loyalty"]] == [1, -2, -6]
+    assert [a[0] for a in lil["loyalty"][0]["atoms"]] == ["their_discard", "loot_discard"]  # each player
+    assert lil["loyalty"][1]["atoms"][0][1]["kind"] == "edict"
+    assert lil["loyalty"][2]["ult"] and "pw:TwoPiles" in c["forge_unsupported"]
+    oko, _ = _rules("Oko, Thief of Crowns")
+    assert oko["loyalty"][0]["atoms"] == [("gain", 3)]  # a Food, played as the life it becomes
+    assert oko["loyalty"][1]["atoms"][0][:3] == ("vanilla", 3, 3)
+
+
+def test_a_planeswalker_ticks_up_until_a_minus_is_worth_more():
+    g = _game()
+    g.enter(g.us, engine.card_for("The Theorist, Jace Beleren", "U"), g.op)
+    jace = g.us.board[-1]
+    assert jace["loyalty"] == 3  # from the card, not its mana value
+    g.walkers(g.us, g.op)
+    assert jace["loyalty"] == 4 and any(b["token"] for b in g.us.board)  # nothing to bounce: +1, a 1/1
+    g.op.board = [_bf("Tasigur, the Golden Fang")]
+    g.walkers(g.us, g.op)
+    assert jace["loyalty"] == 2 and not g.op.board
+    assert g.op.hand[-1]["face"] == "Tasigur, the Golden Fang"
+
+
+def test_a_minus_that_would_kill_the_walker_needs_to_be_worth_the_walker():
+    g = _game()
+    g.enter(g.us, engine.card_for("Liliana of the Veil", "B"), g.op)
+    lil = g.us.board[-1]
+    lil["loyalty"] = 2
+    g.op.board = [_bf("Grizzly Bears")]
+    g.walkers(g.us, g.op)
+    assert lil in g.us.board and lil["loyalty"] == 3  # a 2/2 isn't worth Liliana
+
+
+def test_oko_turns_their_best_creature_into_a_vanilla_3_3():
+    g = _game()
+    g.enter(g.us, engine.card_for("Oko, Thief of Crowns", "GU"), g.op)
+    g.op.board = [_bf("Tasigur, the Golden Fang"), _bf("Grizzly Bears")]
+    g.us.board[-1]["loyalty"] = 1
+    g.walkers(g.us, g.op)
+    tas = g.op.board[0]
+    assert (tas["p"], tas["t"], tas["kw"]) == (3, 3, set()) and tas["card"]["face"].endswith("(vanilla)")
+    assert g.op.board[1]["p"] == 2  # the Bears aren't worth a +1 that makes them bigger
+
+
+def test_attackers_finish_a_planeswalker_unless_the_attack_is_lethal():
+    g = _game()
+    g.enter(g.op, engine.card_for("Liliana of the Veil", "B"), g.us)
+    lil = g.op.board[-1]
+    g.us.board = [_bf("Tasigur, the Golden Fang")]
+    life = g.op.life
+    g.combat(g.us, g.op)
+    assert lil not in g.op.board and g.op.life == life and g.us.stats["walkers_attacked"] == 1
+    g.enter(g.op, engine.card_for("Liliana of the Veil", "B"), g.us)
+    g.us.board[0].pop("tapped", None)
+    g.op.life = 4
+    g.combat(g.us, g.op)
+    assert g.op.life <= 0 and g.op.board  # lethal: the player, not the walker
+
+
+def test_pithing_needle_names_a_planeswalker_and_stops_its_abilities():
+    g = _game()
+    g.enter(g.op, engine.card_for("The Theorist, Jace Beleren", "U"), g.us)
+    g.enter(g.us, engine.card_for("Pithing Needle", "C"), g.op)
+    assert g.us.board[-1]["named"] == "The Theorist, Jace Beleren"
+    g.walkers(g.op, g.us)
+    assert g.op.board[0]["loyalty"] == 3
+
+
+def test_activated_abilities_pay_their_cost_once_a_turn_when_worth_it():
+    g = _game()
+    g.enter(g.us, engine.card_for("Ghost Vacuum", "C"), g.op)
+    vac = g.us.board[-1]
+    assert "ab:ChangeZoneAll" in vac["card"]["forge_unsupported"]  # its {6} sacrifice isn't played
+    g.activate_step(g.us, g.op)
+    assert not vac.get("tapped")  # an empty graveyard: not worth a tap
+    g.op.gy = [engine.card_for("Tasigur, the Golden Fang", "B"), engine.card_for("Opt", "U")]
+    g.activate_step(g.us, g.op)
+    assert vac["tapped"] and [c["face"] for c in g.op.exile] == ["Tasigur, the Golden Fang"]
+    g.activate_step(g.us, g.op)
+    assert len(g.op.gy) == 1  # tapped: once a turn
+
+
+def test_stoneforge_puts_the_equipment_in_hand_onto_the_battlefield():
+    g = _game("W")
+    g.us.board = [_bf("Stoneforge Mystic", "W")]
+    g.us.hand = [engine.card_for("Batterskull", "W")]
+    g.us.untapped = ["W", "W"]
+    g.activate_step(g.us, g.op)
+    assert not g.us.hand and any(b["card"]["face"] == "Batterskull" for b in g.us.board)
+    assert g.us.untapped == [] and g.us.board[0]["tapped"]

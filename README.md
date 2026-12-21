@@ -180,6 +180,11 @@ Card names, costs and oracle text come from [Scryfall](https://scryfall.com). If
 you extend the card-lookup code, keep to their
 [API guidelines](https://scryfall.com/docs/api).
 
+deck-sim reads card abilities from [Forge](https://github.com/Card-Forge/forge)'s
+card scripts, fetched with git at run time into the data folder and never copied
+into this repo: Forge is GPL-3. The translator in `src/mtg_data/sim/forge.py` is
+this repo's own.
+
 Tournament data is read from melee.gg, MTGO, mtgtop8 and MTGGoldfish for personal,
 non-commercial analysis. It stays on the machine that scraped it. Check each site's
 terms before redistributing anything.

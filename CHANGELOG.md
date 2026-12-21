@@ -1,5 +1,71 @@
 # Changelog
 
+## 3.0.0 - 2026-12-21
+
+deck-sim reads card abilities from Forge's card scripts instead of guessing
+them from rules text, says which cards it plays, and plays planeswalkers and
+activated abilities. Every number changes; rerun anything older. 2.8.0 and
+2.9.0 were built on the way here and never released; what they found is
+folded in below.
+
+- **Forge as the card source** (`sim/forge.py`). Forge describes every card in
+  668 building blocks: effect types, trigger modes, statics, replacements,
+  keywords. The translator plays them block by block: spells, modes (the
+  best N for the board, Confluences repeating), triggers (enters, dies,
+  attacks, combat damage, casts, upkeep, beginning of combat, an opponent's
+  searches), statics (cast limits, taxes, equipment bonuses), replacements
+  (graveyard-to-exile, search stealing, reanimation hate), tutors,
+  reanimation, equipment, protection from the board. Filters and amount
+  formulas are read from the script. Costs and alternative costs still come
+  from the oracle-text tagger, which is also the fallback for a card with no
+  script.
+- **Fetching.** Scripts are sparse-cloned with git into a temp folder and kept
+  as `forge_cards.json.gz` in the data folder (34,483 cards, about 4 MB),
+  refreshed weekly. Forge is GPL-3 and this repo is MIT: nothing of Forge's is
+  in the repo. `--no-forge` runs on the tagger alone.
+- **Planeswalkers.** Starting loyalty from the card, not mana value plus one.
+  One loyalty ability a turn, the one worth most now; a minus that would kill
+  the walker has to be worth the walker. Attackers that can finish a walker
+  attack it unless the attack is lethal; burn finishes one. Before, four
+  walkers had a hand-written ability or two and every other walker did
+  nothing, and no walker could die.
+- **Activated abilities** of permanents with costs in mana, tapping,
+  self-sacrifice, life or a discard: once a turn in the main phase when worth
+  the cost, keeping up the mana an instant in hand needs (Ghost Vacuum,
+  Stoneforge Mystic, Cathar Commando, Shorikai). Pithing Needle and other
+  "can't be activated" statics stop them; before, the engine claimed to play
+  those statics because nothing was activated.
+- **Zone events.** Every graveyard move goes through `Game.bury` (Dauthi
+  Voidwalker exiles instead) and every library search through
+  `Game.search_library` (Opposition Agent takes the card; fetchlands too).
+  Revolt is tracked for Fatal Push. Exile removal exiles.
+- **Card coverage** (`sim/coverage.py`). Every report opens with what share of
+  each list is played in full, and names, card by card, the blocks that
+  aren't. Pools under 60% are flagged `(low)`. An unknown filter condition
+  never matches; an unknown amount, an unhandled narrowing parameter or a
+  temporary exile (Flickerwisp) marks the card partial instead of being played
+  wrong. `--coverage` reports without playing.
+- **`card-census`** runs every legal card in a format and ranks untranslated
+  blocks by the cards that need them and by copies in a pool, and reports the
+  newest sets. Duel Commander: 18.3% of 31,419 nonland cards played in full;
+  the top gaps are zone-change triggers, continuous statics and other
+  activated and triggered shapes.
+- **Fixes on the way:** delve counters only for cards that say so (every delve
+  creature got Murktide's); Consult the Star Charts kicks with spare mana and
+  reaches the graveyard.
+- **Removed:** the per-card code Forge now covers: Brainstorm, Flow State,
+  Change the Equation, Narset's Reversal, Appetite for Brains, Strategic
+  Betrayal, and the hand-written walkers (Liliana of the Veil, Jace, the Mind
+  Sculptor, The Theorist, Quintorius, Ral Zarek, Kaito).
+- Kefka list, 5,000 games a matchup against the post-ban top 10: 53.3% wins
+  (2.7.2: 57.5%), 26.5% losses (23.0%). Matchups without planeswalkers moved
+  about a point; the ones with Teferi, Time Raveler or Oko lost 4 to 7. Our
+  list is 83.6% played in full: our four walkers now play their real
+  abilities, and their ultimates and statics that aren't read show as
+  partial where hand-written code used to count as full.
+- Tests run on scripts written for them in Forge's syntax
+  (`tests/fixtures/forge_scripts.txt`) and never fetch. 609 tests.
+
 ## 2.7.2 - 2026-12-21
 
 deck-sim fixes from the Kefka candidate tests, and six more cards.

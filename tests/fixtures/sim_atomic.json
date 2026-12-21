@@ -4123,5 +4123,1757 @@
     "vintage": "Legal"
    }
   }
+ ],
+ "Enlightened Tutor": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal",
+   "manaCost": "{W}",
+   "manaValue": 1.0,
+   "name": "Enlightened Tutor",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Search your library for an artifact or enchantment card, reveal it, then shuffle and put that card on top.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Skullclamp": [
+  {
+   "colorIdentity": [],
+   "colors": [],
+   "keywords": [
+    "Equip"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}",
+   "manaValue": 1.0,
+   "name": "Skullclamp",
+   "subtypes": [
+    "Equipment"
+   ],
+   "supertypes": [],
+   "text": "Equipped creature gets +1/-1.\nWhenever equipped creature dies, draw two cards.\nEquip {1}",
+   "types": [
+    "Artifact"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Banned",
+    "modern": "Banned",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Drannith Magistrate": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{W}",
+   "manaValue": 2.0,
+   "name": "Drannith Magistrate",
+   "power": "1",
+   "subtypes": [
+    "Human",
+    "Wizard"
+   ],
+   "supertypes": [],
+   "text": "Your opponents can't cast spells from anywhere other than their hands.",
+   "toughness": "3",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Murktide Regent": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "keywords": [
+    "Delve",
+    "Flying"
+   ],
+   "layout": "normal",
+   "manaCost": "{5}{U}{U}",
+   "manaValue": 7.0,
+   "name": "Murktide Regent",
+   "power": "3",
+   "subtypes": [
+    "Dragon"
+   ],
+   "supertypes": [],
+   "text": "Delve (Each card you exile from your graveyard while casting this spell pays for {1}.)\nFlying\nThis creature enters with a +1/+1 counter on it for each instant and sorcery card exiled with it.\nWhenever an instant or sorcery card leaves your graveyard, put a +1/+1 counter on this creature.",
+   "toughness": "3",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Kolaghan's Command": [
+  {
+   "colorIdentity": [
+    "B",
+    "R"
+   ],
+   "colors": [
+    "B",
+    "R"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{B}{R}",
+   "manaValue": 3.0,
+   "name": "Kolaghan's Command",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Choose two —\n• Return target creature card from your graveyard to your hand.\n• Target player discards a card.\n• Destroy target artifact.\n• Kolaghan's Command deals 2 damage to any target.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Oko, Thief of Crowns": [
+  {
+   "colorIdentity": [
+    "G",
+    "U"
+   ],
+   "colors": [
+    "G",
+    "U"
+   ],
+   "keywords": [
+    "Food"
+   ],
+   "layout": "normal",
+   "loyalty": "4",
+   "manaCost": "{1}{G}{U}",
+   "manaValue": 3.0,
+   "name": "Oko, Thief of Crowns",
+   "subtypes": [
+    "Oko"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "text": "[+2]: Create a Food token. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")\n[+1]: Target artifact or creature loses all abilities and becomes a green Elk creature with base power and toughness 3/3.\n[−5]: Exchange control of target artifact or creature you control and target creature an opponent controls with power 3 or less.",
+   "types": [
+    "Planeswalker"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Banned",
+    "modern": "Banned",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Lórien Revealed": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "keywords": [
+    "Cycling",
+    "Islandcycling",
+    "Landcycling",
+    "Typecycling"
+   ],
+   "layout": "normal",
+   "manaCost": "{3}{U}{U}",
+   "manaValue": 5.0,
+   "name": "Lórien Revealed",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Draw three cards.\nIslandcycling {1} ({1}, Discard this card: Search your library for an Island card, reveal it, put it into your hand, then shuffle.)",
+   "types": [
+    "Sorcery"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Consult the Star Charts": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "keywords": [
+    "Kicker"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{U}",
+   "manaValue": 2.0,
+   "name": "Consult the Star Charts",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Kicker {1}{U} (You may pay an additional {1}{U} as you cast this spell.)\nLook at the top X cards of your library, where X is the number of lands you control. Put one of those cards into your hand. If this spell was kicked, put two of those cards into your hand instead. Put the rest on the bottom of your library in a random order.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Vivi Ornitier": [
+  {
+   "colorIdentity": [
+    "R",
+    "U"
+   ],
+   "colors": [
+    "R",
+    "U"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{U}{R}",
+   "manaValue": 3.0,
+   "name": "Vivi Ornitier",
+   "power": "0",
+   "subtypes": [
+    "Wizard"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "text": "{0}: Add X mana in any combination of {U} and/or {R}, where X is Vivi Ornitier's power. Activate only during your turn and only once each turn.\nWhenever you cast a noncreature spell, put a +1/+1 counter on Vivi Ornitier and it deals 1 damage to each opponent.",
+   "toughness": "3",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Boggart Trawler // Boggart Bog": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "faceName": "Boggart Trawler",
+   "layout": "modal_dfc",
+   "manaCost": "{2}{B}",
+   "manaValue": 3.0,
+   "name": "Boggart Trawler // Boggart Bog",
+   "power": "3",
+   "side": "a",
+   "subtypes": [
+    "Goblin"
+   ],
+   "supertypes": [],
+   "text": "When this creature enters, exile target player's graveyard.",
+   "toughness": "1",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  },
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [],
+   "faceName": "Boggart Bog",
+   "layout": "modal_dfc",
+   "manaValue": 0.0,
+   "name": "Boggart Trawler // Boggart Bog",
+   "side": "b",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {B}.",
+   "types": [
+    "Land"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Skyclave Apparition": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{W}{W}",
+   "manaValue": 3.0,
+   "name": "Skyclave Apparition",
+   "power": "2",
+   "subtypes": [
+    "Kor",
+    "Spirit"
+   ],
+   "supertypes": [],
+   "text": "When this creature enters, exile up to one target nonland, nontoken permanent you don't control with mana value 4 or less.\nWhen this creature leaves the battlefield, the exiled card's owner creates an X/X blue Illusion creature token, where X is the mana value of the exiled card.",
+   "toughness": "2",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Solitude": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "keywords": [
+    "Evoke",
+    "Flash",
+    "Lifelink"
+   ],
+   "layout": "normal",
+   "manaCost": "{3}{W}{W}",
+   "manaValue": 5.0,
+   "name": "Solitude",
+   "power": "3",
+   "subtypes": [
+    "Elemental",
+    "Incarnation"
+   ],
+   "supertypes": [],
+   "text": "Flash\nLifelink\nWhen this creature enters, exile up to one other target creature. That creature's controller gains life equal to its power.\nEvoke—Exile a white card from your hand.",
+   "toughness": "2",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Doomed Traveler": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal",
+   "manaCost": "{W}",
+   "manaValue": 1.0,
+   "name": "Doomed Traveler",
+   "power": "1",
+   "subtypes": [
+    "Human",
+    "Soldier"
+   ],
+   "supertypes": [],
+   "text": "When this creature dies, create a 1/1 white Spirit creature token with flying.",
+   "toughness": "1",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Gau, Feral Youth": [
+  {
+   "colorIdentity": [
+    "R"
+   ],
+   "colors": [
+    "R"
+   ],
+   "keywords": [
+    "Rage"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{R}",
+   "manaValue": 2.0,
+   "name": "Gau, Feral Youth",
+   "power": "2",
+   "subtypes": [
+    "Human",
+    "Berserker"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "text": "Rage — Whenever Gau attacks, put a +1/+1 counter on it.\nAt the beginning of each end step, if a card left your graveyard this turn, Gau deals damage equal to its power to each opponent.",
+   "toughness": "2",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Tasigur, the Golden Fang": [
+  {
+   "colorIdentity": [
+    "B",
+    "G",
+    "U"
+   ],
+   "colors": [
+    "B"
+   ],
+   "keywords": [
+    "Delve",
+    "Mill"
+   ],
+   "layout": "normal",
+   "manaCost": "{5}{B}",
+   "manaValue": 6.0,
+   "name": "Tasigur, the Golden Fang",
+   "power": "4",
+   "subtypes": [
+    "Human",
+    "Shaman"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "text": "Delve (Each card you exile from your graveyard while casting this spell pays for {1}.)\n{2}{G/U}{G/U}: Mill two cards, then return a nonland card of an opponent's choice from your graveyard to your hand.",
+   "toughness": "5",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Vendilion Clique": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "keywords": [
+    "Flash",
+    "Flying"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{U}{U}",
+   "manaValue": 3.0,
+   "name": "Vendilion Clique",
+   "power": "3",
+   "subtypes": [
+    "Faerie",
+    "Wizard"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "text": "Flash\nFlying\nWhen Vendilion Clique enters, look at target player's hand. You may choose a nonland card from it. If you do, that player reveals the chosen card, puts it on the bottom of their library, then draws a card.",
+   "toughness": "1",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Tersa Lightshatter": [
+  {
+   "colorIdentity": [
+    "R"
+   ],
+   "colors": [
+    "R"
+   ],
+   "keywords": [
+    "Haste"
+   ],
+   "layout": "normal",
+   "manaCost": "{2}{R}",
+   "manaValue": 3.0,
+   "name": "Tersa Lightshatter",
+   "power": "3",
+   "subtypes": [
+    "Orc",
+    "Wizard"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "text": "Haste\nWhen Tersa Lightshatter enters, discard up to two cards, then draw that many cards.\nWhenever Tersa Lightshatter attacks, if there are seven or more cards in your graveyard, exile a card at random from your graveyard. You may play that card this turn.",
+   "toughness": "3",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Orcish Bowmasters": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "keywords": [
+    "Amass",
+    "Flash"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{B}",
+   "manaValue": 2.0,
+   "name": "Orcish Bowmasters",
+   "power": "1",
+   "subtypes": [
+    "Orc",
+    "Archer"
+   ],
+   "supertypes": [],
+   "text": "Flash\nWhen this creature enters and whenever an opponent draws a card except the first one they draw in each of their draw steps, this creature deals 1 damage to any target. Then amass Orcs 1.",
+   "toughness": "1",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Voice of Victory": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "keywords": [
+    "Mobilize"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{W}",
+   "manaValue": 2.0,
+   "name": "Voice of Victory",
+   "power": "1",
+   "subtypes": [
+    "Human",
+    "Bard"
+   ],
+   "supertypes": [],
+   "text": "Mobilize 2 (Whenever this creature attacks, create two tapped and attacking 1/1 red Warrior creature tokens. Sacrifice them at the beginning of the next end step.)\nYour opponents can't cast spells during your turn.",
+   "toughness": "3",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Thalia, Guardian of Thraben": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "keywords": [
+    "First strike"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{W}",
+   "manaValue": 2.0,
+   "name": "Thalia, Guardian of Thraben",
+   "power": "2",
+   "subtypes": [
+    "Human",
+    "Soldier"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "text": "First strike\nNoncreature spells cost {1} more to cast.",
+   "toughness": "1",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Disruptor Flute": [
+  {
+   "colorIdentity": [],
+   "colors": [],
+   "keywords": [
+    "Flash"
+   ],
+   "layout": "normal",
+   "manaCost": "{2}",
+   "manaValue": 2.0,
+   "name": "Disruptor Flute",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Flash\nAs this artifact enters, choose a card name.\nSpells with the chosen name cost {3} more to cast.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities.",
+   "types": [
+    "Artifact"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Silence": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal",
+   "manaCost": "{W}",
+   "manaValue": 1.0,
+   "name": "Silence",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Your opponents can't cast spells this turn.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Archon of Emeria": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "keywords": [
+    "Flying"
+   ],
+   "layout": "normal",
+   "manaCost": "{2}{W}",
+   "manaValue": 3.0,
+   "name": "Archon of Emeria",
+   "power": "2",
+   "subtypes": [
+    "Archon"
+   ],
+   "supertypes": [],
+   "text": "Flying\nEach player can't cast more than one spell each turn.\nNonbasic lands your opponents control enter tapped.",
+   "toughness": "3",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Intuition": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal",
+   "manaCost": "{2}{U}",
+   "manaValue": 3.0,
+   "name": "Intuition",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Search your library for three cards and reveal them. Target opponent chooses one. Put that card into your hand and the rest into your graveyard. Then shuffle.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Worldly Tutor": [
+  {
+   "colorIdentity": [
+    "G"
+   ],
+   "colors": [
+    "G"
+   ],
+   "layout": "normal",
+   "manaCost": "{G}",
+   "manaValue": 1.0,
+   "name": "Worldly Tutor",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Search your library for a creature card, reveal it, then shuffle and put the card on top.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Vampiric Tutor": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal",
+   "manaCost": "{B}",
+   "manaValue": 1.0,
+   "name": "Vampiric Tutor",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Search your library for a card, then shuffle and put that card on top. You lose 2 life.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Banned",
+    "legacy": "Banned",
+    "vintage": "Restricted"
+   }
+  }
+ ],
+ "Unearth": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "keywords": [
+    "Cycling"
+   ],
+   "layout": "normal",
+   "manaCost": "{B}",
+   "manaValue": 1.0,
+   "name": "Unearth",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Return target creature card with mana value 3 or less from your graveyard to the battlefield.\nCycling {2} ({2}, Discard this card: Draw a card.)",
+   "types": [
+    "Sorcery"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Reanimate": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal",
+   "manaCost": "{B}",
+   "manaValue": 1.0,
+   "name": "Reanimate",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's mana value.",
+   "types": [
+    "Sorcery"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Banned",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Dance of the Dead": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "keywords": [
+    "Enchant"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{B}",
+   "manaValue": 2.0,
+   "name": "Dance of the Dead",
+   "subtypes": [
+    "Aura"
+   ],
+   "supertypes": [],
+   "text": "Enchant creature card in a graveyard\nWhen this Aura enters, if it's on the battlefield, it loses \"enchant creature card in a graveyard\" and gains \"enchant creature put onto the battlefield with this Aura.\" Put enchanted creature card onto the battlefield tapped under your control and attach this Aura to it. When this Aura leaves the battlefield, that creature's controller sacrifices it.\nEnchanted creature gets +1/+1 and doesn't untap during its controller's untap step.\nAt the beginning of the upkeep of enchanted creature's controller, that player may pay {1}{B}. If the player does, untap that creature.",
+   "types": [
+    "Enchantment"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Exhume": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{B}",
+   "manaValue": 2.0,
+   "name": "Exhume",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Each player puts a creature card from their graveyard onto the battlefield.",
+   "types": [
+    "Sorcery"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Containment Priest": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "keywords": [
+    "Flash"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{W}",
+   "manaValue": 2.0,
+   "name": "Containment Priest",
+   "power": "2",
+   "subtypes": [
+    "Human",
+    "Cleric"
+   ],
+   "supertypes": [],
+   "text": "Flash\nIf a nontoken creature would enter and it wasn't cast, exile it instead.",
+   "toughness": "2",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Grafdigger's Cage": [
+  {
+   "colorIdentity": [],
+   "colors": [],
+   "layout": "normal",
+   "manaCost": "{1}",
+   "manaValue": 1.0,
+   "name": "Grafdigger's Cage",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Creature cards in graveyards and libraries can't enter the battlefield.\nPlayers can't cast spells from graveyards or libraries.",
+   "types": [
+    "Artifact"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Stoneforge Mystic": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{W}",
+   "manaValue": 2.0,
+   "name": "Stoneforge Mystic",
+   "power": "1",
+   "subtypes": [
+    "Kor",
+    "Artificer"
+   ],
+   "supertypes": [],
+   "text": "When this creature enters, you may search your library for an Equipment card, reveal it, put it into your hand, then shuffle.\n{1}{W}, {T}: You may put an Equipment card from your hand onto the battlefield.",
+   "toughness": "2",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Umezawa's Jitte": [
+  {
+   "colorIdentity": [],
+   "colors": [],
+   "keywords": [
+    "Equip"
+   ],
+   "layout": "normal",
+   "manaCost": "{2}",
+   "manaValue": 2.0,
+   "name": "Umezawa's Jitte",
+   "subtypes": [
+    "Equipment"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "text": "Whenever equipped creature deals combat damage, put two charge counters on Umezawa's Jitte.\nRemove a charge counter from Umezawa's Jitte: Choose one —\n• Equipped creature gets +2/+2 until end of turn.\n• Target creature gets -1/-1 until end of turn.\n• You gain 2 life.\nEquip {2}",
+   "types": [
+    "Artifact"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Cryptic Command": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{U}{U}{U}",
+   "manaValue": 4.0,
+   "name": "Cryptic Command",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Choose two —\n• Counter target spell.\n• Return target permanent to its owner's hand.\n• Tap all creatures your opponents control.\n• Draw a card.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Mystic Confluence": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal",
+   "manaCost": "{3}{U}{U}",
+   "manaValue": 5.0,
+   "name": "Mystic Confluence",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Choose three. You may choose the same mode more than once.\n• Counter target spell unless its controller pays {3}.\n• Return target creature to its owner's hand.\n• Draw a card.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Fiery Confluence": [
+  {
+   "colorIdentity": [
+    "R"
+   ],
+   "colors": [
+    "R"
+   ],
+   "layout": "normal",
+   "manaCost": "{2}{R}{R}",
+   "manaValue": 4.0,
+   "name": "Fiery Confluence",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Choose three. You may choose the same mode more than once.\n• Fiery Confluence deals 1 damage to each creature.\n• Fiery Confluence deals 2 damage to each opponent.\n• Destroy target artifact.",
+   "types": [
+    "Sorcery"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Archmage's Charm": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal",
+   "manaCost": "{U}{U}{U}",
+   "manaValue": 3.0,
+   "name": "Archmage's Charm",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Choose one —\n• Counter target spell.\n• Target player draws two cards.\n• Gain control of target nonland permanent with mana value 1 or less.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Sheoldred's Edict": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{B}",
+   "manaValue": 2.0,
+   "name": "Sheoldred's Edict",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Choose one —\n• Each opponent sacrifices a nontoken creature of their choice.\n• Each opponent sacrifices a creature token of their choice.\n• Each opponent sacrifices a planeswalker of their choice.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Mother of Runes": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal",
+   "manaCost": "{W}",
+   "manaValue": 1.0,
+   "name": "Mother of Runes",
+   "power": "1",
+   "subtypes": [
+    "Human",
+    "Cleric"
+   ],
+   "supertypes": [],
+   "text": "{T}: Target creature you control gains protection from the color of your choice until end of turn.",
+   "toughness": "1",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Giver of Runes": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal",
+   "manaCost": "{W}",
+   "manaValue": 1.0,
+   "name": "Giver of Runes",
+   "power": "1",
+   "subtypes": [
+    "Kor",
+    "Cleric"
+   ],
+   "supertypes": [],
+   "text": "{T}: Another target creature you control gains protection from colorless or from the color of your choice until end of turn.",
+   "toughness": "2",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Benevolent Bodyguard": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal",
+   "manaCost": "{W}",
+   "manaValue": 1.0,
+   "name": "Benevolent Bodyguard",
+   "power": "1",
+   "subtypes": [
+    "Human",
+    "Cleric"
+   ],
+   "supertypes": [],
+   "text": "Sacrifice this creature: Target creature you control gains protection from the color of your choice until end of turn.",
+   "toughness": "1",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Ephemerate": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "keywords": [
+    "Rebound"
+   ],
+   "layout": "normal",
+   "manaCost": "{W}",
+   "manaValue": 1.0,
+   "name": "Ephemerate",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Exile target creature you control, then return it to the battlefield under its owner's control.\nRebound (If you cast this spell from your hand, exile it as it resolves. At the beginning of your next upkeep, you may cast this card from exile without paying its mana cost.)",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Recruiter of the Guard": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal",
+   "manaCost": "{2}{W}",
+   "manaValue": 3.0,
+   "name": "Recruiter of the Guard",
+   "power": "1",
+   "subtypes": [
+    "Human",
+    "Soldier"
+   ],
+   "supertypes": [],
+   "text": "When this creature enters, you may search your library for a creature card with toughness 2 or less, reveal it, put it into your hand, then shuffle.",
+   "toughness": "1",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Esper Sentinel": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "layout": "normal",
+   "manaCost": "{W}",
+   "manaValue": 1.0,
+   "name": "Esper Sentinel",
+   "power": "1",
+   "subtypes": [
+    "Human",
+    "Soldier"
+   ],
+   "supertypes": [],
+   "text": "Whenever an opponent casts their first noncreature spell each turn, draw a card unless that player pays {X}, where X is this creature's power.",
+   "toughness": "1",
+   "types": [
+    "Artifact",
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Batterskull": [
+  {
+   "colorIdentity": [],
+   "colors": [],
+   "keywords": [
+    "Equip",
+    "Living weapon"
+   ],
+   "layout": "normal",
+   "manaCost": "{5}",
+   "manaValue": 5.0,
+   "name": "Batterskull",
+   "subtypes": [
+    "Equipment"
+   ],
+   "supertypes": [],
+   "text": "Living weapon (When this Equipment enters, create a 0/0 black Phyrexian Germ creature token, then attach this to it.)\nEquipped creature gets +4/+4 and has vigilance and lifelink.\n{3}: Return this Equipment to its owner's hand.\nEquip {5}",
+   "types": [
+    "Artifact"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Pre-War Formalwear": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "keywords": [
+    "Equip"
+   ],
+   "layout": "normal",
+   "manaCost": "{2}{W}",
+   "manaValue": 3.0,
+   "name": "Pre-War Formalwear",
+   "subtypes": [
+    "Equipment"
+   ],
+   "supertypes": [],
+   "text": "When this Equipment enters, return target creature card with mana value 3 or less from your graveyard to the battlefield and attach this Equipment to it.\nEquipped creature gets +2/+2 and has vigilance.\nEquip {3}",
+   "types": [
+    "Artifact"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Dauthi Voidwalker": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "keywords": [
+    "Shadow"
+   ],
+   "layout": "normal",
+   "manaCost": "{B}{B}",
+   "manaValue": 2.0,
+   "name": "Dauthi Voidwalker",
+   "power": "3",
+   "subtypes": [
+    "Dauthi",
+    "Rogue"
+   ],
+   "supertypes": [],
+   "text": "Shadow (This creature can block or be blocked by only creatures with shadow.)\nIf a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it.\n{T}, Sacrifice this creature: Choose an exiled card an opponent owns with a void counter on it. You may play it this turn without paying its mana cost.",
+   "toughness": "2",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Opposition Agent": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "keywords": [
+    "Flash"
+   ],
+   "layout": "normal",
+   "manaCost": "{2}{B}",
+   "manaValue": 3.0,
+   "name": "Opposition Agent",
+   "power": "3",
+   "subtypes": [
+    "Human",
+    "Rogue"
+   ],
+   "supertypes": [],
+   "text": "Flash\nYou control your opponents while they're searching their libraries.\nWhile an opponent is searching their library, they exile each card they find. You may play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any color to cast them.",
+   "toughness": "2",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Sink into Stupor // Soporific Springs": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "faceName": "Sink into Stupor",
+   "layout": "modal_dfc",
+   "manaCost": "{1}{U}{U}",
+   "manaValue": 3.0,
+   "name": "Sink into Stupor // Soporific Springs",
+   "side": "a",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Return target spell or nonland permanent an opponent controls to its owner's hand.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  },
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [],
+   "faceName": "Soporific Springs",
+   "layout": "modal_dfc",
+   "manaValue": 0.0,
+   "name": "Sink into Stupor // Soporific Springs",
+   "side": "b",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {U}.",
+   "types": [
+    "Land"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Flickerwisp": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "keywords": [
+    "Flying"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{W}{W}",
+   "manaValue": 3.0,
+   "name": "Flickerwisp",
+   "power": "3",
+   "subtypes": [
+    "Elemental"
+   ],
+   "supertypes": [],
+   "text": "Flying\nWhen this creature enters, exile another target permanent. Return that card to the battlefield under its owner's control at the beginning of the next end step.",
+   "toughness": "1",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Fatal Push": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "keywords": [
+    "Revolt"
+   ],
+   "layout": "normal",
+   "manaCost": "{B}",
+   "manaValue": 1.0,
+   "name": "Fatal Push",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Destroy target creature if it has mana value 2 or less.\nRevolt — Destroy that creature if it has mana value 4 or less instead if a permanent left the battlefield under your control this turn.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "The Theorist, Jace Beleren": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "convertedManaCost": 4.0,
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   },
+   "loyalty": "3",
+   "manaCost": "{2}{U}{U}",
+   "manaValue": 4.0,
+   "name": "The Theorist, Jace Beleren",
+   "subtypes": [
+    "Jace"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "text": "At the beginning of each opponent's draw step, you draw a card.\n[+1]: Create a 1/1 blue Illusion creature token.\n[−2]: For each opponent, return up to one target artifact or creature that player controls to its owner's hand.\n[−6]: Draw three cards. Then put X +1/+1 counters on each creature you control, where X is the number of cards in your hand.",
+   "type": "Legendary Planeswalker — Jace",
+   "types": [
+    "Planeswalker"
+   ]
+  }
+ ],
+ "Pithing Needle": [
+  {
+   "colorIdentity": [],
+   "colors": [],
+   "convertedManaCost": 1.0,
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{1}",
+   "manaValue": 1.0,
+   "name": "Pithing Needle",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "As this artifact enters, choose a card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities.",
+   "type": "Artifact",
+   "types": [
+    "Artifact"
+   ]
+  }
+ ],
+ "Ghost Vacuum": [
+  {
+   "colorIdentity": [],
+   "colors": [],
+   "convertedManaCost": 1.0,
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{1}",
+   "manaValue": 1.0,
+   "name": "Ghost Vacuum",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "{T}: Exile target card from a graveyard.\n{6}, {T}, Sacrifice this artifact: Put each creature card exiled with this artifact onto the battlefield under your control with a flying counter on it. Each of them is a 1/1 Spirit in addition to its other types. Activate only as a sorcery.",
+   "type": "Artifact",
+   "types": [
+    "Artifact"
+   ]
+  }
  ]
 }

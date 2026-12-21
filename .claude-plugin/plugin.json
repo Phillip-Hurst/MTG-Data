@@ -1,6 +1,6 @@
 {
   "name": "mtg-data",
-  "version": "2.7.2",
+  "version": "3.0.0",
   "description": "Magic: The Gathering tournament data, from the scrape to a meta read you can audit. Five skills: mtg-tournament-analysis reads the format (meta share, win rates with a 95% range, matchup matrices, card-level signal), deck-check puts the right archetype name on every deck, deck-sim plays your own list against the format's top decks in any two-player format, vod-review reviews your own games and keeps a play profile, and rules-check quotes the current Comprehensive Rules. The scrapers run on your machine, and your play ledger never leaves it. Run scripts/setup_workspace.py once after install.",
   "author": {
     "name": "Phillip Hurst",

@@ -28,7 +28,8 @@ import re
 import sys
 
 from mtg_data.core.paths import resolve_data_dir, resolve_output_dir
-from mtg_data.sim import cardpool, engine, formats, opponents
+from mtg_data.sim import cardpool, coverage, engine, formats, opponents
+from mtg_data.sim import forge as forgemod
 
 
 def _args(argv=None):
@@ -79,8 +80,20 @@ def _args(argv=None):
     p.add_argument("--pool", help="JSON opponent pool instead of the scrapes: {name: [{id, cards, commander}]}")
     p.add_argument("--trace", type=int, default=0, help="write this many turn-by-turn games per matchup")
     p.add_argument("--seed", type=int, default=0, help="first seed (default 0)")
-    p.add_argument("--refresh-cards", action="store_true", help="download MTGJSON card data even if cached")
+    p.add_argument(
+        "--refresh-cards", action="store_true", help="download MTGJSON data and Forge's card scripts even if cached"
+    )
+    p.add_argument(
+        "--no-forge",
+        action="store_true",
+        help="read cards with the oracle-text tagger only, not Forge's scripts (to compare the two)",
+    )
     p.add_argument("--out", help="folder for the report (default: the format's insights folder)")
+    p.add_argument(
+        "--coverage",
+        action="store_true",
+        help="only report which cards the engine plays in full, for our list and each opponent pool; no games",
+    )
     return p.parse_args(argv)
 
 
@@ -92,6 +105,24 @@ def _weighted(results, shares, key):
     ws = [(shares[o], r[key]) for o, r in results.items() if r.get(key) is not None]
     tot = sum(w for w, _ in ws)
     return round(sum(w * v for w, v in ws) / tot, 2) if tot else None
+
+
+def _write_coverage(a, prof, cov_ours, cov_pools, shares):
+    """--coverage: the coverage section on its own, as a report and JSON, without playing any games."""
+    out_dir = a.out or resolve_output_dir(prof["name"])
+    os.makedirs(out_dir, exist_ok=True)
+    stamp = datetime.date.today().isoformat()
+    name = _slug(os.path.splitext(os.path.basename(a.deck))[0])
+    lines = [f"# deck-sim coverage: {name}, {prof['name']}, {stamp}", "", *coverage.report_lines(cov_ours, cov_pools)]
+    mpath = os.path.join(out_dir, f"[C] deck-sim coverage {name} {stamp}.md")
+    jpath = os.path.join(out_dir, f"deck_sim_coverage_{name}_{stamp}.json")
+    with open(mpath, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines))
+    with open(jpath, "w", encoding="utf-8") as fh:
+        json.dump({"ours": cov_ours, "opponents": cov_pools, "shares": shares}, fh, indent=1, ensure_ascii=False)
+    print("\n".join(lines))
+    print(f"\ndeck-sim: wrote {mpath}\n          and {jpath}")
+    return 0
 
 
 def main(argv=None):
@@ -136,6 +167,10 @@ def main(argv=None):
     if parsed["side"]:
         print(f"deck-sim: {sum(parsed['side'].values())} sideboard cards ignored (game 1 only).")
 
+    scripts = {} if a.no_forge else forgemod.load_scripts(data_dir, refresh=a.refresh_cards)
+    engine.set_forge(scripts)
+    if not scripts and not a.no_forge:
+        print("deck-sim: no Forge card scripts: cards are read by the oracle-text tagger, and coverage will be low")
     ours = [index.resolve(n) for n, k in main_cards.items() for _ in range(k)]
     cmd = index.resolve(commanders[0]) if commanders else None
     ident = cardpool.colour_identity(main_cards, commanders, index)
@@ -195,6 +230,19 @@ def main(argv=None):
             keys |= set(lst["cards"]) | ({lst["commander"]} if lst["commander"] else set())
     engine.set_db(index.subset(keys))
 
+    cov_ours = coverage.summarise(ours + ([cmd] if cmd else []), atomic, ident)
+    cov_pools = {k: coverage.pool_summary(p, atomic) for k, p in pools.items()}
+    ignored = [n.split(" // ")[0] for n, e in cov_ours["not_in_full"].items() if e["status"] == "ignored"]
+    print(
+        f"deck-sim: {cov_ours['played_in_full_pct']}% of our nonland cards are played in full"
+        + (f"; ignored: {', '.join(ignored)}" if ignored else "")
+    )
+    for k, cv in cov_pools.items():
+        if cv["played_in_full_pct"] < coverage.LOW_COVERAGE:
+            print(f"deck-sim: low coverage against {k}: {cv['played_in_full_pct']}% of their cards played in full")
+    if a.coverage:
+        return _write_coverage(a, prof, cov_ours, cov_pools, {k: v["share"] for k, v in pools.items()})
+
     policies = {"both": ["greedy", "hold"], "all": ["greedy", "hold", "plan"]}.get(a.policy, [a.policy])
     try:
         weights = [float(w) for w in str(a.hold_weight).split(",") if w.strip()]
@@ -252,6 +300,7 @@ def main(argv=None):
         "variants": [v[0] for v in variants],
         "opponent_report": report,
         "shares": shares,
+        "coverage": {"ours": cov_ours, "opponents": cov_pools},
         "results": results,
         "field": {
             tag: {k: _weighted(r, shares, k) for k in next(iter(r.values()))}
@@ -272,6 +321,7 @@ def main(argv=None):
         "Game 1 only. "
         "Compare variants; don't read win rates as predictions.",
         "",
+        *coverage.report_lines(cov_ours, cov_pools),
     ]
     for tag, r in results.items():
         lines += [f"## {tag}", ""]
@@ -282,14 +332,16 @@ def main(argv=None):
             lines += [f"- {k}: {v}" for k, v in payload["field"][tag].items()]
             lines += [
                 "",
-                "| Opponent | Share | We win | They win | Threat by T5 | Answer up turns |",
-                "|---|---:|---:|---:|---:|---:|",
+                "| Opponent | Share | We win | They win | Threat by T5 | Answer up turns | Their cards in full |",
+                "|---|---:|---:|---:|---:|---:|---:|",
             ]
             for o, s in r.items():
+                cp = cov_pools[o]["played_in_full_pct"]
                 lines.append(
                     f"| {o} | {shares[o]}% | {s['we win by the last turn %']}% | "
                     f"{s['they win by the last turn %']}% | {s['threat down by our T5 %']}% | "
-                    f"{s['turns from T4 with a threat down AND an answer up']} |"
+                    f"{s['turns from T4 with a threat down AND an answer up']} | "
+                    f"{cp}%{' (low)' if cp < coverage.LOW_COVERAGE else ''} |"
                 )
         lines.append("")
     for opp_key, s, m, log in traces:

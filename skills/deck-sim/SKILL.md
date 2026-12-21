@@ -51,6 +51,7 @@ python mtg.py deck-sim --format "Duel Commander" --deck list.txt --policy both -
 | `--opponents`, `--min-lists`, `--since` | The top N pools, the smallest pool worth playing, and the date opponents' lists start (the era start by default) |
 | `--pool` | A JSON pool to use instead of the scrapes: `{name: [{id, cards, commander}]}` |
 | `--trace K` | Writes K turn-by-turn games per matchup into the report. Read a few before trusting a number |
+| `--coverage` | Plays no games. Reports which cards the engine plays in full, for our list and each opponent pool |
 
 It writes `[C] deck-sim <deck> <date>.md` and `deck_sim_<deck>_<date>.json` to
 the format's insights folder. The exit code is 0 when it ran, 1 when it couldn't,
@@ -65,8 +66,12 @@ and 2 when it found a problem: an illegal deck, or no opponents to play.
 2. **Check the scrape is fresh.** `fetch-mtgo-json` and `fetch-mtgtop8-events`
    feed the pools. If the newest list is weeks old, say so.
 3. **Verify every card you write about on Scryfall** (the plugin's hard rule 1).
-   The sim's card data comes from MTGJSON, and the report quotes it, but a claim
-   in your write-up still needs checking.
+   The sim's card data comes from MTGJSON and Forge's card scripts, and the
+   report quotes them, but a claim in your write-up still needs checking.
+4. **Forge's scripts need git and a network the first time.** deck-sim fetches
+   them into `forge_cards.json.gz` in the format's data folder and refreshes
+   weekly. Without them it says so and falls back to the oracle-text tagger,
+   and coverage drops sharply. `--no-forge` forces the fallback, to compare.
 
 ## What it models, and what it doesn't
 
@@ -80,8 +85,11 @@ Models:
 - Targeted discard with its real restriction: Duress takes a noncreature, nonland card, Inquisition of Kozilek one with mana value 3 or less, and Dreams of Steel and Oil an artifact or creature, which it exiles along with one from the graveyard. A cast that finds nothing legal counts as a whiff.
 - Ward paid in life (Hexing Squelcher), "spells you control can't be countered", Chaos Defiler's Battle Cannon on entering and dying, and The Wondrous Wasp's tap-and-blank.
 - Instant removal before combat and at the end step, and sweepers when they kill more of the opponent's board. A sweeper with a choice (Toxic Deluge's X, Fire Magic's kicker, Extinction Event's odd or even) kills by the option it paid for.
-- Card selection by its text: Brainstorm draws 3 and puts back the 2 least useful cards (cast at their end step with spare mana, or on your turn with no land in hand; a fetch shuffles them away). Flow State takes 1 of 3, or 2 with an instant and a sorcery in the graveyard.
-- Change the Equation's red-or-green mode, Narset's Reversal as a Remand for instants and sorceries (the copy isn't modelled), Appetite for Brains (mana value 4+, exiled), Strategic Betrayal (edict plus graveyard exile), and Collective Brutality escalated with a spare card.
+- Card abilities from Forge's card scripts (see Card coverage): spells, modes, triggers, statics, replacements, equipment, protection from the board, tutors and reanimation, with Forge's own filters and amount formulas (Flow State's count, Fatal Push's Revolt).
+- Zone events every card goes through: one graveyard move (`bury`), so Dauthi Voidwalker and Rest in Peace exile instead; one library search, so Opposition Agent takes what an opponent fetches.
+- Planeswalkers: starting loyalty from the card; one loyalty ability a turn at sorcery speed, the one worth most now, with a loyalty point worth a point and a minus that would kill the walker charged the walker. Attackers that can finish a walker attack it unless the attack is lethal, and burn finishes one with that much loyalty or less.
+- Activated abilities of permanents, from their scripts: costs in mana, tapping, sacrificing itself, life or a discard, once each a turn in the main phase when the effect is worth the cost, keeping up the mana an instant in hand needs. Pithing Needle names the opposing permanent with abilities worth most and stops it.
+- Collective Brutality escalated with a spare card; Extinction Event by odd or even (both hand-coded).
 - Evoke and pitch costs, delve, and "costs {N} less" clauses.
 - Simple combat with evasion, deathtouch, lifelink and monarch.
 - Under `plan`: holding a counter or removal for the opponent's next turn, judged from their commander, their hand size and the cards not yet seen; mana kept for Deadpool's sacrifice or Phoenix's bestow.
@@ -92,13 +100,51 @@ Doesn't model:
 - Multiplayer.
 - Partner commanders.
 - Holding a counter on purpose to protect our own spell. The stack will use leftover mana to fight for it, but the planner doesn't plan for that.
+- Activated abilities at instant speed (all are used in our main phase), from hand or graveyard (channel, ninjutsu, unearth), or with costs beyond mana, tapping, self-sacrifice, life and a discard (sacrificing another permanent, removing counters). Planeswalker minus-X abilities (Ugin), and emblems.
+- Attacks at a planeswalker that can't finish it, and blocks to protect one.
 - Responses to activated and triggered abilities beyond Stifle-style trigger counters on Kefka.
 - Player hexproof (Veil stops targeted discard in real games; here it doesn't).
 - Combat tricks and bluffs.
 - Opposing combo kills, and Uro or Phlage escape loops. Win rates against combo and control decks come out too high because of this.
 
-Planeswalkers use simplified abilities. A card the tagger can't read plays as a
-plain permanent. Read the traces when a result looks odd.
+A card nothing reads plays as a plain permanent or a spell that does nothing.
+Read the traces when a result looks odd.
+
+## Card coverage
+
+Every report opens with a coverage section, and the matchup table has a
+"Their cards in full" column. Each nonland card gets one status:
+
+| Status | Means |
+|---|---|
+| hand-coded | The engine names the card: an override, a SPECIAL entry or a branch of its own |
+| read | Every block in the card's Forge script is played |
+| partial | Some blocks are played; the report lists the rest by name (`api:TapAll`, `trig:Phase`, `ab:Pump`, `amount:X`, `param:...`, `temporary exile`) |
+| ignored | None of its effects are played: a spell that does nothing, a blank permanent, a creature played as a body, or a planeswalker with loyalty and no abilities |
+
+A card with no Forge script is read by the oracle-text tagger and marked so.
+
+A pool where under 60% of the copies are played in full is flagged `(low)`,
+and the run says so on the console. **Before trusting a matchup, read its
+coverage.** A win rate against a low-coverage pool measures the engine's blind
+spots as much as the deck.
+
+**How cards are read (3.0.0).** `sim/forge.py` translates each Forge script
+block by block into the engine's card fields and effect atoms, which
+`Game.run_atoms` plays. Filters (`Creature.cmcLE3+YouCtrl`) and amounts
+(`Count$Compare ...`) are read, not guessed: a condition it doesn't know never
+matches, and an amount it can't evaluate is listed. Narrowing parameters it
+doesn't handle (`Condition...`, `TargetValid...`) mark the card partial.
+An exile that comes back later (Flickerwisp) isn't played as removal.
+
+**Growing it.** Run `python mtg.py card-census --format "Duel Commander" --pool
+<pool.json>`: it ranks untranslated blocks by the cards that need them and by
+copies in the field, and reports the newest sets. Translate from the top: a new
+branch in `forge.effect_atoms`, `_trigger_when`, `_static` or `_replacement`,
+with its atom in `run_atoms` if it's new. Never write a branch for one card when
+a block would do. Tests use scripts written for the tests in Forge's syntax
+(`tests/fixtures/forge_scripts.txt`): Forge is GPL-3, so nothing of theirs is
+copied into this repo.
 
 ## Reading the numbers
 
@@ -119,6 +165,13 @@ plain permanent. Read the traces when a result looks odd.
 - **2.7.0 changed every matchup number.** The stack and the planner's
   damage term moved the Kefka field about 1 point. Don't compare a 2.7.0
   run with a 2.6.0 one; rerun both variants, or pass `--one-layer`.
+- **Check the coverage before the number.** A swap that adds an ignored card
+  measures a body or a blank, not the card. Run `--coverage` with the swap's
+  card in the list first.
+- **3.0.0 reads cards from Forge and plays planeswalkers.** Against the Kefka
+  list the field went from 57.5% to 53.3% wins and 23.0% to 26.5% losses
+  (2.7.2 to 3.0.0). Most of the drop is opposing planeswalkers that now act:
+  Teferi, Time Raveler's static and bounce, Oko and Ugin. Rerun anything older.
 - **2.7.2 changed every number again.** MTGJSON's Secrets of Strixhaven
   prepare cards made Lightning Bolt and Swords to Plowshares resolve to the
   wrong card once the card data was refreshed. Toxic Deluge and Fire Magic
