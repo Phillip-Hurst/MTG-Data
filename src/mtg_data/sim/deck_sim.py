@@ -54,6 +54,11 @@ def _args(argv=None):
         help="plan only: how much a held answer counts against casting now. A comma list sweeps it, e.g. 0.5,1,1.5,2",
     )
     p.add_argument(
+        "--one-layer",
+        action="store_true",
+        help="the 2.6.0 response window: one counter per spell, no counter wars, no protection spells",
+    )
+    p.add_argument(
         "--opponents-plan",
         action="store_true",
         help="opponents use the planner too, so they hold up counters the way their pilots do",
@@ -204,7 +209,7 @@ def main(argv=None):
             runs += [(f"plan w={w:g}" if len(weights) > 1 else "plan", pol, w) for w in weights]
         else:
             runs.append((pol, pol, 1.0))
-    kw = dict(turns=a.turns, adapt=a.respect_deadpool, opp_plan=a.opponents_plan)
+    kw = dict(turns=a.turns, adapt=a.respect_deadpool, opp_plan=a.opponents_plan, stack=not a.one_layer)
     results, traces = {}, []
     for label, cards in variants:
         us = {"cards": cards, "commander": cmd, "ident": ident}
@@ -243,6 +248,7 @@ def main(argv=None):
         "turns": a.turns,
         "policies": [r[0] for r in runs],
         "opponents_plan": a.opponents_plan,
+        "stack": not a.one_layer,
         "variants": [v[0] for v in variants],
         "opponent_report": report,
         "shares": shares,
@@ -262,7 +268,8 @@ def main(argv=None):
         "",
         f"{a.games} games per {'run' if a.goldfish else 'matchup'} per variant, {a.turns} turns each, "
         f"policy {', '.join(r[0] for r in runs)}"
-        f"{', opponents planning' if a.opponents_plan else ''}. Game 1 only. "
+        f"{', opponents planning' if a.opponents_plan else ''}{', one-layer responses' if a.one_layer else ''}. "
+        "Game 1 only. "
         "Compare variants; don't read win rates as predictions.",
         "",
     ]

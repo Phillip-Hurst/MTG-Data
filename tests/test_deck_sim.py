@@ -561,3 +561,167 @@ def test_plan_with_no_hold_weight_plays_exactly_like_greedy():
     c = [engine.play(us, them, dc, s, policy="plan") for s in range(25)]
     assert c == [engine.play(us, them, dc, s, policy="plan") for s in range(25)]
     assert c != [engine.play(us, them, dc, s, policy="greedy") for s in range(25)]
+
+
+def test_plan_deploys_a_blocker_when_holding_would_get_us_killed():
+    for plan_life, expect in ((False, []), (True, ["Baleful Strix"])):
+        g, P, Q = _position()
+        g.plan_life = plan_life
+        P.life = 4
+        for _ in range(2):
+            g.enter(Q, engine.card_for("Grizzly Bears", "BR"), P, sick=False)
+        assert g.incoming(P) == 4
+        P.hand = [engine.card_for(n, "UBR") for n in ("Baleful Strix", "Wash Away")]
+        cast, _ = _main_phase(g, P, ["U", "B"])
+        assert cast == expect, plan_life
+    strix = engine.card_for("Baleful Strix", "UBR")
+    assert g.incoming(P) == 0 and g.incoming(P, extra=(strix,)) == 0  # Strix on the board trades with a Bears
+
+
+# ---------------------------------------------------------------- 2.7.0: the stack
+
+
+def _duel():
+    g = _game("WUBRG")
+    g.active = g.us
+    return g, g.us, g.op
+
+
+def _cards(*names):
+    return [engine.card_for(n, "WUBRG") for n in names]
+
+
+def test_tagger_reads_protection_and_narrow_counters():
+    veil, surge, slip = _cards("Veil of Summer", "Surge of Salvation", "Slip Out the Back")
+    assert veil["protect"] == {"uncounterable": True, "hexfrom": ("U", "B"), "draw_if_ub": True}
+    assert surge["protect"] == {"hexproof_all": True, "prevent_br": True}
+    assert slip["protect"] == {"phase_one": True}
+    rebuff, consign, sense, tithe = _cards("Rebuff the Wicked", "Consign to Memory", "Spider-Sense", "Mana Tithe")
+    assert rebuff["counter"].get("targets_mine") and consign["counter"].get("colorless")
+    assert sense["counter"]["types"] == ("Instant", "Sorcery") and tithe["counter"] == {"soft": 1}
+    goodbye, decay = _cards("Long Goodbye", "Abrupt Decay")
+    assert goodbye["uncounterable"] and goodbye["removal"]["mvmax"] == 3 and decay["uncounterable"]
+    assert not engine.counter_legal(consign["counter"], _cards("Grizzly Bears")[0], None, False, [])
+
+
+def test_a_counter_war_lets_our_commander_resolve():
+    g, P, Q = _duel()
+    Q.hand, Q.untapped = _cards("Counterspell"), ["U", "U"]
+    P.hand, P.untapped = _cards("Counterspell"), ["U", "U"]
+    kefka = engine.card_for("Kefka, Court Mage // Kefka, Ruler of Ruin", "UBR")
+    assert g.fight(P, kefka, from_cmd=True, value=10) is None  # theirs countered by ours
+    assert g.m["stack_fights"] == 1 and g.m["stack_depth_max"] == 3
+    assert not P.hand and not Q.hand and P.untapped == [] and Q.untapped == []
+    g2, P2, Q2 = _duel()
+    Q2.hand, Q2.untapped = _cards("Counterspell"), ["U", "U"]
+    P2.untapped = []
+    assert g2.fight(P2, kefka, from_cmd=True, value=10)["face"] == "Counterspell"  # one layer deep: countered
+
+
+def test_veil_of_summer_makes_black_removal_fizzle_and_stops_counters():
+    g, P, Q = _duel()
+    g.enter(Q, engine.card_for("Barrowgoyf", "B"), P)
+    goyf = Q.board[-1]
+    Q.hand, Q.untapped = _cards("Veil of Summer"), ["G"]
+    Q.lib = _cards("Island", "Island")
+    term = engine.card_for("Terminate", "BR")
+    assert g.fight(P, term, value=6, target=goyf) is None
+    assert not g.apply_removal(P, Q, term) and goyf in Q.board  # hexproof from black: fizzles
+    assert len(Q.hand) == 1  # Veil drew: we cast a black spell this turn
+    g2, P2, Q2 = _duel()
+    Q2.hand, Q2.untapped = _cards("Veil of Summer"), ["G"]
+    P2.hand, P2.untapped = _cards("Counterspell"), ["U", "U"]
+    frog = engine.card_for("Psychic Frog", "UB")
+    g2.active = Q2
+    assert g2.fight(Q2, frog, value=6) is None  # Veil in response to Counterspell: the Frog resolves
+    assert any(x["face"] == "Counterspell" for x in P2.gy)
+
+
+def test_surge_of_salvation_stops_a_bolt_and_a_red_sweeper():
+    g, P, Q = _duel()
+    g.enter(Q, engine.card_for("Grizzly Bears", "G"), P)
+    bears = Q.board[-1]
+    Q.hand, Q.untapped = _cards("Surge of Salvation"), ["W"]
+    bolt = engine.card_for("Lightning Bolt", "R")
+    assert g.fight(P, bolt, value=6, target=bears) is None
+    assert not g.apply_removal(P, Q, bolt) and bears in Q.board
+    g2, P2, Q2 = _duel()
+    for _ in range(2):
+        g2.enter(Q2, engine.card_for("Grizzly Bears", "G"), P2)
+    Q2.hand, Q2.untapped = _cards("Surge of Salvation"), ["W"]
+    P2.hand = _cards("Fire Magic")
+    P2.untapped = ["R", "R", "R"]
+    g2.try_sweeper(P2, Q2, P2.untapped)
+    assert len(Q2.board) == 2  # damage from a red source prevented
+
+
+def test_rebuff_only_answers_spells_that_target_its_controllers_permanents():
+    g, P, Q = _duel()
+    g.enter(Q, engine.card_for("Barrowgoyf", "B"), P)
+    Q.hand, Q.untapped = _cards("Rebuff the Wicked"), ["W"]
+    assert g.fight(P, engine.card_for("Psychic Frog", "UB"), value=6) is None  # nothing of theirs targeted
+    assert g.fight(P, engine.card_for("Terminate", "BR"), value=6, target=Q.board[-1])["face"] == "Rebuff the Wicked"
+
+
+def test_uncounterable_removal_and_soft_counters_paid_at_resolution():
+    g, P, Q = _duel()
+    g.enter(Q, engine.card_for("Grizzly Bears", "G"), P)
+    P.hand, P.untapped = _cards("Counterspell"), ["U", "U"]
+    g.active = Q
+    assert g.fight(Q, engine.card_for("Long Goodbye", "B"), value=6, target=None) is None
+    assert len(P.hand) == 1  # nothing to fight over: Long Goodbye can't be countered
+    g2, P2, Q2 = _duel()
+    Q2.hand, Q2.untapped = _cards("Force Spike"), ["U"]
+    P2.untapped = []
+    assert g2.fight(P2, engine.card_for("Psychic Frog", "UB"), value=6)["face"] == "Force Spike"
+    g3, P3, Q3 = _duel()
+    Q3.hand, Q3.untapped = _cards("Force Spike"), ["U"]
+    P3.untapped = ["C"]
+    assert g3.fight(P3, engine.card_for("Psychic Frog", "UB"), value=6) is None  # they'd see us pay: no Spike
+    assert Q3.hand
+
+
+def test_phasing_out_saves_a_creature_and_it_comes_back_next_turn():
+    g, P, Q = _duel()
+    g.enter(Q, engine.card_for("Barrowgoyf", "B"), P)
+    goyf = Q.board[-1]
+    Q.hand, Q.untapped = _cards("Slip Out the Back"), ["U"]
+    term = engine.card_for("Terminate", "BR")
+    assert g.fight(P, term, value=6, target=goyf) is None
+    assert not g.apply_removal(P, Q, term) and g.phased(Q, goyf)
+    Q.turn += 1
+    assert not g.phased(Q, goyf)
+
+
+def test_one_layer_mode_keeps_the_old_response_window():
+    g = engine.Game(
+        {"cards": ["Island"] * 60, "commander": None, "ident": "WUBRG"},
+        None,
+        formats.profile("Standard"),
+        0,
+        stack=False,
+    )
+    P, Q = g.us, g.op
+    Q.hand, Q.untapped = _cards("Counterspell"), ["U", "U"]
+    P.hand, P.untapped = _cards("Counterspell"), ["U", "U"]
+    assert g.fight(P, engine.card_for("Psychic Frog", "UB"), value=6)["face"] == "Counterspell"
+    assert len(P.hand) == 1  # no counter-back in one-layer mode
+
+
+def test_nobody_answers_a_stack_already_going_their_way():
+    g, P, Q = _duel()
+    Q.hand, Q.untapped = _cards("Counterspell", "Counterspell"), ["U"] * 6
+    P.untapped = []
+    g.fight(P, engine.card_for("Psychic Frog", "UB"), value=6)
+    assert len(Q.hand) == 1  # one Counterspell does it; the second stays in hand
+
+
+def test_protection_waits_for_the_ability_not_the_planeswalker_spell():
+    g, P, Q = _duel()
+    g.enter(Q, engine.card_for("Barrowgoyf", "B"), P)
+    Q.hand, Q.untapped = _cards("Slip Out the Back"), ["U"]
+    P.hand = _cards("Liliana of the Veil")
+    lili = P.hand[0]
+    assert lili.get("removal", {}).get("kind") == "edict"  # her -2, read as removal
+    g.cast(P, lili, ["B", "B", "B"], Q)
+    assert Q.hand and not g.locked  # nothing to protect from yet

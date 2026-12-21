@@ -1,5 +1,80 @@
 # Changelog
 
+## 2.7.0 - 2026-12-21
+
+Spells now fight on a stack, and the planner counts the damage it takes
+while holding.
+
+- **Counter wars.** A spell goes on a stack and both players answer in
+  turn until both pass, starting with the player who didn't cast it.
+  - A player answers only when the stack is going against them and the
+    spell at the bottom is worth a card (the old 3.5 bar, or a commander).
+    They pick the cheapest response that turns it.
+  - A counter can target any opposing spell on the stack, so counters get
+    countered (Pyroblast on Mental Misstep, Memory Lapse on Remand).
+  - The stack resolves top-down. A counter whose target is gone or can't
+    be countered does nothing.
+  - Soft counters (Force Spike, Mana Leak, Mana Tithe, Daze) check at
+    resolution whether the controller can pay, and the controller pays if
+    they can.
+- **Protection in response.**
+  - Veil of Summer: our spells can't be countered, hexproof from blue and
+    black, and it draws if they cast a blue or black spell.
+  - Surge of Salvation: hexproof, and damage from black and red sources to
+    our creatures is prevented.
+  - Flare of Fortitude: hexproof and indestructible.
+  - Slip Out the Back and Galadriel's Dismissal phase a creature out until
+    its controller's next turn.
+  - Reverent Mantra and Brave the Elements give protection from the
+    threatening spell's colour.
+  - Rebuff the Wicked counters only a spell that targets its controller's
+    permanent.
+  - These are read from oracle text, so similar cards get tagged too.
+- **Removal locks its target when cast** and fizzles if the target turned
+  illegal by resolution. Indestructible stops destroy and damage. Instant
+  removal, flashback removal, flash creatures and sweepers all go through
+  the stack. Protection that covers the whole board saves creatures from
+  sweepers.
+- **A permanent's removal ability doesn't lock a target when the permanent
+  is cast.** Liliana of the Veil's −2 reads as an edict, but nothing can
+  answer it until she activates it.
+- **"This spell can't be countered" is read** (Abrupt Decay, Long
+  Goodbye).
+- **Tagger fixes:**
+  - Long Goodbye kills mana value 3 or less (it read as any creature).
+  - Consign to Memory only counters colourless spells.
+  - Spider-Sense only counters instants and sorceries.
+- **Sweeper fix:** a soft counter on a sweeper now checks the caster's mana
+  after they paid for it.
+- **`--one-layer`** plays the 2.6.0 response window, for comparing old and
+  new on the same seeds.
+- **The planner charges for damage.** Each plan is scored with the
+  opponent's next attack against the blockers it leaves, using the same
+  attack rules as combat (now one function, `attack_outcome`). Held
+  removal takes out the attacker it would kill. Losing life costs more the
+  lower it leaves us, and a lethal attack costs 60.
+- **Result on Phill's Kefka list (3,000 games per matchup, same seeds):**
+
+  | | We win | They win | Countered their commander | Our commander by T7 |
+  |---|---:|---:|---:|---:|
+  | greedy, one layer (2.6.0) | 54.6% | 24.6% | 37.3% | 61.7% |
+  | greedy, stack | 55.6% | 24.5% | 34.0% | 63.5% |
+  | plan w=1, stack | 55.5% | 22.9% | 42.8% | 60.6% |
+  | plan w=0.5, stack | 55.9% | 23.9% | 36.2% | 63.0% |
+
+  - The stack (with the tagger fixes) gains about 0.9 points overall. Our commander resolves more
+    often, because we counter their counter.
+  - We counter their commander less, because their pilots now fight back.
+  - The damage term alone, still with one layer, moved plan w=1 from 54.7%
+    to 55.0% wins and from 23.1% to 22.6% losses.
+  - About 1.6 spells per game get fought over.
+- **Checks:**
+  - One-layer greedy matches 2.6.0 exactly on all 10 matchups, once the
+    tagger fixes and the sweeper fix are undone.
+  - The count of stack fights in the summary matched a count from the
+    trace logs (2,468 in 1,500 games).
+  - Combat after the refactor matches 2.6.0 exactly.
+
 ## 2.6.0 - 2026-12-21
 
 A turn planner for `deck-sim`: `--policy plan`. Each main phase weighs

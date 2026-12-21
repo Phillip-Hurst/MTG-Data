@@ -214,10 +214,18 @@ def build_card(name, ident):
         if c.get("pitch") == col:
             c["pitch"] = col[0].upper() if col != "blue" else "U"
     # counterspells
+    if "This spell can't be countered" in t:
+        c["uncounterable"] = True
     m = re.search(r"[Cc]ounter target ([^.]*?)spell([^.]*)\.", t)
     if m:
         pre, post = m.group(1).lower(), m.group(2).lower()
         k = dict()
+        if "colorless" in pre:
+            k["colorless"] = True
+        if "instant" in pre.split() and "sorcery spell" in post:  # "instant spell, sorcery spell, or ..."
+            k["types"] = ("Instant", "Sorcery")
+        if "that targets a permanent you control" in post or "that targets you or a" in post:
+            k["targets_mine"] = True
         if "noncreature" in pre:
             k["noncreature"] = True
         elif "creature" in pre or "artifact" in pre or "planeswalker" in pre:
@@ -261,7 +269,7 @@ def build_card(name, ident):
     if re.search(r"Destroy all creatures|All creatures get -|damage to each creature", t):
         c["roles"].add("sweeper")
     m = re.search(
-        r"[Dd]estroy target (nonblack )?(creature|nonland permanent|permanent|artifact or creature|creature or planeswalker)( if it has mana value (\d+) or less| with mana value (\d+) or less)?",
+        r"[Dd]estroy target (nonblack )?(creature or planeswalker|artifact or creature|nonland permanent|permanent|creature)( if it has mana value (\d+) or less| with mana value (\d+) or less)?",
         t,
     )
     if m:
@@ -295,6 +303,38 @@ def build_card(name, ident):
     if rm:
         c["removal"] = rm
         c["roles"].add("removal")
+    # protection a player casts in response (2.7.0)
+    if c["instant"]:
+        pr = {}
+        if "Spells you control can't be countered" in t:
+            pr["uncounterable"] = True
+        if "hexproof from blue and from black" in t:
+            pr["hexfrom"] = ("U", "B")
+        if re.search(r"permanents you control (?:also )?gain hexproof(?! from)", t):
+            pr["hexproof_all"] = True
+        if re.search(r"permanents you control (?:also )?gain (?:hexproof and )?indestructible", t) and "Gift" not in t:
+            pr["indestructible_all"] = True
+        if re.search(
+            r"[Tt]arget creature(?: or artifact)?(?: you control)?[^.]*\. It phases out|[Tt]arget creature phases out",
+            t,
+        ):
+            pr["phase_one"] = True
+        if re.search(r"[Tt]arget (?:creature|permanent) you control (?:gets [^.]*? and )?gains? hexproof", t):
+            pr["hexproof_one"] = True
+        if re.search(
+            r"[Tt]arget (?:creature|permanent) you control (?:gets [^.]*? and )?gains? [^.]*indestructible", t
+        ):
+            pr["indestructible_one"] = True
+        if "creatures gain protection from the chosen color" in t:
+            pr["pro_color"] = True
+            pr["white_only"] = "White creatures you control" in t
+        if "Prevent all damage that black and/or red sources would deal to creatures you control" in t:
+            pr["prevent_br"] = True
+        if "Draw a card if an opponent has cast a blue or black spell this turn" in t:
+            pr["draw_if_ub"] = True
+        if pr and not c["creature"]:
+            c["protect"] = pr
+            c["roles"].add("protect")
     # discard
     if re.search(
         r"reveals their hand\. You choose an? (?:nonland |nonland, noncreature |nonland, nonartifact )?card", t
@@ -458,7 +498,12 @@ PLAN_TOP = 6  # spells considered each main phase, by priority
 PLAN_MAX_CASTS = 3  # most spells in one plan
 PLAN_CMD_P = 0.9  # chance an affordable commander gets cast next turn
 PLAN_SAC_VALUE = 9.0  # paying Deadpool's {3} sacrifice: its 3-life upkeep drain, counted for 3 turns
-PLAN_BESTOW_VALUE = 4.0  # +2/+2, flying and haste on our best creature
+PLAN_LIFE = 1.0  # scale on the life the opponent's next attack costs us
+PLAN_LETHAL = 60.0  # a plan that lets their next attack kill us
+PLAN_BESTOW_VALUE = 4.0
+STACK_MAX = (
+    8  # objects on one stack before everyone is out of answers anyway  # +2/+2, flying and haste on our best creature
+)
 FLEX_FACES = ("Siphon Insight", "Sauron's Ransom", "Consult the Star Charts", "Vivi's Persistence")
 
 
@@ -635,6 +680,8 @@ def counter_legal(k, spell, caster, from_cmd, caster_srcs_left):
         return False
     if "soft" in k and len(caster_srcs_left) >= k["soft"]:
         return False
+    if k.get("colorless") and c["colors"]:
+        return False
     return True
 
 
@@ -676,11 +723,29 @@ class Game:
     """One game. `opp` is None for a goldfish: the other seat never acts."""
 
     def __init__(
-        s, us, opp, profile, seed, policy="greedy", trace=False, turns=10, adapt=False, hold_weight=1.0, opp_plan=False
+        s,
+        us,
+        opp,
+        profile,
+        seed,
+        policy="greedy",
+        trace=False,
+        turns=10,
+        adapt=False,
+        hold_weight=1.0,
+        opp_plan=False,
+        plan_life=True,
+        stack=True,
     ):
         s.rng = random.Random(seed)
         s.adapt = adapt
         s.hold_weight = hold_weight
+        s.plan_life = plan_life
+        s.stack_fights = stack
+        s.turn_id = 0
+        s.unc = {}  # player name -> turn_id their spells can't be countered (Veil of Summer)
+        s.prevent_br = {}  # player name -> turn_id damage from black/red sources to their creatures is prevented
+        s.locked = {}  # id(removal spell) -> the board entry it targeted when cast
         s.opp_plan = opp_plan
         s.last_hold = {}
         s.expose_mv = 3
@@ -983,7 +1048,7 @@ class Game:
 
     def hold_term(s, P, left, tm, res, skip):
         """What leaving `left` untapped is worth: the best single hold or reserve, plus flex for unused mana."""
-        best, label = s.flex_value(P, left, skip), None
+        best, label, card = s.flex_value(P, left, skip), None, None
         for k, ev, p in tm:
             if any(k is x for x in skip):
                 continue
@@ -993,15 +1058,25 @@ class Game:
             rest = spend(left, combo)
             v = ev + p * s.flex_value(P, rest, skip + (k,)) + (1 - p) * s.flex_value(P, left, skip + (k,))
             if v > best:
-                best, label = v, k["face"]
+                best, label, card = v, k["face"], k
         for name, g, pips, val in res:
             r = can_pay(left, g, pips, False, P.life, P.floor)
             if r is None:
                 continue
             v = val + s.flex_value(P, spend(left, r[0]), skip)
             if v > best:
-                best, label = v, name
-        return best, label
+                best, label, card = v, name, None
+        return best, label, card
+
+    def danger(s, P, cast, held):
+        """life_cost of the opponent's next attack after casting `cast` and keeping `held` up."""
+        if not s.plan_life:
+            return 0.0
+        gone = ()
+        if held is not None and "removal" in held["roles"]:
+            t = s.removal_target(P, s.other(P), held)
+            gone = (t,) if t is not None else ()
+        return s.life_cost(P, s.incoming(P, cast, gone))
 
     def plan_turn(s, P, opts, srcs):
         """The spell to cast next under the plan policy, or None to stop and keep the rest up."""
@@ -1026,8 +1101,8 @@ class Game:
             return left, val, tuple(cast)
 
         g_left, g_val, g_cast = line(order, False)
-        g_hold, g_label = s.hold_term(P, g_left, tm, res, g_cast)
-        best = (g_val + hw * g_hold, g_cast, g_label)
+        g_hold, g_label, g_card = s.hold_term(P, g_left, tm, res, g_cast)
+        best = (g_val + hw * g_hold - s.danger(P, g_cast, g_card), g_cast, g_label)
         top = order[:PLAN_TOP]
         for n in range(0, PLAN_MAX_CASTS + 1):
             for sub_ in itertools.combinations(top, n):
@@ -1037,10 +1112,10 @@ class Game:
                 if got is None:
                     continue
                 left, val, cast = got
-                h, label = s.hold_term(P, left, tm, res, cast)
+                h, label, card = s.hold_term(P, left, tm, res, cast)
                 if label is None:
                     continue  # only a plan that keeps something up can beat the greedy line
-                sc = min(val, g_val) + hw * h
+                sc = min(val, g_val) + hw * h - s.danger(P, cast, card)
                 if sc > best[0] + 1e-9:
                     best = (sc, cast, label)
         s.last_hold[P.name] = best[2]
@@ -1094,7 +1169,289 @@ class Game:
             return 5
         return 3
 
-    # ---- response window
+    # ---- protection and the stack (2.7.0)
+    def phased(s, X, b):
+        return X.turn < b.get("phased_until", -1)
+
+    def owner_of(s, b):
+        return s.us if any(b is x for x in s.us.board) else s.op
+
+    def can_hit(s, c, b, X=None, ctx=None):
+        """Can removal spell c still affect board entry b (controlled by X) when it resolves?
+        ctx overlays protection that's on the stack but hasn't resolved yet (used when predicting)."""
+        X = X or s.owner_of(b)
+        ctx = ctx or {}
+        if b not in X.board or s.phased(X, b) or id(b) in ctx.get("phase", ()):
+            return False
+        rm = c.get("removal") or SPECIAL.get(c["face"], {}).get("removal") or {}
+        kind = rm.get("kind")
+        cols = set(c["colors"])
+        tid = s.turn_id
+        if kind != "edict":
+            hexed = "Hexproof" in b["kw"] or b.get("hex") == tid or id(b) in ctx.get("hex", ())
+            hexfrom = set(b["hexfrom"][1]) if b.get("hexfrom", (None,))[0] == tid else set()
+            hexfrom |= set(ctx.get("hexfrom", {}).get(id(b), ()))
+            pro = {b["pro"][1]} if b.get("pro", (None,))[0] == tid else set()
+            pro |= {ctx["pro"][id(b)]} if id(b) in ctx.get("pro", {}) else set()
+            if hexed or cols & hexfrom or cols & pro:
+                return False
+        if kind in ("destroy", "damage"):
+            if "Indestructible" in b["kw"] or b.get("indes") == tid or id(b) in ctx.get("indes", ()):
+                return False
+        if kind == "damage" and cols & {"B", "R"}:
+            if s.prevent_br.get(X.name) == tid or X.name in ctx.get("prevent_br", ()):
+                return False
+        return True
+
+    def shielded(s, X, b, c, kind, ctx=None):
+        """Does protection save b from sweeper c? kind: 'destroy', 'damage' or 'shrink'."""
+        ctx = ctx or {}
+        if s.phased(X, b) or id(b) in ctx.get("phase", ()):
+            return True
+        tid = s.turn_id
+        indes = "Indestructible" in b["kw"] or b.get("indes") == tid or id(b) in ctx.get("indes", ())
+        if kind in ("destroy", "damage") and indes:
+            return True
+        if kind == "damage":
+            cols = set(c["colors"])
+            if cols & {"B", "R"} and (s.prevent_br.get(X.name) == tid or X.name in ctx.get("prevent_br", ())):
+                return True
+            pro = {b["pro"][1]} if b.get("pro", (None,))[0] == tid else set()
+            pro |= {ctx["pro"][id(b)]} if id(b) in ctx.get("pro", {}) else set()
+            if cols & pro:
+                return True
+        return False
+
+    def protect_effect(s, X, k, obj, ctx):
+        """What protection spell k (cast by X) does, written into ctx (a prediction) or onto the game."""
+        pr = k["protect"]
+        live = ctx is None
+        mine = [b for b in X.board if b["card"]["creature"] or b["card"]["pw"]]
+        tgt = obj.get("target")
+        threat_cols = obj.get("threat_cols", ())
+        tid = s.turn_id
+
+        def put(key, b, val=True):
+            if live:
+                if key == "phase":
+                    b["phased_until"] = X.turn + 1
+                elif key in ("hexfrom", "pro"):
+                    b[key] = (tid, val)
+                else:
+                    b[{"hex": "hex", "indes": "indes"}[key]] = tid
+            else:
+                if key in ("hexfrom", "pro"):
+                    ctx.setdefault(key, {})[id(b)] = val
+                else:
+                    ctx.setdefault(key, set()).add(id(b))
+
+        if pr.get("uncounterable"):
+            if live:
+                s.unc[X.name] = tid
+            else:
+                ctx.setdefault("unc", set()).add(X.name)
+        if pr.get("prevent_br"):
+            if live:
+                s.prevent_br[X.name] = tid
+            else:
+                ctx.setdefault("prevent_br", set()).add(X.name)
+        for b in mine:
+            if pr.get("hexfrom"):
+                put("hexfrom", b, tuple(pr["hexfrom"]))
+            if pr.get("hexproof_all"):
+                put("hex", b)
+            if pr.get("indestructible_all"):
+                put("indes", b)
+            if pr.get("pro_color") and threat_cols and (not pr.get("white_only") or "W" in b["card"]["colors"]):
+                put("pro", b, threat_cols[0])
+        if tgt is not None and any(tgt is b for b in mine):
+            if pr.get("phase_one"):
+                put("phase", tgt)
+            if pr.get("hexproof_one"):
+                put("hex", tgt)
+            if pr.get("indestructible_one"):
+                put("indes", tgt)
+
+    def stack_resolve(s, stack, live):
+        """Resolve top-down. Returns (countered indexes, {index: card that countered it}, ctx of protection)."""
+        ctx = {}
+        countered, by = set(), {}
+        for i in range(len(stack) - 1, -1, -1):
+            if i in countered:
+                continue
+            o = stack[i]
+            k = o["card"]
+            if o["kind"] == "counter":
+                j = o["tgt"]
+                t = stack[j]
+                unc = s.unc.get(t["ctl"].name) == s.turn_id or t["ctl"].name in ctx.get("unc", ())
+                if j in countered or t["card"].get("uncounterable") or unc:
+                    continue
+                soft = k["counter"].get("soft")
+                if soft:
+                    payer = t["ctl"]
+                    if len(payer.untapped) >= soft:
+                        if live:
+                            payer.untapped = payer.untapped[soft:]
+                            s.say(payer.name, "pays", soft, "for", k["face"])
+                        continue
+                countered.add(j)
+                by[j] = k
+            elif o["kind"] == "protect":
+                s.protect_effect(o["ctl"], k, stack[0], None if live else ctx)
+                if (
+                    live
+                    and k["protect"].get("draw_if_ub")
+                    and any(x["ctl"] is not o["ctl"] and set(x["card"]["colors"]) & {"U", "B"} for x in stack)
+                ):
+                    o["ctl"].draw(1, s.other(o["ctl"]))
+        return countered, by, ctx
+
+    def bottom_lands(s, stack, P):
+        """Predicted result for P if everyone passes now: True when the bottom object's outcome is good for P."""
+        countered, _, ctx = s.stack_resolve(stack, live=False)
+        b = stack[0]
+        if 0 in countered:
+            works = False
+        elif b.get("target") is not None:
+            works = s.can_hit(b["card"], b["target"], s.other(b["ctl"]), ctx)
+        elif b.get("sweep"):
+            V = s.other(b["ctl"])
+            hit = [x for x in V.board if b["sweep"](x) and not s.shielded(V, x, b["card"], b["sweep_kind"], ctx)]
+            works = (
+                sum(threat_value(x["card"], x["cmd"]) if not x["token"] else x["p"] for x in hit) >= 0.5 * b["value"]
+            )
+        else:
+            works = True
+        return works if b["ctl"] is P else not works
+
+    def response_options(s, P, stack):
+        """(cost, card, how, stack object) for each response P could make that turns the stack in its favour."""
+        out = []
+        b = stack[0]
+        opp_turn = s.active is not P
+        if b["value"] < 3.5 and not b["from_cmd"]:
+            return out  # not worth a card, for either side
+        if s.bottom_lands(stack, P):
+            return out  # already going P's way
+        for k in P.hand:
+            if "counter" in k["roles"] or "protect" in k["roles"]:
+                pass
+            else:
+                continue
+            r = castable(P, k, P.untapped, opp_turn=opp_turn)
+            if not r:
+                continue
+            if r[2] == "pitch" and b["value"] < 6:
+                continue
+            cost = len(r[0]) + (3 if r[2] == "pitch" else 0)
+            if "counter" in k["roles"]:
+                for j in range(len(stack) - 1, -1, -1):
+                    t = stack[j]
+                    if t["ctl"] is P or t["card"].get("uncounterable"):
+                        continue
+                    if not counter_legal(k["counter"], t["card"], t["ctl"], t["from_cmd"], t["ctl"].untapped):
+                        continue
+                    if k["counter"].get("targets_mine") and not (
+                        t.get("target") is not None and any(t["target"] is x for x in P.board)
+                    ):
+                        continue
+                    o = dict(card=k, ctl=P, kind="counter", tgt=j, from_cmd=False, value=b["value"])
+                    if s.bottom_lands(stack + [o], P):
+                        out.append((cost, k, r, o))
+                        break
+            if "protect" in k["roles"] and "counter" not in k["roles"]:
+                o = dict(card=k, ctl=P, kind="protect", from_cmd=False, value=b["value"])
+                if s.bottom_lands(stack + [o], P):
+                    out.append((cost, k, r, o))
+        fb = next((x for x in P.hand if x["face"] == "Flashback"), None)
+        if fb is not None:
+            for k in P.gy:
+                if "counter" not in k["roles"]:
+                    continue
+                r = can_pay(P.untapped, k["g"], list(k["pips"]) + ["R"], True, P.life, P.floor)
+                if not r:
+                    continue
+                for j in range(len(stack) - 1, -1, -1):
+                    t = stack[j]
+                    if t["ctl"] is P or not counter_legal(
+                        k["counter"], t["card"], t["ctl"], t["from_cmd"], t["ctl"].untapped
+                    ):
+                        continue
+                    o = dict(card=k, ctl=P, kind="counter", tgt=j, from_cmd=False, value=b["value"], via=fb)
+                    if s.bottom_lands(stack + [o], P):
+                        out.append((len(r[0]) + 1, k, (r[0], r[1], "flashback"), o))
+                        break
+        return out
+
+    def pay_response(s, P, k, r, o):
+        combo, life, mode = r
+        P.untapped = spend(P.untapped, combo)
+        P.life -= life
+        if mode == "flashback":
+            P.hand.remove(o["via"])
+            P.gy.append(o["via"])
+            P.gy.remove(k)
+            return
+        P.hand.remove(k)
+        if mode == "pitch":
+            pitch = [x for x in P.hand if not x["land"] and k["pitch"] in x["colors"]]
+            w = min(pitch, key=lambda x: card_value(P, x))
+            P.hand.remove(w)
+            P.exile.append(w)
+        if mode == "daze":
+            isl = [l for l in P.lands if "Island" in l["info"]["t"]]
+            l = isl[-1]
+            P.lands.remove(l)
+            P.hand.append(l["card"])
+
+    def fight(s, C, spell, from_cmd=False, value=3.0, target=None, sweep=None, sweep_kind=None):
+        """C has cast `spell` (already paid for). Both players respond until both pass, then the stack resolves.
+        Returns the card that countered `spell`, or None. A removal spell's target is locked in s.locked."""
+        if not s.stack_fights:
+            return s.try_counter(s.other(C), C, spell, from_cmd, value)
+        base = dict(card=spell, ctl=C, kind="spell", from_cmd=from_cmd, value=value, target=target)
+        if sweep is not None:
+            base.update(sweep=sweep, sweep_kind=sweep_kind)
+        base["threat_cols"] = tuple(spell["colors"])
+        stack = [base]
+        P, passes = s.other(C), 0
+        while passes < 2 and len(stack) < STACK_MAX:
+            opts = s.response_options(P, stack)
+            if opts:
+                cost, k, r, o = min(opts, key=lambda x: x[0])
+                s.pay_response(P, k, r, o)
+                o["threat_cols"] = base["threat_cols"]
+                stack.append(o)
+                what = stack[o["tgt"]]["card"]["face"] if o["kind"] == "counter" else spell["face"]
+                s.say(P.name, "responds with", k["face"], r[2], "to", what)
+                if o["kind"] == "counter":
+                    P.stats["counters_cast"] += 1
+                passes = 0
+            else:
+                passes += 1
+            P = s.other(P)
+        if len(stack) > 1:
+            s.m["stack_fights"] = s.m.get("stack_fights", 0) + 1
+            s.m["stack_depth_max"] = max(s.m.get("stack_depth_max", 0), len(stack))
+        countered, by, _ = s.stack_resolve(stack, live=True)
+        for i, o in enumerate(stack[1:], 1):
+            k = o["card"]
+            if i in countered:
+                s.say(k["face"], "is countered by", by[i]["face"])
+            elif o["kind"] == "counter" and k["face"] in ("Remand", "Reprieve"):
+                o["ctl"].draw(1, s.other(o["ctl"]))
+            (o["ctl"].exile if o.get("via") else o["ctl"].gy).append(k)
+            if o["kind"] == "counter" and o["tgt"] == 0 and 0 in countered and by[0] is k:
+                o["ctl"].stats["counters_used"] += 1
+        if 0 in countered:
+            s.say(C.name + "'s", spell["face"], "is countered by", by[0]["face"])
+            return by[0]
+        if target is not None:
+            s.locked[id(spell)] = target
+        return None
+
+    # ---- response window (one layer: --one-layer, and the 2.6.0 behaviour)
     def try_counter(s, D, C, spell, from_cmd, value):
         """Defender D may counter spell cast by C. Returns the counter card used or None."""
         if value < 3.5 and not from_cmd:
@@ -1502,11 +1859,13 @@ class Game:
                 continue
             cands.append(b)
         if rm["kind"] == "edict":
-            cs = [b for b in V.board if b["card"]["creature"]]
+            cs = [b for b in V.board if b["card"]["creature"] and not (isinstance(V, Player) and s.phased(V, b))]
             return min(cs, key=lambda b: (not b["token"], b["p"])) if cs else None
         if not cands:
             return None
         cands = [b for b in cands if not swapped_victim(b)]  # it's draining its own controller: leave it
+        if s.stack_fights and isinstance(V, Player):
+            cands = [b for b in cands if s.can_hit(c, b, V)]
         if not cands:
             return None
 
@@ -1517,7 +1876,13 @@ class Game:
         return max(cands, key=rank)
 
     def apply_removal(s, P, V, c):
-        b = s.removal_target(P, V, c)
+        if id(c) in s.locked:
+            b = s.locked.pop(id(c))
+            if not s.can_hit(c, b, V):
+                s.say(P.name + "'s", c["face"], "fizzles:", b["card"]["face"], "is protected or gone")
+                return False
+        else:
+            b = s.removal_target(P, V, c)
         if b is None:
             return False
         rm = c.get("removal") or SPECIAL.get(c["face"], {}).get("removal")
@@ -1569,7 +1934,13 @@ class Game:
         if from_cmd:
             s.m.setdefault(f"{P.name}_cmd_cast_turn", P.turn)
             s.m[f"{P.name}_answer_up"] = s.m.get(f"{P.name}_answer_up", s.has_answer(opp, P, c, from_cmd))
-        k = s.try_counter(opp, P, c, from_cmd, value)
+        tgt = None
+        if c.get("removal") and "sweeper" not in c["roles"] and c["inst_sorc"]:  # a permanent's ability comes later
+            tgt = s.removal_target(P, opp, c) if s.stack_fights else None
+            if tgt is not None:
+                value = max(value, threat_value(tgt["card"], tgt["cmd"]) if not tgt["token"] else tgt["p"])
+        k = s.fight(P, c, from_cmd, value, target=tgt)
+        srcs = P.untapped
         if k is not None:
             if from_cmd:
                 P.cmd_zone = True
@@ -1641,12 +2012,15 @@ class Game:
         P.hand.remove(c)
         P.gy.append(c)
         s.say(P.name, "casts sweeper", c["face"])
-        k = s.try_counter(opp, P, c, False, 6)
+        P.untapped = srcs
+        kind = "destroy" if dmg in (99, "mv2") else ("shrink" if c["face"] == "Toxic Deluge" else "damage")
+        k = s.fight(P, c, False, gain if s.stack_fights else 6, sweep=dies, sweep_kind=kind)
+        srcs = P.untapped
         if k is not None:
             return srcs
         for X in (opp, P):
             for b in list(X.board):
-                if dies(b):
+                if dies(b) and not (s.stack_fights and s.shielded(X, b, c, kind)):
                     s.kill(X, b)
         P.stats["sweepers"] += 1
         return srcs
@@ -1780,9 +2154,11 @@ class Game:
 
     # ---- combat
     def combat(s, A, D):
-        attackers = [b for b in A.board if b["card"]["creature"] and not b["sick"] and b["p"] > 0]
+        attackers = [
+            b for b in A.board if b["card"]["creature"] and not b["sick"] and b["p"] > 0 and not s.phased(A, b)
+        ]
         aragorn_lock = A.monarch and any(b["card"]["face"] == "Aragorn, King of Gondor" for b in attackers)
-        blockers = [b for b in D.board if b["card"]["creature"] and not b.get("tapped")]
+        blockers = [b for b in D.board if b["card"]["creature"] and not b.get("tapped") and not s.phased(D, b)]
         for a in attackers:
             nm = a["card"]["face"]
             kw = a["kw"]
@@ -1790,34 +2166,13 @@ class Game:
                 s.kefka(A, D)
                 A.stats["kefka_triggers"] += 1
 
-            def can_block(b):
-                if aragorn_lock:
-                    return False
-                if "Shadow" in kw:
-                    return "Shadow" in b["kw"]
-                if SPECIAL.get(nm, {}).get("unblockable") or SPECIAL.get(nm, {}).get("evasive"):
-                    return False
-                if "Flying" in kw and not ({"Flying", "Reach"} & b["kw"]):
-                    return False
-                if "Menace" in kw and len(blockers) < 2:
-                    return False
-                return True
-
-            legal = [b for b in blockers if can_block(b)]
-            killers = [b for b in legal if b["p"] >= a["t"] or "Deathtouch" in b["kw"]]
-            if swapped_victim(a):
-                pass  # wearing Deadpool's text: happy to trade it away
-            elif killers and a["p"] < min(b["t"] for b in killers) and "Deathtouch" not in kw:
-                continue  # bad attack
-            if killers and not s.on_attack_value(A, a):
+            how, blk = s.attack_outcome(A, a, blockers, aragorn_lock)
+            if how == "stay":
                 continue
-            good = [b for b in killers if (a["p"] < b["t"] and "Deathtouch" not in kw)]
-            if good:
-                blk = good[0]
+            if how == "blocked":
                 s.kill(A, a)
                 continue
-            if killers and threat_value(a["card"]) > max(threat_value(b["card"]) for b in killers):
-                blk = min(killers, key=lambda b: threat_value(b["card"]))
+            if how == "trade":
                 s.kill(A, a)
                 s.kill(D, blk)
                 continue
@@ -1857,9 +2212,72 @@ class Game:
     def on_attack_value(s, A, a):
         return True
 
+    def attack_outcome(s, A, a, blockers, aragorn_lock=False):
+        """What happens if `a` attacks into `blockers`: ('stay'|'blocked'|'trade'|'hits', blocker or None).
+        combat() acts on it and the planner's damage estimate reads it, so the two can't disagree."""
+        nm = a["card"]["face"]
+        kw = a["kw"]
+
+        def can_block(b):
+            if aragorn_lock:
+                return False
+            if "Shadow" in kw:
+                return "Shadow" in b["kw"]
+            if SPECIAL.get(nm, {}).get("unblockable") or SPECIAL.get(nm, {}).get("evasive"):
+                return False
+            if "Flying" in kw and not ({"Flying", "Reach"} & b["kw"]):
+                return False
+            if "Menace" in kw and len(blockers) < 2:
+                return False
+            return True
+
+        legal = [b for b in blockers if can_block(b)]
+        killers = [b for b in legal if b["p"] >= a["t"] or "Deathtouch" in b["kw"]]
+        if swapped_victim(a):
+            pass  # wearing Deadpool's text: happy to trade it away
+        elif killers and a["p"] < min(b["t"] for b in killers) and "Deathtouch" not in kw:
+            return "stay", None  # bad attack
+        if killers and not s.on_attack_value(A, a):
+            return "stay", None
+        good = [b for b in killers if (a["p"] < b["t"] and "Deathtouch" not in kw)]
+        if good:
+            return "blocked", good[0]
+        if killers and threat_value(a["card"]) > max(threat_value(b["card"]) for b in killers):
+            return "trade", min(killers, key=lambda b: threat_value(b["card"]))
+        return "hits", None
+
+    def incoming(s, P, extra=(), gone=()):
+        """Damage the opponent's creatures would deal P next turn if P adds `extra` creatures (cards cast now)
+        and the board entries in `gone` are dead before combat. Same attack rules as combat()."""
+        A = s.other(P)
+        blockers = [b for b in P.board if b["card"]["creature"] and not b.get("tapped")]
+        for c in extra:
+            if c["creature"]:
+                p = c["p"] if c["p"] is not None else 1
+                blockers.append(dict(card=c, p=p, t=c["tough"] if c["tough"] is not None else p + 1, kw=set(c["kw"])))
+        attackers = [b for b in A.board if b["card"]["creature"] and b["p"] > 0 and not any(b is g for g in gone)]
+        lock = A.monarch and any(b["card"]["face"] == "Aragorn, King of Gondor" for b in attackers)
+        dmg = 0
+        for a in attackers:
+            if s.attack_outcome(A, a, blockers, lock)[0] == "hits":
+                dmg += a["p"] * (2 if "Double strike" in a["kw"] else 1)
+                if SPECIAL.get(a["card"]["face"], {}).get("angel"):
+                    dmg += 4
+        return dmg
+
+    def life_cost(s, P, dmg):
+        """What losing `dmg` next turn costs, in the planner's units: more the closer it leaves P to dead."""
+        if dmg <= 0:
+            return 0.0
+        after = P.life - dmg
+        if after <= 0:
+            return PLAN_LETHAL
+        return PLAN_LIFE * dmg * (0.5 + 8 / after)
+
     # ---- turn
     def take_turn(s, P, opp):
         s.active = P
+        s.turn_id += 1
         P.turn += 1
         P.turn_draws = 0
         opp.turn_draws = 0
@@ -2028,7 +2446,11 @@ class Game:
                     D.gy.remove(k)
                     D.exile.append(k)
                     s.say(D.name, "flashes back", k["face"])
-                    s.apply_removal(D, A, k)
+                    if (
+                        not s.stack_fights
+                        or s.fight(D, k, False, threat_value(tgt["card"], tgt["cmd"]), target=tgt) is None
+                    ):
+                        s.apply_removal(D, A, k)
                     break
         for k in sorted([c for c in D.hand if c["instant"] and "removal" in c["roles"]], key=lambda c: c["mv"]):
             if k not in D.hand:
@@ -2050,6 +2472,9 @@ class Game:
                 D.hand.remove(w)
                 D.exile.append(w)
             s.say(D.name, "EOT", k["face"], r[2])
+            if s.stack_fights and s.fight(D, k, False, threat_value(tgt["card"], tgt["cmd"]), target=tgt) is not None:
+                D.gy.append(k)
+                continue
             if k["creature"]:
                 s.enter(D, k, A, sick=False)
                 if r[2] in ("pitch", "evoke"):
@@ -2101,6 +2526,9 @@ class Game:
                 D.hand.remove(k)
                 D.stats["flex_plays"] += 1
                 s.say(D.name, "EOT flash", k["face"])
+                if k["creature"] and s.stack_fights and s.fight(D, k, False, threat_value(k)) is not None:
+                    D.gy.append(k)
+                    continue
                 if k["creature"]:
                     s.enter(D, k, A, sick=False)
                 else:
@@ -2169,6 +2597,9 @@ class Game:
         m["us_holds_up"] = st["holds_up"]
         m["us_holds_used"] = st["holds_used"]
         m["us_flex"] = st["flex_plays"]
+        m["stack_fights"] = m.get("stack_fights", 0)
+        m["us_counters_cast"] = st["counters_cast"]
+        m["op_counters_cast"] = s.op.stats["counters_cast"]
         m["result"] = "win" if s.op.life <= 0 < s.us.life else ("loss" if s.us.life <= 0 else "open")
         m["op_cmd_on_board"] = 1 if any(b["cmd"] for b in s.op.board) else 0
         m["us_creatures_killed_by_them"] = 0
@@ -2237,6 +2668,8 @@ def play(
     expose_mv=3,
     hold_weight=1.0,
     opp_plan=False,
+    plan_life=True,
+    stack=True,
 ):
     g = Game(
         us,
@@ -2249,6 +2682,8 @@ def play(
         adapt=adapt,
         hold_weight=hold_weight,
         opp_plan=opp_plan,
+        plan_life=plan_life,
+        stack=stack,
     )
     g.expose_mv = expose_mv
     m = g.run()
@@ -2288,6 +2723,8 @@ def summarise(rows, commander_format=True, goldfish=False):
             "turns ending with an answer up": avg(lambda r: r.get("us_holds_up", 0)),
             "of those, the answer got used": avg(lambda r: r.get("us_holds_used", 0)),
             "flash plays at their end step": avg(lambda r: r.get("us_flex", 0)),
+            "spells fought over on the stack": avg(lambda r: r.get("stack_fights", 0)),
+            "counters we cast (any target)": avg(lambda r: r.get("us_counters_cast", 0)),
         }
     )
     if commander_format:

@@ -1577,5 +1577,1904 @@
     "vintage": "Legal"
    }
   }
+ ],
+ "Veil of Summer": [
+  {
+   "colorIdentity": [
+    "G"
+   ],
+   "colors": [
+    "G"
+   ],
+   "convertedManaCost": 1.0,
+   "edhrecRank": 510,
+   "edhrecSaltiness": 0.61,
+   "firstPrinting": "M20",
+   "foreignData": [
+    {
+     "language": "Chinese Simplified",
+     "name": "夏色帘幕",
+     "skuIds": {
+      "foil": "ef5e9722-57ed-5167-a2ae-c382663ceb72",
+      "nonfoil": "b0dc56b0-d7b8-5453-876f-1b0db1077ae8"
+     },
+     "text": "如果本回合中有对手施放过蓝色或黑色咒语，则抓一张牌。由你操控的咒语本回合不能被反击。你和由你操控的永久物获得反蓝辟邪与反黑辟邪异能直到回合结束。（你和它们不能成为由对手操控之蓝色或黑色咒语或异能的目标。）",
+     "type": "瞬间"
+    },
+    {
+     "language": "Chinese Traditional",
+     "name": "夏色簾幕",
+     "skuIds": {
+      "foil": "9e9b2675-dd81-59fd-b028-879651a9f052",
+      "nonfoil": "805e8b14-84c9-5d33-b69d-a78d77c6c83e"
+     },
+     "text": "如果本回合中有對手施放過藍色或黑色咒語，則抽一張牌。由你操控的咒語本回合不能被反擊。你和由你操控的永久物獲得反藍辟邪與反黑辟邪異能直到回合結束。（你和它們不能成為由對手操控之藍色或黑色咒語或異能的目標。）",
+     "type": "瞬間"
+    },
+    {
+     "language": "French",
+     "name": "Voile de l'été",
+     "skuIds": {
+      "foil": "1d9945d8-9f0e-5ebb-a288-1f86bcdfa3b8",
+      "nonfoil": "e236356a-46b9-565a-8700-a6b16b4ea12b"
+     },
+     "text": "Piochez une carte si un adversaire a lancé un sort bleu ou noir ce tour-ci. Les sorts que vous contrôlez ne peuvent pas être contrecarrés ce tour-ci. Vous et les permanents que vous contrôlez acquérez la défense talismanique contre le bleu et contre le noir jusqu'à la fin du tour. (Vous et eux ne pouvez pas être les cibles de sorts ou de capacités bleus ou noirs que vos adversaires contrôlent.)",
+     "type": "Éphémère"
+    },
+    {
+     "language": "German",
+     "name": "Schleier des Sommers",
+     "skuIds": {
+      "foil": "2ef2e7fd-68b8-5d54-9f26-6b39bdce65a7",
+      "nonfoil": "23591ebc-89c0-5a1d-a689-373e4b26ea34"
+     },
+     "text": "Ziehe eine Karte, falls ein Gegner in diesem Zug einen blauen oder schwarzen Zauberspruch gewirkt hat. Zaubersprüche, die du kontrollierst, können in diesem Zug nicht neutralisiert werden. Du und bleibende Karten, die du kontrollierst, erhalten Fluchsicherheit vor Blau und vor Schwarz bis zum Ende des Zuges. (Du und sie können nicht das Ziel von blauen oder schwarzen Zaubersprüchen oder Fähigkeiten sein, die deine Gegner kontrollieren.)",
+     "type": "Spontanzauber"
+    },
+    {
+     "language": "Italian",
+     "name": "Velo dell'Estate",
+     "skuIds": {
+      "foil": "5561c1cb-837d-55c5-837b-e27711334250",
+      "nonfoil": "1a94cf94-582f-5abf-b3ed-4cfadeb46640"
+     },
+     "text": "Pesca una carta se un avversario ha lanciato una magia blu o nera in questo turno. Le magie che controlli non possono essere neutralizzate in questo turno. Tu e i permanenti che controlli avete anti-malocchio dal blu e dal nero fino alla fine del turno. (Tu e loro non potete essere bersaglio di magie o abilità blu o nere controllate dai tuoi avversari.)",
+     "type": "Istantaneo"
+    },
+    {
+     "language": "Japanese",
+     "name": "夏の帳",
+     "skuIds": {
+      "foil": "5949dce5-1745-551a-8e51-5f55a8a061c8",
+      "nonfoil": "52b4b8dd-12ca-5efd-b12f-1b323c70ac62"
+     },
+     "text": "このターンに対戦相手が青か黒の呪文を唱えていたなら、カードを１枚引く。このターン、あなたがコントロールしている呪文は打ち消されない。ターン終了時まで、あなたとあなたがコントロールしているパーマネントは青からと黒からの呪禁を得る。（それらは、対戦相手がコントロールしている青や黒の呪文や能力の対象にならない。）",
+     "type": "インスタント"
+    },
+    {
+     "language": "Korean",
+     "name": "여름의 장막",
+     "skuIds": {
+      "foil": "e1df1874-b39b-5f30-b529-41d83dde4a69",
+      "nonfoil": "6636ae04-90b3-5624-b4a2-435846882623"
+     },
+     "text": "상대가 이번 턴에 청색 또는 흑색 주문을 발동했다면 카드 한 장을 뽑는다. 당신이 조종하는 주문들은 이 턴에 무효화될 수 없다. 당신 및 당신이 조종하는 지속물들은 턴종료까지 청색 및 흑색으로부터 방호를 얻는다. (당신과 그 지속물들은 상대가 조종하는 청색 또는 흑색인 주문 또는 능력의 목표로 정해질 수 없다.)",
+     "type": "순간마법"
+    },
+    {
+     "language": "Portuguese (Brazil)",
+     "name": "Véu do Verão",
+     "skuIds": {
+      "foil": "2d83255f-ddb9-5ffe-844d-8f14a05d6e79",
+      "nonfoil": "90fee037-0992-52ab-9b34-ef35333dfea3"
+     },
+     "text": "Compre um card se um oponente tiver conjurado uma mágica azul ou preta neste turno. As mágicas que você controla não podem ser anuladas neste turno. Você e as permanentes que você controla ganham resistência à magia azul e à magia preta até o final do turno. (Você e elas não podem ser alvo de mágicas nem de habilidades azuis nem pretas controladas por seus oponentes.)",
+     "type": "Mágica Instantânea"
+    },
+    {
+     "language": "Russian",
+     "name": "Покров Лета",
+     "skuIds": {
+      "foil": "6f62fa89-1c54-561e-9779-5f71f67b4d26",
+      "nonfoil": "8ecf4171-4065-50f3-8582-14d910b35d8d"
+     },
+     "text": "Возьмите карту, если оппонент разыграл синее или черное заклинание в этом ходу. Заклинания под вашим контролем не могут быть отменены в этом ходу. Вы и перманенты под вашим контролем получаете Порчеустойчивость от синего и от черного до конца хода. (Вы и они не можете быть целями синих или черных заклинаний или способностей под контролем ваших оппонентов.)",
+     "type": "Мгновенное заклинание"
+    },
+    {
+     "language": "Spanish",
+     "name": "Velo del verano",
+     "skuIds": {
+      "foil": "652efde0-cab4-50ec-a721-364967f1108d",
+      "nonfoil": "d308c73d-6271-513e-ae41-3237e2911d20"
+     },
+     "text": "Roba una carta si un oponente lanzó un hechizo azul o negro este turno. Los hechizos que controlas no pueden ser contrarrestados este turno. Tú y los permanentes que controlas ganan la habilidad de antimaleficio contra azul y contra negro hasta el final del turno. (Ni tú ni ellos pueden ser objetivo de hechizos o habilidades azules o negros que controlan tus oponentes.)",
+     "type": "Instantáneo"
+    }
+   ],
+   "identifiers": {
+    "scryfallOracleId": "002965be-a36f-4a09-9ce0-c6535bca1703"
+   },
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Banned",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Banned",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{G}",
+   "manaValue": 1.0,
+   "name": "Veil of Summer",
+   "printings": [
+    "M20",
+    "MB2",
+    "PLST",
+    "SLD",
+    "SOA"
+   ],
+   "purchaseUrls": {
+    "cardKingdom": "https://mtgjson.com/links/a5c0fb1455281116",
+    "cardKingdomFoil": "https://mtgjson.com/links/9a3a93fe55f4f84a",
+    "cardmarket": "https://mtgjson.com/links/e56ad2495814049c",
+    "cardmarketFoil": "https://mtgjson.com/links/81435a9eebfe271e",
+    "tcgplayer": "https://mtgjson.com/links/e06f05ee1725eae3"
+   },
+   "rulings": [
+    {
+     "date": "2019-07-12",
+     "text": "A spell or ability that counters spells can still target your spells after Veil of Summer resolves. When that spell or ability resolves, your spell won't be countered, but any additional effects of the countering spell or ability will still happen."
+    },
+    {
+     "date": "2019-07-12",
+     "text": "If your opponents have cast more than one blue or black spell, you still draw only one card as Veil of Summer resolves."
+    },
+    {
+     "date": "2019-07-12",
+     "text": "Veil of Summer has no effect until it resolves. It can be countered."
+    }
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Draw a card if an opponent has cast a blue or black spell this turn. Spells you control can't be countered this turn. You and permanents you control gain hexproof from blue and from black until end of turn. (You and they can't be the targets of blue or black spells or abilities your opponents control.)",
+   "type": "Instant",
+   "types": [
+    "Instant"
+   ]
+  }
+ ],
+ "Surge of Salvation": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "convertedManaCost": 1.0,
+   "edhrecRank": 3189,
+   "edhrecSaltiness": 0.17,
+   "firstPrinting": "MOM",
+   "foreignData": [
+    {
+     "language": "Chinese Simplified",
+     "name": "济世翻涌",
+     "skuIds": {
+      "foil": "27da8322-3fdc-584a-8b9b-f4540dcad453",
+      "nonfoil": "39b4cfbb-27a1-51c5-91d2-e3b27e6b3918"
+     },
+     "text": "你和由你操控的永久物获得辟邪异能直到回合结束。于本回合中，防止黑色和／或红色来源将对由你操控之生物造成的所有伤害。",
+     "type": "瞬间"
+    },
+    {
+     "language": "French",
+     "name": "Déferlement du salut",
+     "skuIds": {
+      "foil": "47ecba2c-fd20-5513-82b4-abd1e8ebf5c8",
+      "nonfoil": "bdc1daa4-f30c-52d0-8327-cbf6b22569fa"
+     },
+     "text": "Vous et les permanents que vous contrôlez acquérez la défense talismanique jusqu'à la fin du tour. Prévenez toutes les blessures que des sources noires et/ou rouges devraient infliger à des créatures que vous contrôlez ce tour-ci.",
+     "type": "Éphémère"
+    },
+    {
+     "language": "German",
+     "name": "Schwall der Hoffnung",
+     "skuIds": {
+      "foil": "e9eb3231-43f2-5fd2-a607-d4684591544a",
+      "nonfoil": "488deed0-53c9-5bbf-ad1b-2e810e9c7390"
+     },
+     "text": "Du und bleibende Karten, die du kontrollierst, erhalten Fluchsicherheit bis zum Ende des Zuges. Verhindere allen Schaden, den schwarze und/oder rote Quellen in diesem Zug Kreaturen, die du kontrollierst, zufügen würden.",
+     "type": "Spontanzauber"
+    },
+    {
+     "language": "Italian",
+     "name": "Impulso di Salvezza",
+     "skuIds": {
+      "foil": "49c1bc06-4f6c-5c8d-9f4d-1f610703d4e8",
+      "nonfoil": "43637f20-8a7f-58f0-893a-5615537cfcbc"
+     },
+     "text": "Tu e i permanenti che controlli avete anti-malocchio fino alla fine del turno. Previeni tutto il danno che le fonti nere e/o rosse infliggerebbero alle creature che controlli in questo turno.",
+     "type": "Istantaneo"
+    },
+    {
+     "language": "Japanese",
+     "name": "救済の波濤",
+     "skuIds": {
+      "foil": "8cfce8cc-3068-5246-a442-99a428f13423",
+      "nonfoil": "4dbd65de-2f78-5d04-b67c-5162c15cd8fd"
+     },
+     "text": "ターン終了時まで、あなたとあなたがコントロールしているすべてのパーマネントは呪禁を得る。このターン、黒や赤である発生源があなたがコントロールしているクリーチャーに与えるすべてのダメージを軽減する。",
+     "type": "インスタント"
+    },
+    {
+     "language": "Portuguese (Brazil)",
+     "name": "Surto da Salvação",
+     "skuIds": {
+      "foil": "c6a3342f-20e3-5104-b1fb-86f632e30863",
+      "nonfoil": "0cd57d6e-4eac-5c29-993d-c7bf33a97104"
+     },
+     "text": "Você e as permanentes que você controla ganham resistência a magia até o final do turno. Previna todo o dano que fontes pretas e/ou vermelhas causariam a criaturas que você controla neste turno.",
+     "type": "Mágica Instantânea"
+    },
+    {
+     "language": "Spanish",
+     "name": "Oleada de salvación",
+     "skuIds": {
+      "foil": "588e20f3-b557-5d08-b09f-b2bfc00c437b",
+      "nonfoil": "b5e8293d-f0b2-51fa-8bcf-68a691455ac8"
+     },
+     "text": "Tú y los permanentes que controlas ganan la habilidad de antimaleficio hasta el final del turno. Prevén todo el daño que fueran a hacer las fuentes negras y/o rojas a las criaturas que controlas este turno.",
+     "type": "Instantáneo"
+    }
+   ],
+   "identifiers": {
+    "scryfallOracleId": "b9a62c6b-5848-44b1-932b-8d5de2560976"
+   },
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{W}",
+   "manaValue": 1.0,
+   "name": "Surge of Salvation",
+   "printings": [
+    "MOM",
+    "PLST"
+   ],
+   "purchaseUrls": {
+    "cardKingdom": "https://mtgjson.com/links/5b7ce3b1fbd1d878",
+    "cardKingdomFoil": "https://mtgjson.com/links/3b55c58437ce5ddf",
+    "cardmarket": "https://mtgjson.com/links/5476dba29c1593d6",
+    "cardmarketFoil": "https://mtgjson.com/links/f55f5b655180ad1d",
+    "tcgplayer": "https://mtgjson.com/links/216d6f1b93d62c9b"
+   },
+   "rulings": [
+    {
+     "date": "2023-04-14",
+     "text": "The set of permanents that gain hexproof is determined as Surge of Salvation resolves. Permanents you begin to control later in the turn won't gain hexproof. However, the damage prevention effect will apply to all creatures you control throughout the turn, even if you didn't control them (or they weren't creatures) as Surge of Salvation resolved."
+    }
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "text": "You and permanents you control gain hexproof until end of turn. Prevent all damage that black and/or red sources would deal to creatures you control this turn.",
+   "type": "Instant",
+   "types": [
+    "Instant"
+   ]
+  }
+ ],
+ "Terminate": [
+  {
+   "colorIdentity": [
+    "B",
+    "R"
+   ],
+   "colors": [
+    "B",
+    "R"
+   ],
+   "convertedManaCost": 2.0,
+   "edhrecRank": 228,
+   "edhrecSaltiness": 0.2,
+   "firstPrinting": "PLS",
+   "foreignData": [
+    {
+     "language": "Chinese Simplified",
+     "name": "终结",
+     "skuIds": {
+      "nonfoil": "48b09cbe-fc8c-5cf9-9bca-84f5b4000b5c"
+     },
+     "text": "消灭目标生物。它不能重生。",
+     "type": "瞬间"
+    },
+    {
+     "language": "Chinese Traditional",
+     "name": "終結",
+     "skuIds": {
+      "nonfoil": "f864191c-945e-5ed8-8eab-b7a734c2ddd7"
+     },
+     "text": "消滅目標生物。它不能重生。",
+     "type": "瞬間"
+    },
+    {
+     "language": "French",
+     "name": "Terminaison",
+     "skuIds": {
+      "nonfoil": "fc78ea96-e90b-517c-b53c-9e3149256201"
+     },
+     "text": "Détruisez une créature ciblée. Elle ne peut pas être régénérée.",
+     "type": "Éphémère"
+    },
+    {
+     "language": "German",
+     "name": "Terminieren",
+     "skuIds": {
+      "nonfoil": "52a3de79-f92b-5c58-9ef8-ecc533e469f5"
+     },
+     "text": "Zerstöre eine Kreatur deiner Wahl. Sie kann nicht regeneriert werden.",
+     "type": "Spontanzauber"
+    },
+    {
+     "language": "Italian",
+     "name": "Terminare",
+     "skuIds": {
+      "nonfoil": "c25076e0-a32c-5350-8e1a-f1c0436e5618"
+     },
+     "text": "Distruggi una creatura bersaglio. Non può essere rigenerata.",
+     "type": "Istantaneo"
+    },
+    {
+     "language": "Japanese",
+     "name": "終止",
+     "skuIds": {
+      "nonfoil": "d1ec6d70-5067-5608-99cb-022e516a17ea"
+     },
+     "text": "クリーチャー１体を対象とする。それを破壊する。それは再生できない。",
+     "type": "インスタント"
+    },
+    {
+     "language": "Portuguese (Brazil)",
+     "name": "Findar",
+     "skuIds": {
+      "nonfoil": "9ff18377-2a3d-51a2-a1b0-a3e1d5edf76c"
+     },
+     "text": "Destrua a criatura alvo. Ela não pode ser regenerada.",
+     "type": "Mágica Instantânea"
+    },
+    {
+     "language": "Russian",
+     "name": "Истребить",
+     "skuIds": {
+      "nonfoil": "e258444b-ec90-5ac4-afe1-35b4b714ff28"
+     },
+     "text": "Уничтожьте целевое существо. Оно не может быть регенерировано.",
+     "type": "Мгновенное заклинание"
+    },
+    {
+     "language": "Spanish",
+     "name": "Terminar",
+     "skuIds": {
+      "nonfoil": "001fedaf-192e-59c1-908b-a0a518351d89"
+     },
+     "text": "Destruye la criatura objetivo. No puede ser regenerada.",
+     "type": "Instantáneo"
+    }
+   ],
+   "identifiers": {
+    "scryfallOracleId": "6257c2fd-005f-41e3-8a72-af76df1eb134"
+   },
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pauper": "Legal",
+    "paupercommander": "Legal",
+    "predh": "Legal",
+    "premodern": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{B}{R}",
+   "manaValue": 2.0,
+   "name": "Terminate",
+   "printings": [
+    "2X2",
+    "ACR",
+    "AFC",
+    "ARB",
+    "ARC",
+    "C16",
+    "C17",
+    "C20",
+    "CMA",
+    "CMD",
+    "DDK",
+    "DMC",
+    "ECC",
+    "F06",
+    "M3C",
+    "MAR",
+    "MM3",
+    "MSC",
+    "NCC",
+    "OMB",
+    "P09",
+    "PLS",
+    "PLST",
+    "PRM",
+    "PS11",
+    "SCD",
+    "SLC",
+    "SLD",
+    "TD0",
+    "TRC",
+    "WC01"
+   ],
+   "purchaseUrls": {
+    "cardKingdom": "https://mtgjson.com/links/a88e93ed115e8111",
+    "cardmarket": "https://mtgjson.com/links/3ec9eb3daf25b6ad",
+    "tcgplayer": "https://mtgjson.com/links/6256d58fd7a78a04"
+   },
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Destroy target creature. It can't be regenerated.",
+   "type": "Instant",
+   "types": [
+    "Instant"
+   ]
+  }
+ ],
+ "Rebuff the Wicked": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "convertedManaCost": 1.0,
+   "edhrecRank": 1509,
+   "edhrecSaltiness": 0.31,
+   "firstPrinting": "PLC",
+   "foreignData": [
+    {
+     "language": "Chinese Simplified",
+     "name": "拒斥恶行",
+     "skuIds": {
+      "foil": "ae27eca5-6883-5795-b5f6-689ce5e23ee5",
+      "nonfoil": "f0aafc40-5be2-562a-963f-f4959f9b840c"
+     },
+     "text": "反击目标咒语，且该咒语须以由你操控的永久物为目标。",
+     "type": "瞬间"
+    },
+    {
+     "language": "Chinese Traditional",
+     "name": "拒斥惡行",
+     "skuIds": {
+      "foil": "e7100701-d0cc-50f2-b4a5-69fca1d58e75",
+      "nonfoil": "5f856ffc-1531-54ad-b2cf-8288b21042a7"
+     },
+     "text": "反擊目標咒語，且該咒語須以由你操控的永久物為目標。",
+     "type": "瞬間"
+    },
+    {
+     "language": "French",
+     "name": "Repousser la malfaisance",
+     "skuIds": {
+      "foil": "3a7b58bb-05a4-5f36-b2f1-5881846afd69",
+      "nonfoil": "f29e5f14-8ce1-54ab-b6ae-ba98593e71a6"
+     },
+     "text": "Contrecarrez un sort ciblé qui cible un permanent que vous contrôlez.",
+     "type": "Éphémère"
+    },
+    {
+     "language": "German",
+     "name": "Zurückweisung der Bösen",
+     "skuIds": {
+      "foil": "ae28baf0-987b-535a-a0d8-5ceac6187370",
+      "nonfoil": "f76d7f56-c776-5991-8107-0e8e3cb095b0"
+     },
+     "text": "Neutralisiere einen Zauberspruch deiner Wahl, der eine bleibende Karte, die du kontrollierst, als Ziel hat.",
+     "type": "Spontanzauber"
+    },
+    {
+     "language": "Italian",
+     "name": "Respingere i Malvagi",
+     "skuIds": {
+      "foil": "793146ea-9dce-5505-a417-859c25b1a011",
+      "nonfoil": "9fd256e5-527b-5d4b-9c67-2dfc381b0c8f"
+     },
+     "text": "Neutralizza una magia bersaglio che bersaglia un permanente che controlli.",
+     "type": "Istantaneo"
+    },
+    {
+     "language": "Japanese",
+     "name": "不愉快の拒絶",
+     "skuIds": {
+      "foil": "09aacd76-e3ee-5a10-82de-d434c36fe2ed",
+      "nonfoil": "963e71f1-5fd2-5a1a-b4da-7152328836f4"
+     },
+     "text": "あなたがコントロールしているパーマネントを対象としている呪文１つを対象とし、それを打ち消す。",
+     "type": "インスタント"
+    },
+    {
+     "language": "Portuguese (Brazil)",
+     "name": "Rejeitar o Perverso",
+     "skuIds": {
+      "foil": "a33724ab-db21-598f-b5f8-5146b4895737",
+      "nonfoil": "7f04f146-9001-5182-ac3d-a8ee220a0f4b"
+     },
+     "text": "Anule a mágica alvo que tenha como alvo uma permanente que você controla.",
+     "type": "Mágica Instantânea"
+    },
+    {
+     "language": "Russian",
+     "name": "Отпор Нечестивцам",
+     "skuIds": {
+      "foil": "bb5460cb-301a-5083-8124-5e20ac78d3a7",
+      "nonfoil": "158c84bd-25d3-5c2f-91d4-e47e8b2c311a"
+     },
+     "text": "Отмените целевое заклинание, целью которого является перманент под вашим контролем.",
+     "type": "Мгновенное заклинание"
+    },
+    {
+     "language": "Spanish",
+     "name": "Rechazar a los malvados",
+     "skuIds": {
+      "foil": "f63281ae-b8a8-548a-9c75-06d18b508c14",
+      "nonfoil": "761459f5-2a2f-58ac-8fef-6bb0a21c9a75"
+     },
+     "text": "Contrarresta el hechizo objetivo que hace objetivo a un permanente que controlas.",
+     "type": "Instantáneo"
+    }
+   ],
+   "identifiers": {
+    "scryfallOracleId": "f5822e53-ddec-4c77-bcf4-091e35c1e731"
+   },
+   "layout": "normal",
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "predh": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{W}",
+   "manaValue": 1.0,
+   "name": "Rebuff the Wicked",
+   "printings": [
+    "PLC",
+    "PLST",
+    "TSR"
+   ],
+   "purchaseUrls": {
+    "cardKingdom": "https://mtgjson.com/links/845748d0f2d4064a",
+    "cardKingdomFoil": "https://mtgjson.com/links/c449527735d8c5d1",
+    "cardmarket": "https://mtgjson.com/links/11803ddba4be1001",
+    "cardmarketFoil": "https://mtgjson.com/links/ef9b8f2c853ab843",
+    "tcgplayer": "https://mtgjson.com/links/156c87e020375a00"
+   },
+   "rulings": [
+    {
+     "date": "2021-03-19",
+     "text": "If the permanent you control targeted by the target spell leaves the battlefield, that spell is no longer a legal target for Rebuff the Wicked. On the other hand, if that targeted permanent becomes an illegal target for the target spell but remains on the battlefield under your control, the target spell is still a legal target for Rebuff the Wicked."
+    },
+    {
+     "date": "2021-03-19",
+     "text": "Rebuff the Wicked can target a spell that has multiple targets, as long as at least one of those targets is a permanent you control."
+    }
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Counter target spell that targets a permanent you control.",
+   "type": "Instant",
+   "types": [
+    "Instant"
+   ]
+  }
+ ],
+ "Long Goodbye": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "convertedManaCost": 2.0,
+   "edhrecRank": 11906,
+   "edhrecSaltiness": 0.65,
+   "firstPrinting": "MKM",
+   "foreignData": [
+    {
+     "language": "Chinese Simplified",
+     "name": "漫长告别",
+     "skuIds": {
+      "foil": "bb220fc3-4971-5ca9-a02e-898d46de28fe",
+      "nonfoil": "a3d9cf86-9feb-5662-8f28-bfb60bfba9f0"
+     },
+     "text": "此咒语不能被反击。（包括不能被守护异能反击。）\n消灭目标法术力值等于或小于3的生物或鹏洛客。",
+     "type": "瞬间"
+    },
+    {
+     "language": "French",
+     "name": "Sur un air de jamais plus",
+     "skuIds": {
+      "foil": "fa528bb4-3ac1-582f-a401-64839d0c4799",
+      "nonfoil": "a2eeb971-d010-5284-ac61-37cb44f7791f"
+     },
+     "text": "Ce sort ne peut pas être contrecarré. (Ceci inclut la capacité de parade.)\nDétruisez une cible, créature ou planeswalker, dont la valeur de mana est inférieure ou égale à 3.",
+     "type": "Éphémère"
+    },
+    {
+     "language": "German",
+     "name": "Langer Abschied",
+     "skuIds": {
+      "foil": "28908b6e-243a-5e27-b61e-a4ebb6a35b8f",
+      "nonfoil": "7aca84d6-06be-5837-ac6b-59dc62938bde"
+     },
+     "text": "Dieser Zauberspruch kann nicht neutralisiert werden. (Auch nicht durch die Abwehr-Fähigkeit.)\nZerstöre eine Kreatur oder einen Planeswalker deiner Wahl mit Manabetrag 3 oder weniger.",
+     "type": "Spontanzauber"
+    },
+    {
+     "language": "Italian",
+     "name": "Lungo Addio",
+     "skuIds": {
+      "foil": "e4bf195b-41c8-5891-a0e6-b27c9135f79f",
+      "nonfoil": "16b85fb5-12f8-5fbc-90bf-05b08952d9ec"
+     },
+     "text": "Questa magia non può essere neutralizzata. (Neppure dall'abilità egida.)\nDistruggi una creatura o un planeswalker bersaglio con valore di mana pari o inferiore a 3.",
+     "type": "Istantaneo"
+    },
+    {
+     "language": "Japanese",
+     "name": "長い別れ",
+     "skuIds": {
+      "foil": "0e045b72-0a53-59ef-aed2-c7225d93d4cf",
+      "nonfoil": "7bd186bd-eefd-5b81-b385-907502e44e04"
+     },
+     "text": "この呪文は打ち消されない。（護法能力によっても打ち消されない。）\nクリーチャーやプレインズウォーカーでありマナ総量が３以下である１体を対象とする。それを破壊する。",
+     "type": "インスタント"
+    },
+    {
+     "language": "Portuguese (Brazil)",
+     "name": "Longo Adeus",
+     "skuIds": {
+      "foil": "7219c024-7482-5456-9d09-364bbbdda185",
+      "nonfoil": "3804dfa5-86cb-5561-bb36-9017f32514ff"
+     },
+     "text": "Esta mágica não pode ser anulada. (Isto inclui a habilidade salvaguarda.)\nDestrua a criatura ou o planeswalker alvo com valor de mana igual ou inferior a 3.",
+     "type": "Mágica Instantânea"
+    },
+    {
+     "language": "Spanish",
+     "name": "Largo adiós",
+     "skuIds": {
+      "foil": "6d526fe2-8d84-55ae-a23e-7facc589f8c1",
+      "nonfoil": "a7bcc868-39b8-574a-aa6a-209fb5c1fc20"
+     },
+     "text": "Este hechizo no puede ser contrarrestado. (Esto incluye la habilidad de rebatir.)\nDestruye la criatura o planeswalker objetivo con valor de maná de 3 o menos.",
+     "type": "Instantáneo"
+    }
+   ],
+   "identifiers": {
+    "scryfallOracleId": "9d63ba8a-a5cd-4fdb-bba3-95612be0077c"
+   },
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "standard": "Legal",
+    "standardbrawl": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{1}{B}",
+   "manaValue": 2.0,
+   "name": "Long Goodbye",
+   "printings": [
+    "MKM",
+    "SLD"
+   ],
+   "purchaseUrls": {
+    "cardKingdom": "https://mtgjson.com/links/5e1ebc4fdfeb0cb0",
+    "cardKingdomFoil": "https://mtgjson.com/links/d610fc58754eb214",
+    "cardmarket": "https://mtgjson.com/links/67a2e0450bc33bf9",
+    "cardmarketFoil": "https://mtgjson.com/links/d0d0fd70f2a5ad0c",
+    "tcgplayer": "https://mtgjson.com/links/699bb0b3783a4185"
+   },
+   "rulings": [
+    {
+     "date": "2024-02-02",
+     "text": "If you target a creature or planeswalker with ward, you may still pay the ward cost, but Long Goodbye won't be countered even if you don't."
+    }
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "text": "This spell can't be countered. (This includes by the ward ability.)\nDestroy target creature or planeswalker with mana value 3 or less.",
+   "type": "Instant",
+   "types": [
+    "Instant"
+   ]
+  }
+ ],
+ "Abrupt Decay": [
+  {
+   "colorIdentity": [
+    "B",
+    "G"
+   ],
+   "colors": [
+    "B",
+    "G"
+   ],
+   "convertedManaCost": 2.0,
+   "edhrecRank": 769,
+   "edhrecSaltiness": 0.32,
+   "firstPrinting": "RTR",
+   "foreignData": [
+    {
+     "language": "Chinese Simplified",
+     "name": "突发衰败",
+     "skuIds": {
+      "foil": "2446aac5-4f05-5d9f-94d6-6c0ef8b6f778",
+      "nonfoil": "e027fb40-0cee-549d-a544-e07d76681305"
+     },
+     "text": "突发衰败不能被咒语或异能反击。\n消灭目标非地永久物，且其总法术力费用等于或小于3。",
+     "type": "瞬间"
+    },
+    {
+     "language": "Chinese Traditional",
+     "name": "突發衰敗",
+     "skuIds": {
+      "foil": "8d1d849c-2cbd-5f78-b87c-cdfca342be84",
+      "nonfoil": "a0d99673-75ae-59a8-877a-6161c02a8da5"
+     },
+     "text": "突發衰敗不能被咒語或異能反擊。\n消滅目標非地永久物，且其總魔法力費用等於或小於3。",
+     "type": "瞬間"
+    },
+    {
+     "language": "French",
+     "name": "Décomposition abrupte",
+     "skuIds": {
+      "foil": "93d6a552-d8f4-58d7-90e3-371e1cf483d0",
+      "nonfoil": "5ed73684-787b-5cd2-9c30-072c80609507"
+     },
+     "text": "La Décomposition abrupte ne peut pas être contrecarrée par des sorts ou des capacités.\nDétruisez le permanent non-terrain ciblé ayant un coût converti de mana inférieur ou égal à 3.",
+     "type": "Éphémère"
+    },
+    {
+     "language": "German",
+     "name": "Abrupter Verfall",
+     "skuIds": {
+      "foil": "601e01af-0e24-541a-b0b3-91a3e9d484f6",
+      "nonfoil": "dcbd3017-5aa5-5390-b968-f05f34de589f"
+     },
+     "text": "Der Abrupte Verfall kann nicht von Zaubersprüchen oder Fähigkeiten neutralisiert werden.\nZerstöre eine bleibende Karte deiner Wahl, die kein Land ist und deren umgewandelten Manakosten 3 oder weniger betragen.",
+     "type": "Spontanzauber"
+    },
+    {
+     "language": "Italian",
+     "name": "Deterioramento Improvviso",
+     "skuIds": {
+      "foil": "8f0b8683-29aa-5065-b7a6-f215331e71c8",
+      "nonfoil": "59e18936-1625-527a-b17e-c64cf7c3094a"
+     },
+     "text": "Il Deterioramento Improvviso non può essere neutralizzato da magie o abilità.\nDistruggi un permanente non terra bersaglio con costo di mana convertito pari o inferiore a 3.",
+     "type": "Istantaneo"
+    },
+    {
+     "language": "Japanese",
+     "name": "突然の衰微",
+     "skuIds": {
+      "foil": "0da1b97e-716c-5a0b-9b28-ed940bff3eb7",
+      "nonfoil": "becb55e6-9564-56a9-a069-a9cf81be046f"
+     },
+     "text": "突然の衰微は呪文や能力によって打ち消されない。\n点数で見たマナ・コストが３以下の土地でないパーマネント１つを対象とし、それを破壊する。",
+     "type": "インスタント"
+    },
+    {
+     "language": "Korean",
+     "name": "갑작스런 부패",
+     "skuIds": {
+      "foil": "0a48e0ff-f729-596f-82d3-6aaf758dc826",
+      "nonfoil": "38d3e68a-3bc8-509e-8f8b-eed805ed5022"
+     },
+     "text": "갑작스런 부패는 주문이나 능력에 의해 무효화될 수 없다.\n대지가 아닌 지속물 중 전환마나비용이 3 이하인 지속물 한 개를 목표로 정한다. 그 지속물을 파괴한다.",
+     "type": "순간마법"
+    },
+    {
+     "language": "Portuguese (Brazil)",
+     "name": "Degeneração Abrupta",
+     "skuIds": {
+      "foil": "db2cb404-d243-5ac4-b706-5b5340a437da",
+      "nonfoil": "fb1e2c33-55b2-537b-8e1d-923c44b91355"
+     },
+     "text": "Denegeração Abrupta não pode ser anulada por mágicas nem habilidades.\nDestrua a permanente alvo que não seja um terreno com custo de mana convertido menor ou igual a 3.",
+     "type": "Mágica Instantânea"
+    },
+    {
+     "language": "Russian",
+     "name": "Внезапный Распад",
+     "skuIds": {
+      "foil": "6b32a564-b335-50c4-b58d-914924d4fbce",
+      "nonfoil": "bc9c96be-7a90-5c20-b92c-f95022434313"
+     },
+     "text": "Внезапный Распад не может быть отменен заклинаниями или способностями.\nУничтожьте целевой перманент, не являющийся землей, с конвертированной мана-стоимостью 3 или меньше.",
+     "type": "Мгновенное заклинание"
+    },
+    {
+     "language": "Spanish",
+     "name": "Deterioro brusco",
+     "skuIds": {
+      "foil": "59bf454d-e023-5cca-bab5-62efb43a75da",
+      "nonfoil": "f76b18be-eb4b-5e96-a4ab-a69a586def16"
+     },
+     "text": "Deterioro brusco no puede ser contrarrestado por hechizos o habilidades.\nDestruye el permanente objetivo que no sea tierra con coste de maná convertido de 3 o menos.",
+     "type": "Instantáneo"
+    }
+   ],
+   "identifiers": {
+    "scryfallOracleId": "1c747fe2-289e-492a-a846-aa77707e2dc3"
+   },
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{B}{G}",
+   "manaValue": 2.0,
+   "name": "Abrupt Decay",
+   "printings": [
+    "GK1",
+    "MB2",
+    "MM3",
+    "OTP",
+    "PLST",
+    "PRM",
+    "RTR",
+    "SLD",
+    "TSR",
+    "WMC"
+   ],
+   "purchaseUrls": {
+    "cardKingdom": "https://mtgjson.com/links/1111fab0a6f437ab",
+    "cardKingdomFoil": "https://mtgjson.com/links/d3dab5d3b11a6f8a",
+    "cardmarket": "https://mtgjson.com/links/9cb410db0820acaa",
+    "cardmarketFoil": "https://mtgjson.com/links/b91ecfbdd198456a",
+    "tcgplayer": "https://mtgjson.com/links/8800e579c836dc85"
+   },
+   "rulings": [
+    {
+     "date": "2021-03-19",
+     "text": "A spell or ability that counters spells can still target Abrupt Decay. When that spell or ability resolves, Abrupt Decay won't be countered, but any additional effects of the countering spell or ability will still happen."
+    },
+    {
+     "date": "2021-03-19",
+     "text": "If a permanent has {X} in its mana cost, X is considered to be 0."
+    },
+    {
+     "date": "2021-03-19",
+     "text": "The mana value of a token that isn't a copy of another object is 0. A token that is a copy of another object has the same mana cost as that object."
+    },
+    {
+     "date": "2024-04-12",
+     "text": "If you target a creature with ward, you may still pay the ward cost, but Abrupt Decay won't be countered even if you don't."
+    }
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "text": "This spell can't be countered.\nDestroy target nonland permanent with mana value 3 or less.",
+   "type": "Instant",
+   "types": [
+    "Instant"
+   ]
+  }
+ ],
+ "Slip Out the Back": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "convertedManaCost": 1.0,
+   "edhrecRank": 1078,
+   "edhrecSaltiness": 0.22,
+   "firstPrinting": "SNC",
+   "foreignData": [
+    {
+     "language": "Chinese Simplified",
+     "name": "悄声离开",
+     "skuIds": {
+      "foil": "d1f35d60-e7ec-5c3d-bdfd-f2a494cf9883",
+      "nonfoil": "0fa49d54-a39a-5183-86c4-16f70b1771b5"
+     },
+     "text": "在目标生物上放置一个+1/+1指示物。令它跃离。（直到其操控者的下一个回合，该生物及贴附于其上的所有东西都视作不存在。）",
+     "type": "瞬间"
+    },
+    {
+     "language": "Chinese Traditional",
+     "name": "悄聲離開",
+     "skuIds": {
+      "foil": "92ead88d-50c2-52f3-b0f0-20727cb48289",
+      "nonfoil": "414ce3ae-2ead-55aa-8f32-f5b508674877"
+     },
+     "text": "在目標生物上放置一個+1/+1指示物。令它躍離。（直到其操控者的下一個回合，該生物及貼附於其上的所有東西都視作不存在。）",
+     "type": "瞬間"
+    },
+    {
+     "language": "French",
+     "name": "Sortir par derrière",
+     "skuIds": {
+      "foil": "ad2a3691-1291-5c2d-8239-4f107d8c0903",
+      "nonfoil": "33171ec5-208b-57be-9745-262c02fcecb0"
+     },
+     "text": "Mettez un marqueur +1/+1 sur une créature ciblée. Elle passe hors phase. (Traitez-la et tout ce qui lui est attaché comme s'ils n'existaient pas jusqu'au prochain tour de son contrôleur.)",
+     "type": "Éphémère"
+    },
+    {
+     "language": "German",
+     "name": "Durch den Hinterausgang",
+     "skuIds": {
+      "foil": "d03f7679-97f8-592d-b8b8-2ae934d63ecb",
+      "nonfoil": "46778085-43db-59bf-a933-559b96d2529a"
+     },
+     "text": "Lege eine +1/+1-Marke auf eine Kreatur deiner Wahl. Sie destabilisiert sich. (Behandle sie und alles, was an sie angelegt ist, bis zum Beginn des nächsten Zuges ihres Beherrschers, als würde es nicht existieren.)",
+     "type": "Spontanzauber"
+    },
+    {
+     "language": "Italian",
+     "name": "Svignarsela dal Retro",
+     "skuIds": {
+      "foil": "c7d7b407-cca3-5a12-adf4-dea6f20a94b4",
+      "nonfoil": "94b3f0a7-f951-5e74-b5c9-4ad936af0939"
+     },
+     "text": "Metti un segnalino +1/+1 su una creatura bersaglio. La creatura scompare. (Tratta quella creatura e qualsiasi permanente ad essa assegnato come se non esistessero fino al prossimo turno del controllore della creatura.)",
+     "type": "Istantaneo"
+    },
+    {
+     "language": "Japanese",
+     "name": "とんずら",
+     "skuIds": {
+      "foil": "762c8b79-e396-5437-afa7-b042e908f562",
+      "nonfoil": "e5ab8d03-1b09-5127-a050-61ee63896ef3"
+     },
+     "text": "クリーチャー１体を対象とする。それの上に＋１/＋１カウンター１個を置く。それはフェイズ・アウトする。（次のそれのコントローラーのターンまで、それやそれについているすべてのものは存在しないかのように扱う。）",
+     "type": "インスタント"
+    },
+    {
+     "language": "Korean",
+     "name": "감쪽같이 사라지다",
+     "skuIds": {
+      "foil": "6573c6bf-0e42-51ad-b89d-65bb5ca1a796",
+      "nonfoil": "e10ec98f-3210-5792-9038-4e5148b0ecf7"
+     },
+     "text": "생물을 목표로 정한다. 그 생물에 +1/+1 카운터 한 개를 올려놓는다. 그 생물은 페이즈 아웃한다. (그 생물의 조종자의 다음 턴까지 그 생물 및 그 생물에 부착되어 있는 것들이 존재하지 않는 것처럼 취급한다.)",
+     "type": "순간마법"
+    },
+    {
+     "language": "Portuguese (Brazil)",
+     "name": "Saída pelos Fundos",
+     "skuIds": {
+      "foil": "d22b2362-df27-5bff-9349-b7ba4097d7c3",
+      "nonfoil": "a6e5bebc-acfc-53eb-a66f-fffeb003f619"
+     },
+     "text": "Coloque um marcador +1/+1 na criatura alvo. Ela sai de fase. (Trate-a, assim como qualquer coisa anexada a ela, como se não existisse até o próximo turno de seu controlador.)",
+     "type": "Mágica Instantânea"
+    },
+    {
+     "language": "Russian",
+     "name": "Ускользнуть Через Черный Ход",
+     "skuIds": {
+      "foil": "b936469b-9fb5-5252-94b1-dfa9fda2b405",
+      "nonfoil": "fd9d66d0-13b4-5281-a5db-07532470634e"
+     },
+     "text": "Положите один жетон +1/+1 на целевое существо. Оно уходит в противофазу. (До следующего хода контролирующего его игрока обращайтесь с ним и всеми прикрепленными к нему объектами, как будто они не существуют.)",
+     "type": "Мгновенное заклинание"
+    },
+    {
+     "language": "Spanish",
+     "name": "Escabullirse",
+     "skuIds": {
+      "foil": "776946a0-b43c-5a6d-9f3d-9ba3ba977e57",
+      "nonfoil": "f6e80b27-104c-5f65-9671-c7f876d91653"
+     },
+     "text": "Pon un contador +1/+1 sobre la criatura objetivo. Sale de fase. (Trátala a ella y a cualquier objeto anexado a ella como si no existiese hasta el próximo turno de su controlador.)",
+     "type": "Instantáneo"
+    }
+   ],
+   "identifiers": {
+    "scryfallOracleId": "82506e51-3fe1-446f-83c9-69e67583cefc"
+   },
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{U}",
+   "manaValue": 1.0,
+   "name": "Slip Out the Back",
+   "printings": [
+    "CLU",
+    "PLST",
+    "SLD",
+    "SNC"
+   ],
+   "purchaseUrls": {
+    "cardKingdom": "https://mtgjson.com/links/759ac91af6a87367",
+    "cardKingdomFoil": "https://mtgjson.com/links/a438c0ae21fddcd7",
+    "cardmarket": "https://mtgjson.com/links/92b762ecfbaa133c",
+    "cardmarketFoil": "https://mtgjson.com/links/052dc6fd73d8eed1",
+    "tcgplayer": "https://mtgjson.com/links/2625687bee35a849"
+   },
+   "rulings": [
+    {
+     "date": "2022-04-29",
+     "text": "An attacking or blocking creature that phases out is removed from combat."
+    },
+    {
+     "date": "2022-04-29",
+     "text": "Any continuous effects with a “for as long as” duration, such as that of Extraction Specialist, ignore phased-out objects. If ignoring those objects causes the effect's conditions to no longer be met, the duration will expire."
+    },
+    {
+     "date": "2022-04-29",
+     "text": "As a creature is phased out, Auras and Equipment attached to it also phase out at the same time. Those Auras and Equipment will phase in at the same time that creature does, and they'll phase in still attached to that creature."
+    },
+    {
+     "date": "2022-04-29",
+     "text": "Choices made for permanents as they entered the battlefield are remembered when they phase in."
+    },
+    {
+     "date": "2022-04-29",
+     "text": "Permanents phase back in during their controller's untap step, immediately before that player untaps their permanents. Creatures that phase in this way are able to attack and pay a cost of {T} during that turn. If a permanent had counters on it when it phased out, it will have those counters when it phases back in."
+    },
+    {
+     "date": "2022-04-29",
+     "text": "Phased-out permanents are treated as though they don't exist. They can't be the target of spells or abilities, their static abilities have no effect on the game, their triggered abilities can't trigger, they can't attack or block, and so on."
+    },
+    {
+     "date": "2022-04-29",
+     "text": "Phasing out doesn't cause any “leaves the battlefield” abilities to trigger. Similarly, phasing in won't cause any “enters the battlefield” abilities to trigger."
+    }
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Put a +1/+1 counter on target creature. It phases out. (Treat it and anything attached to it as though they don't exist until its controller's next turn.)",
+   "type": "Instant",
+   "types": [
+    "Instant"
+   ]
+  }
+ ],
+ "Fire Magic": [
+  {
+   "colorIdentity": [
+    "R"
+   ],
+   "colors": [
+    "R"
+   ],
+   "convertedManaCost": 1.0,
+   "edhrecRank": 3628,
+   "edhrecSaltiness": 0.11,
+   "firstPrinting": "FIN",
+   "foreignData": [
+    {
+     "language": "French",
+     "name": "Magie de feu",
+     "skuIds": {
+      "foil": "f6d23dc5-f64e-523f-87c6-c41f183a111a",
+      "nonfoil": "40541a39-459c-5968-9b9e-7e088223fd01"
+     },
+     "text": "Niveaux de difficulté (Choisissez un coût supplémentaire.)\n• Feu — {0} — La Magie de feu inflige 1 blessure à chaque créature.\n• Extra-Feu — {2} — La Magie de feu inflige 2 blessures à chaque créature.\n• Méga-Feu — {5} — La Magie de feu inflige 3 blessures à chaque créature."
+    },
+    {
+     "language": "German",
+     "name": "Feuermagie",
+     "skuIds": {
+      "foil": "402e77c0-3a06-58ea-91d7-c9a6de2b3f2a",
+      "nonfoil": "68e9fc06-36e7-5421-b2ac-056a48cdd5a5"
+     },
+     "text": "Stufenmagie (Bestimme eine der zusätzlichen Kostenoptionen.)\n• Feuer — {0} — Die Feuermagie fügt jeder Kreatur 1 Schadenspunkt zu.\n• Feura — {2} — Die Feuermagie fügt jeder Kreatur 2 Schadenspunkte zu.\n• Feuga — {5} — Die Feuermagie fügt jeder Kreatur 3 Schadenspunkte zu."
+    },
+    {
+     "language": "Italian",
+     "name": "Magia del Fuoco",
+     "skuIds": {
+      "foil": "117ef68c-db61-50f6-911d-9c9d5080963f",
+      "nonfoil": "3197ae96-1519-56df-86c6-a57d802f6e7f"
+     },
+     "text": "Livelli (Scegli un costo addizionale.)\n• Ignis — {0} — La Magia del Fuoco infligge 1 danno a ogni creatura.\n• Ignira — {2} — La Magia del Fuoco infligge 2 danni a ogni creatura.\n• Igniga — {5} — La Magia del Fuoco infligge 3 danni a ogni creatura."
+    },
+    {
+     "language": "Japanese",
+     "name": "炎魔法",
+     "skuIds": {
+      "foil": "22788a2a-9c5d-50a2-bf3c-960fcd2f92da",
+      "nonfoil": "3b92752c-b8eb-59bc-ad8f-26fa7eac3bee"
+     },
+     "text": "段階（追加コスト１つを選ぶ。）\n・ファイア ― {0} ― 炎魔法は各クリーチャーにそれぞれ１点のダメージを与える。\n・ファイラ ― {2} ― 炎魔法は各クリーチャーにそれぞれ２点のダメージを与える。\n・ファイガ ― {5} ― 炎魔法は各クリーチャーにそれぞれ３点のダメージを与える。"
+    },
+    {
+     "language": "Spanish",
+     "name": "Magia Piro",
+     "skuIds": {
+      "foil": "0993dc4b-7362-5238-a9ff-8fd26d14c743",
+      "nonfoil": "c6ab9994-b1b2-5f57-b6b3-108207300e58"
+     },
+     "text": "Gradual. (Elige un coste adicional.)\n• Piro — {0} — La Magia Piro hace 1 punto de daño a cada criatura.\n• Piro+ — {2} — La Magia Piro hace 2 puntos de daño a cada criatura.\n• Piro++ — {5} — La Magia Piro hace 3 puntos de daño a cada criatura."
+    }
+   ],
+   "identifiers": {
+    "scryfallOracleId": "c87db803-3490-41bc-af7a-78f99bcd77c8"
+   },
+   "keywords": [
+    "Fira",
+    "Firaga",
+    "Fire",
+    "Tiered"
+   ],
+   "layout": "normal",
+   "legalities": {
+    "alchemy": "Legal",
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "future": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "standard": "Legal",
+    "standardbrawl": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{R}",
+   "manaValue": 1.0,
+   "name": "Fire Magic",
+   "printings": [
+    "FIN"
+   ],
+   "purchaseUrls": {
+    "cardKingdom": "https://mtgjson.com/links/f5e613357a79e457",
+    "cardKingdomFoil": "https://mtgjson.com/links/34f0149a7bc574e7",
+    "cardmarket": "https://mtgjson.com/links/f50572eccf7d837c",
+    "cardmarketFoil": "https://mtgjson.com/links/445c2183bce70855",
+    "tcgplayer": "https://mtgjson.com/links/a66a3631cefff3ad"
+   },
+   "rulings": [
+    {
+     "date": "2025-06-06",
+     "text": "If a mode requires a target, you can select that mode only if there's a legal target available. Ignore the targeting requirements for modes you don't choose."
+    },
+    {
+     "date": "2025-06-06",
+     "text": "If a spell with tiered is copied, the effect that creates the copy may allow you to choose new targets. You cannot choose a new mode."
+    },
+    {
+     "date": "2025-06-06",
+     "text": "If an effect allows you to cast a spell with tiered \"without paying its mana cost,\" you must still choose exactly one mode and pay the associated additional cost."
+    },
+    {
+     "date": "2025-06-06",
+     "text": "The mana value of a spell with tiered is determined only by its mana cost (in the upper right corner of the card). It doesn't matter which mode you choose or which additional costs you pay, including any additional costs imposed by other effects."
+    },
+    {
+     "date": "2025-06-06",
+     "text": "You choose the mode as you cast the spell with tiered. Once the mode is chosen, it can't be changed."
+    },
+    {
+     "date": "2025-06-06",
+     "text": "You must choose exactly one of the listed modes and pay its associated additional cost in order to cast a spell with tiered."
+    }
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Tiered (Choose one additional cost.)\n• Fire — {0} — Fire Magic deals 1 damage to each creature.\n• Fira — {2} — Fire Magic deals 2 damage to each creature.\n• Firaga — {5} — Fire Magic deals 3 damage to each creature.",
+   "type": "Instant",
+   "types": [
+    "Instant"
+   ]
+  }
+ ],
+ "Consign to Memory": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "convertedManaCost": 1.0,
+   "edhrecRank": 7160,
+   "edhrecSaltiness": 0.38,
+   "firstPrinting": "MH3",
+   "foreignData": [
+    {
+     "language": "Chinese Simplified",
+     "name": "托诸记忆",
+     "skuIds": {
+      "foil": "670e1a80-a6bf-53e6-995c-c0e0a2c5f963",
+      "nonfoil": "e8e17026-da0b-5e41-b692-531dee5fb7d5"
+     },
+     "text": "覆诵{1}（当你施放此咒语时，每支付一次覆诵费用，就可以将它复制一次。你可以为每个复制品选择新的目标。）\n反击目标触发式异能或无色咒语。",
+     "type": "瞬间"
+    },
+    {
+     "language": "French",
+     "name": "Consigner en mémoire",
+     "skuIds": {
+      "foil": "bbe1fcd9-0146-508b-9ce7-7f120b03317d",
+      "nonfoil": "b9085b1f-22d7-57ec-9597-4ac3aef13ce9"
+     },
+     "text": "Duplication {1} (Quand vous lancez ce sort, copiez-le pour chaque fois que vous avez payé son coût de duplication. Vous pouvez choisir de nouvelles cibles pour ces copies.)\nContrecarrez une cible, capacité déclenchée ou sort incolore.",
+     "type": "Éphémère"
+    },
+    {
+     "language": "German",
+     "name": "Obhut der Erinnerung",
+     "skuIds": {
+      "foil": "15da167a-a10e-5e64-a447-8b46f71c50bd",
+      "nonfoil": "fcdbd4bb-11df-529b-8bfe-0231471be88a"
+     },
+     "text": "Reproduktion {1} (Wenn du diesen Zauberspruch wirkst, kopiere ihn so oft, wie du seine Reproduktionskosten bezahlst. Du kannst neue Ziele für die Kopien bestimmen.)\nNeutralisiere eine ausgelöste Fähigkeit oder einen farblosen Zauberspruch deiner Wahl.",
+     "type": "Spontanzauber"
+    },
+    {
+     "language": "Italian",
+     "name": "Relegare nel Ricordo",
+     "skuIds": {
+      "foil": "64c9aede-bc24-544b-8c3f-c8f41fdb5e05",
+      "nonfoil": "8aee1fc7-a840-517f-88f4-c3d555a3b0b8"
+     },
+     "text": "Replicare {1} (Quando lanci questa magia, copiala per ogni volta che hai pagato il suo costo di replica. Puoi scegliere nuovi bersagli per le copie.)\nNeutralizza un'abilità innescata o una magia incolore bersaglio.",
+     "type": "Istantaneo"
+    },
+    {
+     "language": "Japanese",
+     "name": "記憶への放逐",
+     "skuIds": {
+      "foil": "3bc05dfa-96f5-59b7-aa9e-29e92d5879f0",
+      "nonfoil": "56df56a1-156d-598f-8f67-334ca9e04ddf"
+     },
+     "text": "複製{1}（あなたがこの呪文を唱えたとき、あなたが複製コストを支払った回数１回につき１回、これをコピーする。それらのコピーの新しい対象を選んでもよい。）\n誘発型能力か無色の呪文である１つを対象とする。それを打ち消す。",
+     "type": "インスタント"
+    },
+    {
+     "language": "Portuguese (Brazil)",
+     "name": "Entregar à Memória",
+     "skuIds": {
+      "foil": "10d21dbb-9c77-527d-a3d0-3d46bb29563b",
+      "nonfoil": "d9438189-e5de-5150-85a0-28e2cd5d292c"
+     },
+     "text": "Replicar {1} (Quando você conjurar esta mágica, faça uma cópia dela por cada vez que tiver pago seu custo de replicação. Você pode escolher novos alvos para as cópias.)\nAnule a habilidade desencadeada ou mágica incolor alvo.",
+     "type": "Mágica Instantânea"
+    },
+    {
+     "language": "Spanish",
+     "name": "Relegar a la memoria",
+     "skuIds": {
+      "foil": "a182c458-81bb-537a-9f4f-e8a304431813",
+      "nonfoil": "fd09122c-4072-52b9-a705-3bb247e0d7cd"
+     },
+     "text": "Reproducir {1}. (Cuando lances este hechizo, cópialo por cada vez que pagaste su coste de reproducir. Puedes elegir nuevos objetivos para las copias.)\nContrarresta la habilidad disparada o el hechizo incoloro objetivo.",
+     "type": "Instantáneo"
+    }
+   ],
+   "identifiers": {
+    "scryfallOracleId": "16c39265-72d9-4c86-a961-8dd38ff9adcd"
+   },
+   "keywords": [
+    "Replicate"
+   ],
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{U}",
+   "manaValue": 1.0,
+   "name": "Consign to Memory",
+   "printings": [
+    "MH3",
+    "SPG"
+   ],
+   "purchaseUrls": {
+    "cardKingdom": "https://mtgjson.com/links/63944f5888eb5753",
+    "cardKingdomFoil": "https://mtgjson.com/links/ebeed27d081bf951",
+    "cardmarket": "https://mtgjson.com/links/e6c3fffb12d738fa",
+    "cardmarketFoil": "https://mtgjson.com/links/5bbd5429e324fe24",
+    "tcgplayer": "https://mtgjson.com/links/d8cb3985d58092ce"
+   },
+   "rulings": [
+    {
+     "date": "2024-06-07",
+     "text": "A copy of a spell can be countered like any other spell, but it must be countered individually. Countering a spell with replicate won't affect the copies."
+    },
+    {
+     "date": "2024-06-07",
+     "text": "Triggered abilities use the word \"when,\" \"whenever,\" or \"at.\" They're often written as \"[Trigger condition], [effect].\" Some keywords (such as prowess) are triggered abilities and will use \"when,\" \"whenever,\" or \"at\" in their reminder text."
+    }
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Replicate {1} (When you cast this spell, copy it for each time you paid its replicate cost. You may choose new targets for the copies.)\nCounter target triggered ability or colorless spell.",
+   "type": "Instant",
+   "types": [
+    "Instant"
+   ]
+  }
+ ],
+ "Spider-Sense": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "convertedManaCost": 2.0,
+   "edhrecRank": 2667,
+   "edhrecSaltiness": 0.33,
+   "firstPrinting": "SPM",
+   "foreignData": [
+    {
+     "language": "French",
+     "name": "Sens d'araignée",
+     "skuIds": {
+      "foil": "9904de7f-a1b0-5779-a2ec-d98b423b28fd",
+      "nonfoil": "03b33a26-a73c-56e5-b74e-4edad32d9af0"
+     },
+     "text": "Lanceur de toile {U} (Vous pouvez lancer ce sort pour {U} si vous renvoyez aussi une créature engagée que vous contrôlez dans la main de son propriétaire.)\nContrecarrez une cible, sort d'éphémère, sort de rituel ou capacité déclenchée."
+    },
+    {
+     "language": "German",
+     "name": "Spinnensinn",
+     "skuIds": {
+      "foil": "a555c598-85c6-5e4c-b18b-77fe70d84060",
+      "nonfoil": "b61ee824-bfd3-5a27-84ec-ab983f864660"
+     },
+     "text": "Netzschuss {U} (Du kannst diesen Zauberspruch für {U} wirken, falls du zusätzlich eine getappte Kreatur, die du kontrollierst, auf die Hand ihres Besitzers zurückbringst.)\nNeutralisiere einen Spontanzauber, eine Hexerei oder eine ausgelöste Fähigkeit deiner Wahl."
+    },
+    {
+     "language": "Italian",
+     "name": "Sensi di Ragno",
+     "skuIds": {
+      "foil": "b25433bf-498d-5fb6-9aad-dd6373809c6b",
+      "nonfoil": "298209e8-291c-5ff3-ade8-07cf9a54f027"
+     },
+     "text": "Lancia-ragnatele {U} (Puoi lanciare questa magia pagando {U} se fai anche tornare una creatura TAPpata che controlli in mano al suo proprietario.)\nNeutralizza una magia istantaneo, magia stregoneria o abilità innescata bersaglio."
+    },
+    {
+     "language": "Japanese",
+     "name": "スパイダーセンス",
+     "skuIds": {
+      "foil": "a820a76d-a26e-590b-8d5a-35b8baad3805",
+      "nonfoil": "80fdaa53-8374-528e-a010-392257d71a90"
+     },
+     "text": "ウェブスリング{U}（あなたがコントロールしていてタップ状態であるクリーチャー１体をオーナーの手札に戻すなら、この呪文を{U}で唱えてもよい。）\nインスタント・呪文やソーサリー・呪文や誘発型能力である１つを対象とする。それを打ち消す。"
+    },
+    {
+     "language": "Spanish",
+     "name": "Sentido arácnido",
+     "skuIds": {
+      "foil": "a4d32f25-6b82-561d-be22-15a564035354",
+      "nonfoil": "f8394920-6701-523d-9c95-5a97a5c81c36"
+     },
+     "text": "Balanceo {U}. (Puedes lanzar este hechizo pagando {U} si también regresas una criatura girada que controlas a la mano de su propietario.)\nContrarresta el hechizo de instantáneo, el hechizo de conjuro o la habilidad disparada objetivo."
+    }
+   ],
+   "identifiers": {
+    "scryfallOracleId": "c4485bf9-e7ff-48b5-a983-02900939ee9d"
+   },
+   "keywords": [
+    "Web-slinging"
+   ],
+   "layout": "normal",
+   "legalities": {
+    "alchemy": "Legal",
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "future": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "standard": "Legal",
+    "standardbrawl": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{1}{U}",
+   "manaValue": 2.0,
+   "name": "Spider-Sense",
+   "printings": [
+    "OM1",
+    "PSPM",
+    "SPM"
+   ],
+   "purchaseUrls": {
+    "cardKingdom": "https://mtgjson.com/links/7b50b013f9777d20",
+    "cardKingdomFoil": "https://mtgjson.com/links/f103ab1ac131bb0a",
+    "cardmarket": "https://mtgjson.com/links/af221ee74bf32bda",
+    "cardmarketFoil": "https://mtgjson.com/links/2a28d636e1f4ddce",
+    "tcgplayer": "https://mtgjson.com/links/07346b01348e83b5"
+   },
+   "rulings": [
+    {
+     "date": "2025-09-19",
+     "text": "If any permanent has an ability that triggers when the permanent you return leaves the battlefield, that ability will be put on the stack after you finish casting the spell, and it will resolve before that spell."
+    },
+    {
+     "date": "2025-09-19",
+     "text": "The creature you return must be tapped at the time you pay costs, but doesn't necessarily need to be tapped before you start casting the spell. For example, if you tap a creature with a mana ability to pay part of the spell's web-slinging cost, you could also return that creature to your hand to pay the cost."
+    },
+    {
+     "date": "2025-09-19",
+     "text": "Triggered abilities use the words \"when,\" \"whenever,\" or \"at.\" They're often written as \"[Trigger condition], [effect].\" Some keyword abilities (such as prowess) are triggered abilities and will have \"when,\" \"whenever,\" or \"at the beginning of\" in their reminder text."
+    },
+    {
+     "date": "2025-09-19",
+     "text": "Web-slinging represents an alternative cost. If another effect allows you to play a card for a different alternative cost, including \"without paying its mana cost,\" you can't also choose to pay its web-slinging cost. If any additional costs from other sources are applied, you must pay those."
+    },
+    {
+     "date": "2025-09-19",
+     "text": "You must follow all normal timing rules when casting a spell with web-slinging. For creatures, that usually means you must cast it during a main phase of your turn while the stack is empty."
+    }
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Web-slinging {U} (You may cast this spell for {U} if you also return a tapped creature you control to its owner's hand.)\nCounter target instant spell, sorcery spell, or triggered ability.",
+   "type": "Instant",
+   "types": [
+    "Instant"
+   ]
+  }
+ ],
+ "Mana Tithe": [
+  {
+   "colorIdentity": [
+    "W"
+   ],
+   "colors": [
+    "W"
+   ],
+   "convertedManaCost": 1.0,
+   "edhrecRank": 2120,
+   "edhrecSaltiness": 0.62,
+   "firstPrinting": "PLC",
+   "foreignData": [
+    {
+     "language": "Chinese Simplified",
+     "name": "魔力什一税",
+     "skuIds": {
+      "etched": "eec6953d-b736-5758-a7f8-806573d18134",
+      "foil": "eadbe8b0-e2f8-59b9-8519-8d7136be7ed8",
+      "nonfoil": "8ac2894d-3b9f-5dba-b930-dd99a59f97bb"
+     },
+     "text": "除非目标咒语的操控者支付{1}，否则反击之。",
+     "type": "瞬间"
+    },
+    {
+     "language": "Chinese Traditional",
+     "name": "魔力什一稅",
+     "skuIds": {
+      "etched": "975da8ac-5dbd-5eea-8147-30d1ec8534a1",
+      "foil": "8519384e-3abe-529c-8702-14381d2263df",
+      "nonfoil": "32a51f8f-1f36-5bfd-8609-6d6609dcecdb"
+     },
+     "text": "除非目標咒語的操控者支付{1}，否則反擊之。",
+     "type": "瞬間"
+    },
+    {
+     "language": "French",
+     "name": "Dîme de mana",
+     "skuIds": {
+      "etched": "e37ef98e-fea3-52ad-939a-23d6ca8c1839",
+      "foil": "2ed49b93-4e54-5cbc-a611-c52139cfd17c",
+      "nonfoil": "b74db9d0-855e-59c5-984c-c98de3305061"
+     },
+     "text": "Contrecarrez un sort ciblé à moins que son contrôleur ne paie {1}.",
+     "type": "Éphémère"
+    },
+    {
+     "language": "German",
+     "name": "Manazehnt",
+     "skuIds": {
+      "etched": "c20e4ef8-4e39-54b5-8d59-6d48102fbf8b",
+      "foil": "796a4ecc-10d0-5c1a-a510-d6bbaa7c35b0",
+      "nonfoil": "eaa820ff-93d8-5cb1-bc80-346cf1fa6751"
+     },
+     "text": "Neutralisiere einen Zauberspruch deiner Wahl, es sei denn, sein Beherrscher bezahlt {1}.",
+     "type": "Spontanzauber"
+    },
+    {
+     "language": "Italian",
+     "name": "Tributo di Mana",
+     "skuIds": {
+      "etched": "8a6970d5-2cad-52bc-a8a9-fa1b5fa8d6bc",
+      "foil": "800df7f9-27a4-55f6-82d0-cab84983d7af",
+      "nonfoil": "e24a40e6-18ad-5d99-9711-83b048fd8a4b"
+     },
+     "text": "Neutralizza una magia bersaglio a meno che il suo controllore non paghi {1}.",
+     "type": "Istantaneo"
+    },
+    {
+     "language": "Japanese",
+     "name": "マナの税収",
+     "skuIds": {
+      "etched": "824d3da1-ae03-55e5-b5b2-3fd1d62b61f5",
+      "foil": "1131bc85-e07d-539a-8876-34e3b9c62ef8",
+      "nonfoil": "dfc688ce-1c8f-5144-a25e-dcbe50271ce3"
+     },
+     "text": "呪文１つを対象とする。それのコントローラーが{1}を支払わないかぎり、それを打ち消す。",
+     "type": "インスタント"
+    },
+    {
+     "language": "Korean",
+     "name": "마나 십일조",
+     "skuIds": {
+      "etched": "25300e1b-7d90-595f-8d0a-77a608053bef",
+      "foil": "5a3867ed-3763-5b7f-8ed7-86321aba169a",
+      "nonfoil": "39b4ecdf-55e8-5794-b50f-f57bbc627223"
+     },
+     "text": "주문을 목표로 정한다. 그 주문의 조종자가 {1}을 지불하지 않으면 그 주문을 무효화한다.",
+     "type": "순간마법"
+    },
+    {
+     "language": "Portuguese (Brazil)",
+     "name": "Dízimo de Mana",
+     "skuIds": {
+      "etched": "08e8e13a-71fc-5492-8057-418cb38ea5de",
+      "foil": "56405779-8129-5c5e-b521-9e3d3fa7f23e",
+      "nonfoil": "609ed1c2-bbc7-5863-bd60-0a25a463f4a8"
+     },
+     "text": "Anule a mágica alvo, a menos que seu controlador pague {1}.",
+     "type": "Mágica Instantânea"
+    },
+    {
+     "language": "Russian",
+     "name": "Мановый Налог",
+     "skuIds": {
+      "etched": "42e5420b-7d73-5d54-adfa-cd6866c03786",
+      "foil": "a84b782f-d67f-5c01-9f22-233bc0c4f2d5",
+      "nonfoil": "9a04015b-6a5b-5d16-b8ad-b4d959fab875"
+     },
+     "text": "Отмените целевое заклинание, если только контролирующий его игрок не заплатит {1}.",
+     "type": "Мгновенное заклинание"
+    },
+    {
+     "language": "Spanish",
+     "name": "Diezmo de maná",
+     "skuIds": {
+      "etched": "bba0c7a1-2f86-584d-94ea-2317abd3b70b",
+      "foil": "e6920c35-a57f-541b-bad0-1699b3a893ce",
+      "nonfoil": "faebc99e-fb6e-5ac6-9fe4-bf197fc846e9"
+     },
+     "text": "Contrarresta el hechizo objetivo a menos que su controlador pague {1}.",
+     "type": "Instantáneo"
+    }
+   ],
+   "identifiers": {
+    "scryfallOracleId": "948217ac-289e-455f-8c7c-519aa75fa345"
+   },
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pauper": "Legal",
+    "paupercommander": "Legal",
+    "predh": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{W}",
+   "manaValue": 1.0,
+   "name": "Mana Tithe",
+   "printings": [
+    "P08",
+    "PLC",
+    "PLST",
+    "PRM",
+    "STA",
+    "TSR"
+   ],
+   "purchaseUrls": {
+    "cardKingdom": "https://mtgjson.com/links/f24bd29b4d1110f4",
+    "cardKingdomEtched": "https://mtgjson.com/links/1df82f391cadd685",
+    "cardKingdomFoil": "https://mtgjson.com/links/d57f979e7da8fdca",
+    "cardmarket": "https://mtgjson.com/links/a8d30aaf1e7e5083",
+    "cardmarketFoil": "https://mtgjson.com/links/591cf5e3793be295",
+    "tcgplayer": "https://mtgjson.com/links/79d2243fffaec40b",
+    "tcgplayerEtched": "https://mtgjson.com/links/0dd86febef7e2798"
+   },
+   "rulings": [
+    {
+     "date": "2004-10-04",
+     "text": "The payment is optional."
+    }
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Counter target spell unless its controller pays {1}.",
+   "type": "Instant",
+   "types": [
+    "Instant"
+   ]
+  }
+ ],
+ "Liliana of the Veil": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "convertedManaCost": 3.0,
+   "edhrecRank": 3042,
+   "edhrecSaltiness": 0.88,
+   "firstPrinting": "ISD",
+   "foreignData": [
+    {
+     "language": "Chinese Simplified",
+     "name": "面纱的莉莲娜",
+     "skuIds": {
+      "foil": "b2b4b968-3ba7-5199-8d19-620701edcbd3",
+      "nonfoil": "a5691dab-9f65-56c5-b232-e328eaee45ff"
+     },
+     "text": "+1：每位牌手各弃一张牌。\n-2：目标牌手牺牲一个生物。\n-6：将由目标牌手操控的所有永久物分成两堆。 该牌手选择其中的一堆，并牺牲该堆永久物。",
+     "type": "鹏洛客～莉莲娜"
+    },
+    {
+     "language": "Chinese Traditional",
+     "name": "面紗的莉蓮娜",
+     "skuIds": {
+      "foil": "b0d8330c-9df1-548d-842b-17bf03e56245",
+      "nonfoil": "cb812c88-7aba-5f82-a403-f6c524f1dce1"
+     },
+     "text": "+1：每位玩家各棄一張牌。\n-2：目標玩家犧牲一個生物。\n-6：將由目標玩家操控的所有永久物分成兩堆。 該玩家選擇其中的一堆，並犧牲該堆永久物。",
+     "type": "鵬洛客～莉蓮娜"
+    },
+    {
+     "language": "French",
+     "name": "Liliana du voile",
+     "skuIds": {
+      "foil": "44dd12d1-8313-585d-b3c8-5533df93f923",
+      "nonfoil": "1ba53a00-aa80-51e2-b8ea-69547c43cc49"
+     },
+     "text": "+1 : Chaque joueur se défausse d'une carte.\n-2 : Le joueur ciblé sacrifie une créature.\n-6 : Séparez tous les permanents que le joueur ciblé contrôle en deux tas. Ce joueur sacrifie tous les permanents dans le tas de son choix.",
+     "type": "Planeswalker : Liliana"
+    },
+    {
+     "language": "German",
+     "name": "Liliana mit Schleier",
+     "skuIds": {
+      "foil": "cc5afb76-2900-5bea-bf5c-980ddcfd0261",
+      "nonfoil": "05c7f2c1-0931-5e89-a4db-4dda8eaff112"
+     },
+     "text": "+1: Jeder Spieler wirft eine Karte aus seiner Hand ab.\n-2: Ein Spieler deiner Wahl opfert eine Kreatur.\n-6: Teile alle bleibenden Karten, die ein Spieler deiner Wahl kontrolliert, auf zwei Stapel auf. Dieser Spieler opfert alle bleibenden Karten in einem der Stapel, den er bestimmt.",
+     "type": "Planeswalker — Liliana"
+    },
+    {
+     "language": "Italian",
+     "name": "Liliana del Velo",
+     "skuIds": {
+      "foil": "18173fb1-b04a-51f1-8b79-864daf541fb9",
+      "nonfoil": "a5e3395a-17c7-5642-86fe-9778698c1b84"
+     },
+     "text": "+1: Ogni giocatore scarta una carta.\n-2: Un giocatore bersaglio sacrifica una creatura.\n-6: Separa in due pile tutti i permanenti controllati da un giocatore bersaglio. Quel giocatore sacrifica tutti i permanenti nella pila a sua scelta.",
+     "type": "Planeswalker — Liliana"
+    },
+    {
+     "language": "Japanese",
+     "name": "ヴェールのリリアナ",
+     "skuIds": {
+      "foil": "d08a7937-7c12-5944-a66b-73ed68f1d95f",
+      "nonfoil": "6f072f25-2eed-5086-a98e-b5c852931a54"
+     },
+     "text": "+1:各プレイヤーはカードを１枚捨てる。\n-2:プレイヤー１人を対象とする。そのプレイヤーはクリーチャーを１体生け贄に捧げる。\n-6: プレイヤー１人を対象とし、そのプレイヤーがコントロールするすべてのパーマネントを２つの束に分ける。 そのプレイヤーは束を１つ選び、その束にあるすべてのパーマネントを生け贄に捧げる。",
+     "type": "プレインズウォーカー — リリアナ"
+    },
+    {
+     "language": "Korean",
+     "name": "베일의 릴리아나",
+     "skuIds": {
+      "foil": "d2c0d0d8-53a1-5f06-a0ec-f44192ccde8f",
+      "nonfoil": "8fa7652d-2a9f-5c99-b05c-98a55279db05"
+     },
+     "text": "+1: 각 플레이어는 카드 한 장씩을 버린다.-2: 플레이어 한 명을 목표로 정한다. 그 플레이어는 생물 한 개를 희생한다.-6: 플레이어 한 명을 목표로 정한다. 그 플레이어가 조종하는 모든 지속물을 두 더미로 나눈다. 그 플레이어는 그 중 한 더미를 선택해서 그 더미에 있는 모든 지속물을 희생한다.",
+     "type": "플레인즈워커 — 릴리아나"
+    },
+    {
+     "language": "Portuguese (Brazil)",
+     "name": "Liliana do Véu",
+     "skuIds": {
+      "foil": "a7b55f2b-b008-5f2d-b25c-0fff75445852",
+      "nonfoil": "4e09b422-1500-59e8-9e02-b8424f761948"
+     },
+     "text": "+1: Cada jogador descarta um card.\n-2: O jogador alvo sacrifica uma criatura.\n-6: Separe todas as permanentes que o jogador alvo controla em dois montes. Aquele jogador sacrifica todas as permanentes no monte à escolha dele.",
+     "type": "Planeswalker — Liliana"
+    },
+    {
+     "language": "Russian",
+     "name": "Лилиана с Завесой",
+     "skuIds": {
+      "foil": "7ade580a-4e47-539d-8e72-47239493a0e7",
+      "nonfoil": "e9f986ca-b184-510c-aec2-999d7c4e0471"
+     },
+     "text": "+1: каждый игрок сбрасывает карту.\n-2: целевой игрок приносит в жертву существо.\n-6: разделите все перманенты под контролем целевого игрока на две стопки. Тот игрок приносит в жертву все перманенты в стопке по его выбору.",
+     "type": "Planeswalker — Лилиана"
+    },
+    {
+     "language": "Spanish",
+     "name": "Liliana del Velo",
+     "skuIds": {
+      "foil": "3a403e74-2ba5-5af4-8201-a807f145b709",
+      "nonfoil": "89bad454-322f-5adc-8576-755136277811"
+     },
+     "text": "+1: Cada jugador descarta una carta.\n-2: El jugador objetivo sacrifica una criatura.\n-6: Separa todos los permanentes que controla el jugador objetivo en dos montones. Ese jugador sacrifica todos los permanentes en un montón de su elección.",
+     "type": "Planeswalker — Liliana"
+    }
+   ],
+   "identifiers": {
+    "scryfallOracleId": "0ba134d8-ee7d-48ec-8dc6-57942b8e9261"
+   },
+   "layout": "normal",
+   "leadershipSkills": {
+    "brawl": false,
+    "commander": false,
+    "oathbreaker": true,
+    "pauper_commander": false,
+    "predh": false
+   },
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "loyalty": "3",
+   "manaCost": "{1}{B}{B}",
+   "manaValue": 3.0,
+   "name": "Liliana of the Veil",
+   "printings": [
+    "DMU",
+    "INR",
+    "ISD",
+    "MM3",
+    "PDMU",
+    "PPRO",
+    "PRM",
+    "PUMA",
+    "PWCS",
+    "UMA"
+   ],
+   "purchaseUrls": {
+    "cardKingdom": "https://mtgjson.com/links/e060bcd0a7c8c7a0",
+    "cardKingdomFoil": "https://mtgjson.com/links/6f07fb60bc34a9ea",
+    "cardmarket": "https://mtgjson.com/links/5ec11ba30e015051",
+    "cardmarketFoil": "https://mtgjson.com/links/774670f149e7febf",
+    "tcgplayer": "https://mtgjson.com/links/528d809549655a94"
+   },
+   "rulings": [
+    {
+     "date": "2022-09-09",
+     "text": "A pile can be empty. If the player chooses an empty pile, no permanents will be sacrificed."
+    },
+    {
+     "date": "2022-09-09",
+     "text": "When Liliana’s first ability resolves, first the player whose turn it is chooses a card in hand without revealing it, then each other player in turn order does the same. Then all the chosen cards are discarded at the same time."
+    },
+    {
+     "date": "2022-09-09",
+     "text": "When Liliana’s third ability resolves, you put each permanent the player controls into one of the two piles. For example, you could put a creature into one pile and an Aura enchanting that creature into the other pile."
+    },
+    {
+     "date": "2022-09-09",
+     "text": "You can activate Liliana’s first ability even if some or all players will be unable to discard a card."
+    }
+   ],
+   "subtypes": [
+    "Liliana"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "text": "[+1]: Each player discards a card.\n[−2]: Target player sacrifices a creature.\n[−6]: Separate all permanents target player controls into two piles. That player sacrifices all permanents in the pile of their choice.",
+   "type": "Legendary Planeswalker — Liliana",
+   "types": [
+    "Planeswalker"
+   ]
+  }
  ]
 }

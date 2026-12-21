@@ -43,6 +43,7 @@ python mtg.py deck-sim --format "Duel Commander" --deck list.txt --policy both -
 | `--swap 'OUT -> IN'` | A variant. Repeat it for several. Each swap goes into the same library slot, so every variant sees the same shuffles |
 | `--policy` | `greedy` taps out every turn. `hold` keeps counter mana up once a threat is down. `plan` weighs each cast against what holding an answer is worth on their next turn. `both` runs greedy and hold; `all` runs all three |
 | `--hold-weight` | `plan` only. How much a held answer counts against casting now. 1 by default; a comma list sweeps it (`0.5,1,1.5,2`). At 0 the planner plays exactly like greedy |
+| `--one-layer` | The 2.6.0 response window: one counter per spell, no counter wars, no protection spells. For comparing old and new on the same seeds |
 | `--opponents-plan` | The opponents use the planner too, so control pilots keep their counters up |
 | `--respect-deadpool` | Against a Deadpool commander still in the command zone, hold creatures of 3+ mana and play control. Off by default: on a Kefka list it lost 28% → 12% against Deadpool (2026-12-20) |
 | `--goldfish` | No opponent. Reports mulligans, land drops, threat timing and the commander on curve |
@@ -74,7 +75,8 @@ Models:
 - London mulligan, keeping 2 to 5 lands with a cheap spell.
 - Land entry rules read from oracle text: shocks, fetches, checklands, fastlands, pathways, MDFCs, bouncelands.
 - Commander tax.
-- A response window on every spell, with counters' real restrictions (mana value, colour, "not cast from its owner's hand", soft counters the caster can pay for).
+- A stack on every spell: both players answer in turn until both pass, so counters get countered. Counters keep their real restrictions (mana value, colour, "not cast from its owner's hand", colourless only, only spells that target your permanents). Soft counters are paid at resolution if the controller can. "Can't be countered" is honoured.
+- Protection cast in response: Veil of Summer, Surge of Salvation, Flare of Fortitude, phasing (Slip Out the Back, Galadriel's Dismissal), protection from a colour (Reverent Mantra, Brave the Elements). Removal locks its target when cast and fizzles if the target turned illegal.
 - Instant removal before combat and at the end step, and sweepers when they kill more of the opponent's board.
 - Evoke and pitch costs, delve, and "costs {N} less" clauses.
 - Simple combat with evasion, deathtouch, lifelink and monarch.
@@ -85,8 +87,9 @@ Doesn't model:
 - Sideboarded games: it plays game 1 only.
 - Multiplayer.
 - Partner commanders.
-- Counter wars past one layer. So the planner can't hold a counter to protect our own spell.
-- The planner weighs stopping their next spell, never the damage taken while holding.
+- Holding a counter on purpose to protect our own spell. The stack will use leftover mana to fight for it, but the planner doesn't plan for that.
+- Responses to activated and triggered abilities beyond Stifle-style trigger counters on Kefka.
+- Player hexproof (Veil stops targeted discard in real games; here it doesn't).
 - Combat tricks and bluffs.
 - Opposing combo kills, and Uro or Phlage escape loops. Win rates against combo and control decks come out too high because of this.
 
@@ -109,6 +112,9 @@ plain permanent. Read the traces when a result looks odd.
   much and lost wins. Greedy stays the default until a list shows `plan`
   winning more. The new lines (mana left up, answers used, end-step flash
   plays) show what a policy changed.
+- **2.7.0 changed every matchup number.** The stack and the planner's
+  damage term moved the Kefka field about 1 point. Don't compare a 2.7.0
+  run with a 2.6.0 one; rerun both variants, or pass `--one-layer`.
 - **Goldfish land and mulligan numbers are the most reliable output**, because they
   depend on the fewest heuristics. Matchup numbers depend on the most.
 
@@ -125,3 +131,8 @@ a number from it:
 - The planner keeps Wash Away up against a castable Deadpool, taps out when
   nothing it holds can hit, reserves {3} for the Deadpool sacrifice, and at
   hold weight 0 plays greedy's games exactly.
+- The planner deploys a blocker instead of holding when holding gets us
+  killed.
+- Counter wars, Veil of Summer, Surge of Salvation, Rebuff the Wicked,
+  phasing, uncounterable removal and soft counters each have a fixed
+  position. Nobody answers a stack that's already going their way.
