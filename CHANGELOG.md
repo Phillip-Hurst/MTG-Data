@@ -1,5 +1,36 @@
 # Changelog
 
+## 2.7.2 - 2026-12-21
+
+deck-sim fixes from the Kefka candidate tests, and six more cards.
+
+- **Card names.** A card's own name now wins over another card's face name.
+  MTGJSON's Secrets of Strixhaven prepare cards carry Lightning Bolt and
+  Swords to Plowshares as faces, and sort ahead of them, so a refreshed
+  card cache played Lightning Bolt as Emeritus of Conflict. 13 names
+  collided; 2 of them (Bolt, and Swords at 117 copies) are in the Duel
+  Commander pools.
+- **Sweepers kill by the option they paid for.** `try_sweeper`'s `dies()`
+  was called after its loop and read the last option weighed: Toxic Deluge
+  killed toughness 5 or less whatever X it paid, and Fire Magic always
+  killed as if kicked twice. The pyproject note on B023 says so.
+- **Brainstorm** was never cast (no window picked it up) and, when it was,
+  drew 1. It now draws 3 and puts back the 2 least useful cards, better one
+  on top. It's cast at the opponent's end step with spare mana, or on our
+  turn with no land in hand.
+- **Flow State** had both the look tag and the Ponder branch, so it always
+  took 2. It takes 1, or 2 with an instant and a sorcery in the graveyard.
+- **Starting Town** enters untapped on its controller's first three turns.
+- **New cards:** Change the Equation (both modes, which also lets the
+  opponents' copies counter Kefka), Narset's Reversal (returns an instant
+  or sorcery to hand; the copy isn't modelled), Appetite for Brains,
+  Strategic Betrayal, Extinction Event, Collective Brutality (escalates
+  with a spare card: kill a toughness 2, take an instant or sorcery,
+  drain 2).
+- The land-light cantrip loop checks a card is still in hand, since
+  Brainstorm can put one back.
+- 13 new tests, 558 in all. 12 of them fail on 2.7.1.
+
 ## 2.7.1 - 2026-12-21
 
 Discard plays by its own text, and deck-sim plays three new cards.

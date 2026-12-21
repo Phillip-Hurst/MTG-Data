@@ -68,8 +68,9 @@ class Index:
     def __init__(self, atomic):
         self.atomic = atomic
         self.by_norm = {}
-        for key, faces in atomic.items():
+        for key in atomic:  # a card's own name wins over another card's face name (Lightning Bolt, Swords)
             self.by_norm.setdefault(norm(key), key)
+        for key, faces in atomic.items():
             if " // " in key:
                 self.by_norm.setdefault(norm(key.split(" // ")[0]), key)
                 self.by_norm.setdefault(norm(key.replace(" // ", "/")), key)

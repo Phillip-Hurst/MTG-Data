@@ -62,6 +62,9 @@ ignore = [
 # The game engine is a port of the script the method was validated on (2026-12-18).
 # Its closures are called inside the loop iteration that defines them, and `l` is
 # a land throughout. Kept as validated rather than restyled under a release.
+# B023 bit once: try_sweeper's dies() was called after its loop and killed by the last
+# option weighed (fixed in 2.7.2 by binding dmg). A closure used after its loop binds its
+# loop variables as defaults.
 "src/mtg_data/sim/engine.py" = ["E501", "E741", "E731", "B023", "SIM102", "SIM103", "SIM110"]
 # HTML fixtures are pasted whole, and each section imports what it tests.
 "tests/test_duel_commander.py" = ["E501", "E402"]  # fixtures are read inline; the files are tiny and short-lived

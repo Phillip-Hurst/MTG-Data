@@ -130,6 +130,8 @@ def land_info(f, ident):
         info["e"] = "slow"
     elif "three or more other Islands" in t:
         info["e"] = "sanctuary"
+    elif "first, second, or third turn of the game" in t:
+        info["e"] = "early3"
     else:
         m = re.search(r"enters tapped unless you control an? (\w+)(?: or an? (\w+))?", t)
         if m:
@@ -414,6 +416,10 @@ def build_card(name, ident):
         c["reduce"] = ("1", "for each artifact you control")
     if "sacrifice it unless it escaped" in t:
         c["sac_unless_escaped"] = True
+    if c["face"] == "Collective Brutality":
+        c["roles"] = {"discard"}
+        c.pop("removal", None)
+        c["brutality"] = True
     if c["creature"] or c["pw"] or (not c["roles"] and not c["inst_sorc"]):
         c["roles"].add("threat")
     return c
@@ -423,7 +429,13 @@ OVR = {
     "Daze": dict(free_island=True, counter=dict(soft=1), roles={"counter"}),
     "Reprieve": dict(counter={}, roles={"counter"}),
     "Preordain": dict(roles={"draw"}),
-    "Brainstorm": dict(draw=1),
+    "Brainstorm": dict(draw=None, roles={"draw"}),
+    "Flow State": dict(look=None, roles={"draw"}),
+    "Change the Equation": dict(counter=dict(mvmax=2, rg6=True), roles={"counter"}),
+    "Narset's Reversal": dict(counter=dict(types=("Instant", "Sorcery")), roles={"counter"}),
+    "Appetite for Brains": dict(discard="choose", discard_filter="mv4", discard_exile=True, roles={"discard"}),
+    "Strategic Betrayal": dict(removal=dict(kind="edict"), gy_exile_all=True, roles={"removal"}),
+    "Extinction Event": dict(roles={"sweeper"}),
     "Galvanic Discharge": dict(removal=dict(kind="damage", n=3), roles={"removal"}),
     "March of Otherworldly Light": dict(removal=dict(kind="exile", mvmax=3), roles={"removal"}),
     "Oust": dict(removal=dict(kind="exile"), roles={"removal"}),
@@ -608,8 +620,12 @@ def discard_ok(c, flt):
         return bool(c["creature"] or is_artifact(c))
     if flt == "mv3":
         return (c.get("mv") or 0) <= 3
+    if flt == "mv4":
+        return (c.get("mv") or 0) >= 4
     if flt == "noncreature":
         return not c["creature"]
+    if flt == "instsorc":
+        return "Instant" in c["types"] or "Sorcery" in c["types"]
     if flt == "nonartifact":
         return not is_artifact(c)
     return True
@@ -720,6 +736,10 @@ def counter_legal(k, spell, caster, from_cmd, caster_srcs_left):
     if k.get("legendary") and not c["legendary"]:
         return False
     if "mv" in k and c["mv"] != k["mv"]:
+        return False
+    if "mvmax" in k and not (
+        c["mv"] <= k["mvmax"] or (k.get("rg6") and set(c["colors"]) & {"R", "G"} and c["mv"] <= 6)
+    ):
         return False
     if k.get("color") and k["color"] not in c["colors"]:
         return False
@@ -935,6 +955,8 @@ class Game:
                         opts.append((c, info, "untapped" if len(P.lands) <= 2 else "tapped", 0, None))
                     elif e == "slow":
                         opts.append((c, info, "untapped" if len(P.lands) >= 2 else "tapped", 0, None))
+                    elif e == "early3":
+                        opts.append((c, info, "untapped" if P.turn <= 3 else "tapped", 0, None))
                     elif e == "sanctuary":
                         opts.append((c, info, "untapped" if types.count("Island") >= 3 else "tapped", 0, None))
                     elif e == "check":
@@ -1884,6 +1906,36 @@ class Game:
                 P.hand.remove(w)
                 P.gy.append(w)
 
+    def brutality(s, P, V, c):
+        """Collective Brutality, escalated by discarding our least useful card when we have one worth pitching.
+        Modes in order of value: kill a toughness-2 creature, take an instant or sorcery, drain 2."""
+        modes = []
+        t = s.removal_target(P, V, dict(c, removal=dict(kind="shrink", n=2)))
+        if t is not None:
+            modes.append(("kill", threat_value(t["card"], t["cmd"]) if not t["token"] else t["p"] + 1, t))
+        if any(discard_ok(x, "instsorc") for x in V.hand):
+            modes.append(("take", 3, None))
+        modes.append(("drain", 1.5, None))
+        modes.sort(key=lambda m: -m[1])
+        chosen = [modes[0]]
+        spare = sorted([x for x in P.hand if x is not P.cmd], key=lambda x: card_value(P, x))
+        for m in modes[1:]:
+            if spare and card_value(P, spare[0]) <= 2 and m[1] >= 1.5:
+                w = spare.pop(0)
+                P.hand.remove(w)
+                P.gy.append(w)
+                chosen.append(m)
+        for name, _, t in chosen:
+            if name == "kill" and t in V.board:
+                if not (s.stack_fights and isinstance(V, Player) and s.shielded(V, t, c, "shrink")):
+                    s.kill(V, t)
+            elif name == "take":
+                s.take_card(V, P, "instsorc")
+            elif name == "drain":
+                V.life -= 2
+                P.life += 2
+        P.stats["brutality_modes"] += len(chosen)
+
     def take_card(s, V, P, flt=None, exile=False):
         """P makes V discard (or exile) their best nonland card the spell's restriction allows."""
         nl = [c for c in V.hand if discard_ok(c, flt)]
@@ -2107,7 +2159,7 @@ class Game:
             if from_cmd:
                 P.cmd_zone = True
                 s.m[f"{P.name}_cmd_countered"] = 1
-            elif k["face"] in ("Remand", "Reprieve"):
+            elif k["face"] in ("Remand", "Reprieve", "Narset's Reversal"):
                 P.hand.append(c)
             elif k["face"] == "Strix Serenade":
                 P.gy.append(c)
@@ -2145,6 +2197,8 @@ class Game:
                 options = [(0, 99)]
             elif c["face"] == "Wrath of the Skies":
                 options = [(2, "mv2")]
+            elif c["face"] == "Extinction Event":
+                options = [(0, "odd"), (0, "even")]
             else:
                 m = re.search(r"deals (\d+) damage to each creature", c["text"])
                 if m:
@@ -2156,26 +2210,34 @@ class Game:
                 if not r:
                     continue
 
-                def dies(b):
+                def dies(b, dmg=dmg):
                     if not b["card"]["creature"]:
                         return False
                     if dmg == "mv2":
                         return b["card"]["mv"] <= 2
+                    if dmg in ("odd", "even"):
+                        return b["card"]["mv"] % 2 == (1 if dmg == "odd" else 0)
                     return b["t"] <= dmg
 
                 gain = sum(bval(b) for b in opp.board if dies(b)) - sum(bval(b) for b in P.board if dies(b))
                 if gain >= 4 and (best is None or gain > best[0]):
-                    best = (gain, c, r, dies, life)
+                    best = (gain, c, r, dies, life, dmg)
         if best is None:
             return srcs
-        gain, c, r, dies, life = best
+        gain, c, r, dies, life, dmg = best
         srcs = spend(srcs, r[0])
         P.life -= r[1] + life
         P.hand.remove(c)
         P.gy.append(c)
         s.say(P.name, "casts sweeper", c["face"])
         P.untapped = srcs
-        kind = "destroy" if dmg in (99, "mv2") else ("shrink" if c["face"] == "Toxic Deluge" else "damage")
+        kind = (
+            "destroy"
+            if dmg in (99, "mv2")
+            else "exile"
+            if dmg in ("odd", "even")
+            else ("shrink" if c["face"] == "Toxic Deluge" else "damage")
+        )
         k = s.fight(P, c, False, gain if s.stack_fights else 6, sweep=dies, sweep_kind=kind)
         srcs = P.untapped
         if k is not None:
@@ -2259,6 +2321,11 @@ class Game:
                 P.gy.append(c)
             return
         P.gy.append(c)
+        if c.get("brutality"):
+            s.brutality(P, opp, c)
+        if c.get("gy_exile_all") and opp.gy:
+            opp.exile += opp.gy
+            opp.gy = []
         if c.get("discard") == "choose":
             s.take_card(opp, P, c.get("discard_filter"), c.get("discard_exile", False))
             if c.get("gy_exile") == "ac":
@@ -2289,7 +2356,24 @@ class Game:
             P.hand += seen[:k]
             P.lib += seen[k:]
         nm = c["face"]
-        if nm in ("Ponder", "Preordain", "Expressive Iteration", "Flow State"):
+        if nm == "Flow State":
+            gy = [x for x in P.gy if x is not c]
+            both = any("Instant" in x["types"] for x in gy) and any("Sorcery" in x["types"] for x in gy)
+            seen = [P.lib.pop(0) for _ in range(min(3, len(P.lib)))]
+            seen.sort(key=lambda x: -card_value(P, x))
+            k = 2 if both else 1
+            P.hand += seen[:k]
+            P.lib += seen[k:]
+            P.stats["flow_state_two" if both else "flow_state_one"] += 1
+        elif nm == "Brainstorm":
+            P.draw(3, opp)
+            real = [x for x in P.hand if x.get("face") != "Stolen card" and x is not P.cmd]
+            back = sorted(real, key=lambda x: card_value(P, x))[:2]
+            for x in back:
+                P.hand.remove(x)
+            P.lib[:0] = sorted(back, key=lambda x: -card_value(P, x))  # the better one on top
+            P.stats["brainstorm_lands_back"] += sum(1 for x in back if x["land"])
+        elif nm in ("Ponder", "Preordain", "Expressive Iteration"):
             seen = [P.lib.pop(0) for _ in range(min(3, len(P.lib)))]
             seen.sort(key=lambda x: -card_value(P, x))
             P.hand.append(seen[0])
@@ -2476,7 +2560,11 @@ class Game:
         # land-light: cantrip first
         if not any(c["land"] or c["mdfc"] for c in P.hand):
             for c in list(P.hand):
-                if c["face"] in ("Gitaxian Probe", "Ponder", "Preordain") and castable(P, c, P.untapped):
+                if (
+                    c in P.hand
+                    and c["face"] in ("Gitaxian Probe", "Ponder", "Preordain", "Brainstorm")
+                    and castable(P, c, P.untapped)
+                ):
                     P.untapped, _ = s.cast(P, c, P.untapped, opp)
         s.play_land(P, opp)
         P.untapped = P.sources() if True else P.untapped
@@ -2485,6 +2573,15 @@ class Game:
         for _ in range(8):
             opts = [c for c in s.proactive(P) if castable(P, c, srcs, from_cmd=(c is P.cmd))]
             opts = [c for c in opts if not (c.get("discard") and not opp.hand)]
+            opts = [
+                c
+                for c in opts
+                if not (
+                    c.get("brutality")
+                    and len(opp.hand) < 3
+                    and s.removal_target(P, opp, dict(c, removal=dict(kind="shrink", n=2))) is None
+                )
+            ]
             opts = [
                 c
                 for c in opts
@@ -2684,7 +2781,7 @@ class Game:
                 and (
                     c["creature"]
                     or c["face"]
-                    in ("Siphon Insight", "Sauron's Ransom", "Consult the Star Charts", "Vivi's Persistence")
+                    in ("Siphon Insight", "Sauron's Ransom", "Consult the Star Charts", "Vivi's Persistence", "Brainstorm")
                 )
                 and "counter" not in c["roles"]
             ],

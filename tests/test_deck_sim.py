@@ -885,3 +885,161 @@ def test_thoughtseize_is_unrestricted():
     _hand(g, g.op, "Eddymurk Crab", "Island")
     g.resolve(g.us, engine.card_for("Thoughtseize", "B"), g.op)
     assert [c["face"] for c in g.op.gy] == ["Eddymurk Crab"]
+
+
+# ------------------------------------------- 2.7.2: card names, sweepers, Brainstorm, Flow State, new cards
+
+
+def _bf(name, ident="UBRG", p=None, t=None, cmd=False):
+    c = engine.card_for(name, ident)
+    return dict(
+        card=c,
+        p=c["p"] if p is None else p,
+        t=c["tough"] if t is None else t,
+        kw=set(c["kw"]),
+        token=False,
+        cmd=cmd,
+        sick=False,
+    )
+
+
+def test_a_cards_own_name_wins_over_another_cards_face():
+    # Secrets of Strixhaven prepare cards have Lightning Bolt (and Swords to Plowshares) as a face name, and
+    # MTGJSON sorts "Emeritus of Conflict // Lightning Bolt" ahead of "Lightning Bolt"
+    order = ["Emeritus of Conflict // Lightning Bolt", "Lightning Bolt", "Fell the Profane // Fell Mire"]
+    idx = cardpool.Index({k: ATOMIC[k] for k in order})
+    assert idx.resolve("Lightning Bolt") == "Lightning Bolt"
+    assert idx.resolve("Emeritus of Conflict") == "Emeritus of Conflict // Lightning Bolt"
+    assert idx.resolve("Fell the Profane") == "Fell the Profane // Fell Mire"
+
+
+def test_brainstorm_draws_three_and_puts_back_the_two_worst():
+    g = _game()
+    P = g.us
+    P.turn, P.lands = 5, [_land("U") for _ in range(5)]
+    _hand(g, P, "Island", "Counterspell")
+    P.lib = [engine.card_for(n, "UBR") for n in ("Island", "Lightning Bolt", "Eddymurk Crab", "Opt")]
+    g.resolve(P, engine.card_for("Brainstorm", "U"), g.op)
+    assert sorted(c["face"] for c in P.hand) == ["Counterspell", "Eddymurk Crab", "Lightning Bolt"]
+    assert [c["face"] for c in P.lib] == ["Island", "Island", "Opt"]  # the extra lands go back on top
+
+
+def test_brainstorm_keeps_a_land_when_short_of_land_drops():
+    g = _game()
+    P = g.us
+    P.turn, P.lands = 3, [_land("U")]
+    _hand(g, P, "Opt", "Counterspell")
+    P.lib = [engine.card_for(n, "UBR") for n in ("Island", "Lightning Bolt", "Eddymurk Crab", "Opt")]
+    g.resolve(P, engine.card_for("Brainstorm", "U"), g.op)
+    assert len(P.hand) == 3 and any(c["land"] for c in P.hand)
+
+
+def test_brainstorm_is_cast_at_their_end_step_with_spare_mana():
+    g = _game()
+    P = g.us
+    P.turn, P.lands = 4, [_land("U") for _ in range(4)]
+    _hand(g, P, "Brainstorm")
+    P.lib = [engine.card_for(n, "UBR") for n in ("Island", "Lightning Bolt", "Counterspell", "Opt")]
+    P.untapped = ["U"]
+    g.flash_window(P, g.op)
+    assert [c["face"] for c in P.gy] == ["Brainstorm"] and len(P.hand) == 1 and not P.untapped
+
+
+def test_flow_state_takes_two_only_with_an_instant_and_a_sorcery_in_the_graveyard():
+    for gy, want in (
+        ((), 1),
+        (("Lightning Bolt",), 1),
+        (("Lightning Bolt", "Tarfire"), 1),
+        (("Lightning Bolt", "Ponder"), 2),
+    ):
+        g = _game()
+        P = g.us
+        P.hand, P.gy = [], [engine.card_for(n, "UBR") for n in gy]
+        P.lib = [engine.card_for(n, "UBR") for n in ("Counterspell", "Lightning Bolt", "Eddymurk Crab", "Island")]
+        g.resolve(P, engine.card_for("Flow State", "U"), g.op)
+        assert len(P.hand) == want and len(P.lib) == 4 - want, gy
+
+
+def test_change_the_equation_has_both_modes():
+    k = engine.card_for("Change the Equation", "U")["counter"]
+    hits = {
+        "Kefka, Court Mage // Kefka, Ruler of Ruin": True,  # red, mana value 5
+        "Uro, Titan of Nature's Wrath": True,  # green, 3
+        "Counterspell": True,  # mana value 2
+        "Grizzly Bears": True,
+        "Eddymurk Crab": False,  # blue, 7
+        "Overlord of the Balemurk": False,  # black, 5
+    }
+    for name, want in hits.items():
+        assert engine.counter_legal(k, engine.card_for(name, "UBRG"), None, False, []) == want, name
+
+
+def test_narsets_reversal_returns_an_instant_or_sorcery_and_ignores_creatures():
+    k = engine.card_for("Narset's Reversal", "U")["counter"]
+    assert engine.counter_legal(k, engine.card_for("Lightning Bolt", "R"), None, False, [])
+    assert not engine.counter_legal(k, engine.card_for("Grizzly Bears", "G"), None, False, [])
+
+
+def test_appetite_for_brains_exiles_mana_value_four_or_more():
+    g = _game()
+    _hand(g, g.op, "Counterspell", "Eddymurk Crab")
+    g.resolve(g.us, engine.card_for("Appetite for Brains", "B"), g.op)
+    assert [c["face"] for c in g.op.exile] == ["Eddymurk Crab"] and [c["face"] for c in g.op.hand] == ["Counterspell"]
+    _hand(g, g.op, "Counterspell", "Opt")
+    g.resolve(g.us, engine.card_for("Appetite for Brains", "B"), g.op)
+    assert len(g.op.hand) == 2 and g.op.stats["discard_whiffs"] == 1
+
+
+def test_strategic_betrayal_takes_a_creature_and_exiles_the_graveyard():
+    g = _game()
+    g.op.board = [_bf("Eddymurk Crab")]
+    g.op.gy = [engine.card_for(n, "UR") for n in ("Opt", "Lightning Bolt")]
+    g.resolve(g.us, engine.card_for("Strategic Betrayal", "B"), g.op)
+    assert not g.op.board
+    assert {"Opt", "Lightning Bolt"} <= {c["face"] for c in g.op.exile}
+    assert all(c["face"] not in ("Opt", "Lightning Bolt") for c in g.op.gy)
+
+
+def test_extinction_event_picks_the_parity_that_hurts_them():
+    g = _game()
+    P = g.us
+    P.turn = 4
+    g.op.board = [_bf("Eddymurk Crab"), _bf("Uro, Titan of Nature's Wrath", p=6, t=6, cmd=True)]  # 7 and 3: odd
+    P.board = [_bf("Grizzly Bears")]  # 2: even
+    P.hand = [engine.card_for("Extinction Event", "B")]
+    g.try_sweeper(P, g.op, ["B"] * 4)
+    assert not g.op.board and [b["card"]["face"] for b in P.board] == ["Grizzly Bears"]
+
+
+def test_a_sweeper_kills_by_the_option_it_paid_for():
+    # through 2.7.1 the kill used the last option weighed: Toxic Deluge killed toughness 5 whatever X it paid
+    g = _game()
+    P = g.us
+    P.turn, P.life = 5, 20
+    g.op.board = [_bf("Grizzly Bears"), _bf("Grizzly Bears")]
+    P.board = [_bf("Eddymurk Crab")]
+    P.hand = [engine.card_for("Toxic Deluge", "B")]
+    g.try_sweeper(P, g.op, ["B"] * 3)
+    assert not g.op.board and [b["card"]["face"] for b in P.board] == ["Eddymurk Crab"] and P.life == 18
+
+
+def test_collective_brutality_escalates_with_a_spare_land():
+    g = _game()
+    P = g.us
+    P.turn, P.lands, P.life = 6, [_land("B") for _ in range(6)], 10
+    _hand(g, P, "Island", "Counterspell")
+    g.op.board = [_bf("Grizzly Bears")]
+    _hand(g, g.op, "Lightning Bolt", "Grizzly Bears")
+    g.resolve(P, engine.card_for("Collective Brutality", "B"), g.op)
+    assert not g.op.board  # -2/-2 on the Bears
+    assert [c["face"] for c in g.op.hand] == ["Grizzly Bears"]  # the instant is taken
+    assert [c["face"] for c in P.hand] == ["Counterspell"]  # the spare land paid the escalate
+
+
+def test_starting_town_is_untapped_on_our_first_three_turns_only():
+    g = _game()
+    P = g.us
+    P.hand = [engine.card_for("Starting Town", "UBR")]
+    for turn, want in ((1, "untapped"), (3, "untapped"), (4, "tapped")):
+        P.turn = turn
+        assert {o[2] for o in g.land_opts(P)} == {want}, turn

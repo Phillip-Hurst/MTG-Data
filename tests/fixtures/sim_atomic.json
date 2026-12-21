@@ -3722,5 +3722,406 @@
     "Sorcery"
    ]
   }
+ ],
+ "Brainstorm": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal",
+   "manaCost": "{U}",
+   "manaValue": 1.0,
+   "name": "Brainstorm",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Draw three cards, then put two cards from your hand on top of your library in any order.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "vintage": "Restricted"
+   }
+  }
+ ],
+ "Flow State": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{U}",
+   "manaValue": 2.0,
+   "name": "Flow State",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order. If there is an instant card and a sorcery card in your graveyard, instead put two of them into your hand and the rest on the bottom of your library in any order.",
+   "types": [
+    "Sorcery"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Ponder": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal",
+   "manaCost": "{U}",
+   "manaValue": 1.0,
+   "name": "Ponder",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Look at the top three cards of your library, then put them back in any order. You may shuffle.\nDraw a card.",
+   "types": [
+    "Sorcery"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Banned",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Change the Equation": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{U}",
+   "manaValue": 2.0,
+   "name": "Change the Equation",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Choose one —\n• Counter target spell with mana value 2 or less.\n• Counter target red or green spell with mana value 6 or less.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Narset's Reversal": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "layout": "normal",
+   "manaCost": "{U}{U}",
+   "manaValue": 2.0,
+   "name": "Narset's Reversal",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Copy target instant or sorcery spell, then return it to its owner's hand. You may choose new targets for the copy.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Appetite for Brains": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal",
+   "manaCost": "{B}",
+   "manaValue": 1.0,
+   "name": "Appetite for Brains",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Target opponent reveals their hand. You choose a card from it with mana value 4 or greater and exile that card.",
+   "types": [
+    "Sorcery"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Strategic Betrayal": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{B}",
+   "manaValue": 2.0,
+   "name": "Strategic Betrayal",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Target opponent exiles a creature they control and their graveyard.",
+   "types": [
+    "Sorcery"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Extinction Event": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal",
+   "manaCost": "{3}{B}",
+   "manaValue": 4.0,
+   "name": "Extinction Event",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Choose odd or even. Exile each creature with mana value of the chosen quality. (Zero is even.)",
+   "types": [
+    "Sorcery"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Collective Brutality": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "keywords": [
+    "Escalate"
+   ],
+   "layout": "normal",
+   "manaCost": "{1}{B}",
+   "manaValue": 2.0,
+   "name": "Collective Brutality",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Escalate—Discard a card. (Pay this cost for each mode chosen beyond the first.)\nChoose one or more —\n• Target opponent reveals their hand. You choose an instant or sorcery card from it. That player discards that card.\n• Target creature gets -2/-2 until end of turn.\n• Target opponent loses 2 life and you gain 2 life.",
+   "types": [
+    "Sorcery"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Toxic Deluge": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "layout": "normal",
+   "manaCost": "{2}{B}",
+   "manaValue": 3.0,
+   "name": "Toxic Deluge",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "As an additional cost to cast this spell, pay X life.\nAll creatures get -X/-X until end of turn.",
+   "types": [
+    "Sorcery"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Starting Town": [
+  {
+   "colorIdentity": [],
+   "colors": [],
+   "layout": "normal",
+   "manaValue": 0.0,
+   "name": "Starting Town",
+   "subtypes": [
+    "Town"
+   ],
+   "supertypes": [],
+   "text": "This land enters tapped unless it's your first, second, or third turn of the game.\n{T}: Add {C}.\n{T}, Pay 1 life: Add one mana of any color.",
+   "types": [
+    "Land"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "Emeritus of Conflict // Lightning Bolt": [
+  {
+   "colorIdentity": [
+    "R"
+   ],
+   "colors": [
+    "R"
+   ],
+   "faceName": "Emeritus of Conflict",
+   "keywords": [
+    "First strike",
+    "Prepared"
+   ],
+   "layout": "prepare",
+   "manaCost": "{1}{R}",
+   "manaValue": 2.0,
+   "name": "Emeritus of Conflict // Lightning Bolt",
+   "power": "2",
+   "side": "a",
+   "subtypes": [
+    "Human",
+    "Wizard"
+   ],
+   "supertypes": [],
+   "text": "First strike\nWhenever you cast your third spell each turn, this creature becomes prepared. (While it's prepared, you may cast a copy of its spell. Doing so unprepares it.)",
+   "toughness": "2",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  },
+  {
+   "colorIdentity": [
+    "R"
+   ],
+   "colors": [
+    "R"
+   ],
+   "faceName": "Lightning Bolt",
+   "keywords": [
+    "First strike",
+    "Prepared"
+   ],
+   "layout": "prepare",
+   "manaCost": "{R}",
+   "manaValue": 2.0,
+   "name": "Emeritus of Conflict // Lightning Bolt",
+   "side": "b",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Lightning Bolt deals 3 damage to any target.",
+   "types": [
+    "Instant"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
+ ],
+ "High Fae Trickster": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "keywords": [
+    "Flash",
+    "Flying"
+   ],
+   "layout": "normal",
+   "manaCost": "{3}{U}",
+   "manaValue": 4.0,
+   "name": "High Fae Trickster",
+   "power": "4",
+   "subtypes": [
+    "Faerie",
+    "Wizard"
+   ],
+   "supertypes": [],
+   "text": "Flash (You may cast this spell any time you could cast an instant.)\nFlying\nYou may cast spells as though they had flash.",
+   "toughness": "2",
+   "types": [
+    "Creature"
+   ],
+   "legalities": {
+    "commander": "Legal",
+    "duel": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "vintage": "Legal"
+   }
+  }
  ]
 }
