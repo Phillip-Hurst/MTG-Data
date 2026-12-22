@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matchup Lab</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icon.svg" alt="" width="22" height="22"><span>Matchup Lab</span></div>
+  <div class="fmt">
+    <label for="format">Format</label>
+    <select id="format"></select>
+    <span class="fmt-status" id="fmt-status">Looking for formats…</span>
+  </div>
+  <div class="opp-source">
+    <span id="pool-label">Opponents: scraped lists</span>
+    <button class="link" id="pool-pick" type="button">Use a pool file…</button>
+    <button class="link hidden" id="pool-clear" type="button">Use the scrapes</button>
+    <input type="file" id="pool-file" accept=".json" hidden>
+  </div>
+  <div class="ver" id="version"></div>
+</header>
+
+<main class="layout">
+  <aside class="setup">
+    <section class="panel deck-panel">
+      <div class="commander" id="commander">
+        <div class="cmd-art" id="cmd-art"></div>
+        <div class="cmd-text">
+          <div class="eyebrow">Your list</div>
+          <div class="cmd-name" id="cmd-name">No list yet</div>
+          <div class="cmd-meta" id="cmd-meta">Open or paste a Moxfield, MTGO or Arena export</div>
+        </div>
+      </div>
+      <div class="deck-actions">
+        <button type="button" id="deck-open">Open file…</button>
+        <button type="button" id="deck-paste">Paste</button>
+        <button type="button" class="ghost" id="deck-toggle">Edit list</button>
+        <input type="file" id="deck-file" accept=".txt,.dek,.dck" hidden>
+      </div>
+      <textarea id="deck-text" class="hidden" spellcheck="false" placeholder="1 Sol Ring&#10;1 Island&#10;…"></textarea>
+      <div class="deck-status" id="deck-status"></div>
+      <div class="curve" id="curve"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Variants <span class="hint">optional</span></h2>
+      <p class="sub">Each variant swaps cards into the same library slots, so every version sees the same shuffles.</p>
+      <div id="variants"></div>
+      <button type="button" class="ghost add" id="variant-add">+ Add a variant</button>
+      <datalist id="deck-cards"></datalist>
+      <datalist id="all-cards"></datalist>
+    </section>
+
+    <section class="panel run-panel">
+      <h2>Run</h2>
+      <div class="field">
+        <label>Games per matchup</label>
+        <div class="seg" id="games-seg">
+          <button type="button" data-v="500">500</button><button type="button" data-v="1000">1,000</button><button type="button" data-v="2000">2,000</button><button type="button" data-v="5000">5,000</button>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="field">
+          <label for="policy">Playstyle</label>
+          <select id="policy"></select>
+        </div>
+        <div class="field">
+          <label for="turns">Turns each</label>
+          <input id="turns" type="number" min="4" max="20" value="10">
+        </div>
+        <div class="field">
+          <label for="workers">Cores</label>
+          <input id="workers" type="number" min="1" value="3">
+        </div>
+        <div class="field">
+          <label>Matchups</label>
+          <div class="mini" id="opp-count">—</div>
+        </div>
+      </div>
+    </section>
+    <div class="run-dock">
+      <div class="run-row">
+        <button type="button" class="primary" id="run">Run</button>
+        <button type="button" id="stop" disabled>Stop</button>
+      </div>
+      <div class="progress"><div class="bar" id="bar"></div></div>
+      <div class="run-status" id="run-status"></div>
+    </div>
+  </aside>
+
+  <section class="work">
+    <nav class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="matchups" class="on">Matchups</button>
+      <button type="button" role="tab" data-tab="results">Results</button>
+      <button type="button" role="tab" data-tab="replay">Replay</button>
+    </nav>
+
+    <div class="tab on" id="tab-matchups">
+      <div class="tab-head">
+        <div class="mode">
+          <label><input type="radio" name="mode" value="meta" checked> Full meta: top <input type="number" id="top" min="1" max="30" value="10" class="tiny"></label>
+          <label><input type="radio" name="mode" value="pick"> Only the ones ticked</label>
+        </div>
+        <div class="tab-tools">
+          <button type="button" class="ghost" id="tick-none">Untick all</button>
+        </div>
+      </div>
+      <table class="grid opps" id="opps">
+        <thead><tr><th class="ck"></th><th>Opponent</th><th class="num">Share</th><th class="num">Lists</th><th>Playstyle</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="foot">A playstyle set here applies to that matchup only. <b>adaptive</b> decides each turn whether you're the beatdown or the control; <b>control</b> holds back what your sweeper would kill. The deck-sim skill has the details.</p>
+    </div>
+
+    <div class="tab" id="tab-results">
+      <div class="empty" id="results-empty">Run some games and the results land here.</div>
+      <div id="results"></div>
+    </div>
+
+    <div class="tab" id="tab-replay">
+      <div class="empty" id="replay-empty">Pick a game from the results to watch it played out, step by step.</div>
+      <div id="replay" class="hidden"></div>
+    </div>
+  </section>
+</main>
+
+<div class="toast hidden" id="toast"></div>
+<div class="zoom hidden" id="zoom"><img alt=""></div>
+<script src="app.js"></script>
+</body>
+</html>

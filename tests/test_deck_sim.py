@@ -798,7 +798,8 @@ def test_wondrous_wasp_blanks_a_creature_until_it_leaves():
     wasp = g.us.board[-1]
     assert strix["tapped"] and not strix["kw"] and strix["card"]["face"] != "Baleful Strix"
     g.take_turn(them, g.us)
-    assert not strix.get("tapped") and not strix["kw"]  # untaps, stays blank
+    # it untaps in their untap step (it may then attack and tap again), and stays blank
+    assert (strix.get("attacked_turn") == them.turn or not strix.get("tapped")) and not strix["kw"]
     g.kill(g.us, wasp)
     assert strix["card"]["face"] == "Baleful Strix" and {"Flying", "Deathtouch"} <= strix["kw"]
 
@@ -833,22 +834,30 @@ def _hand(g, P, *names):
 def test_discard_tagger_reads_each_restriction():
     seize = engine.card_for("Thoughtseize", "B")
     assert seize["discard"] == "choose" and seize.get("discard_filter") is None
-    assert engine.card_for("Duress", "B")["discard_filter"] == "noncreature"
-    assert engine.card_for("Inquisition of Kozilek", "B")["discard_filter"] == "mv3"
     dreams = engine.card_for("Dreams of Steel and Oil", "B")
     assert (dreams["discard_filter"], dreams["discard_exile"], dreams["gy_exile"]) == ("ac", True, "ac")
 
 
 def test_discard_text_parser_without_the_override_table():
+    # the oracle tagger alone (no Forge scripts) still reads each restriction
+    engine.set_forge({})
     for name, flt in (("Duress", "noncreature"), ("Inquisition of Kozilek", "mv3"), ("Dreams of Steel and Oil", "ac")):
-        saved = engine.OVR.pop(name)
+        saved = engine.OVR.pop(name, None)
         engine._CACHE.clear()
         try:
             c = engine.card_for(name, "B")
             assert c["discard"] == "choose" and c["discard_filter"] == flt, name
         finally:
-            engine.OVR[name] = saved
+            if saved is not None:
+                engine.OVR[name] = saved
             engine._CACHE.clear()
+    engine.set_forge(FORGE)
+
+
+def test_duress_and_inquisition_play_from_forge_with_their_restrictions():
+    for name in ("Duress", "Inquisition of Kozilek"):
+        c = engine.card_for(name, "B")
+        assert c.get("forge") and c["discard"] == "forge" and "discard" in c["roles"], name
 
 
 def test_duress_takes_a_noncreature_artifact_and_whiffs_on_creatures():
@@ -1067,10 +1076,10 @@ def test_coverage_names_what_the_engine_plays_and_what_it_ignores():
         "Kolaghan's Command": "read",  # all four modes
         "Skullclamp": "read",  # equip, +1/-1, and the dies trigger
         "Drannith Magistrate": "read",
-        "Consult the Star Charts": "hand-coded",
+        "Consult the Star Charts": "hand-coded",  # checked by card-audit on 2026-12-22
         "Cryptic Command": "partial",  # TapAll isn't played
         "Murktide Regent": "partial",  # "an instant or sorcery leaves your graveyard" isn't
-        "Vivi Ornitier": "partial",  # mana equal to its power isn't
+        "Vivi Ornitier": "read",  # the cast trigger, and mana equal to its power on our turn
         "Counterspell": "partial",  # no Forge script in this fixture: the oracle tagger reads it
         "Intuition": "ignored",  # no script, and nothing the tagger reads
         "Oko, Thief of Crowns": "partial",  # +2 and +1 played; the exchange ultimate isn't
@@ -1150,14 +1159,15 @@ def _rules(name, ident="WUBRG"):
 
 def test_forge_scripts_translate_into_triggers_and_effects():
     assert _rules("Vivi Ornitier")[0]["cast"] == [("counters", 1), ("burn", 1)]
-    assert "ab:Mana(variable)" in _rules("Vivi Ornitier")[1]["forge_unsupported"]  # mana equal to its power
+    assert _rules("Vivi Ornitier")[0]["mana_power"] == "UR"  # mana equal to its power, our turn only
     assert _rules("Boggart Trawler")[0] == {"etb": [("gy_exile",)]}
     sky, c = _rules("Skyclave Apparition")
     assert sky["etb"][0][0] == "removal" and sky["etb"][0][1]["kind"] == "exile"
     assert "trig:ChangesZone" in c["forge_unsupported"]  # the leaves trigger isn't played
     assert _rules("Vendilion Clique")[0] == {"etb": [("take_bottom",)]}
     assert _rules("Tersa Lightshatter")[0] == {"etb": [("self_discard_draw", 2)]}
-    assert _rules("Doomed Traveler")[0] == {"dies": [("token", 1, 1, 1)]}
+    spirit = ("token", 1, 1, 1, ("Flying",), ("Spirit", ("W",)))  # a white Spirit that flies
+    assert _rules("Doomed Traveler")[0] == {"dies": [spirit]}
     assert _rules("Gau, Feral Youth")[0] == {"attack": [("counters", 1)]}
     assert _rules("Murktide Regent")[0] == {"delve_counters": True}
     assert _rules("Dauthi Voidwalker")[0] == {"static": [("gy_to_exile", "opp")]}
@@ -1563,6 +1573,9 @@ def test_a_planeswalker_ticks_up_until_a_minus_is_worth_more():
     assert jace["loyalty"] == 4 and any(b["token"] for b in g.us.board)  # nothing to bounce: +1, a 1/1
     g.op.board = [_bf("Tasigur, the Golden Fang")]
     g.walkers(g.us, g.op)
+    assert jace["loyalty"] == 4  # one loyalty ability a turn (CR 606.3)
+    g.turn_id += 1
+    g.walkers(g.us, g.op)
     assert jace["loyalty"] == 2 and not g.op.board
     assert g.op.hand[-1]["face"] == "Tasigur, the Golden Fang"
 
@@ -1661,3 +1674,422 @@ def test_bitter_triumph_hits_a_planeswalker_and_charges_its_extra_cost():
     g.us.life, g.us.hand = 9, _cards("Opt")
     g.pay_extra(g.us, bt)
     assert g.us.life == 9 and not g.us.hand  # low: discard instead
+
+
+def test_vivi_adds_mana_equal_to_its_power_on_our_turn_only():
+    g = _game("UR")
+    g.us.lib = [engine.card_for("Island", "U") for _ in range(5)]
+    g.op.lib = [engine.card_for("Island", "U") for _ in range(5)]
+    g.enter(g.us, engine.card_for("Vivi Ornitier", "UR"), g.op, sick=False)
+    g.us.board[-1]["p"] = 3
+    assert engine.src_cols(engine.VIVI, False) == "UR"
+    g.take_turn(g.us, g.op)
+    assert g.us.stats["vivi_mana"] == 3
+    assert engine.VIVI not in g.us.untapped  # gone before their turn: no counterspells off Vivi
+
+
+def test_saurons_ransom_takes_the_pile_the_opponent_least_wants_to_give():
+    g = _game()
+    g.us.lib = [engine.card_for(n, "UBR") for n in ("Murktide Regent", "Opt", "Island", "Counterspell", "Swamp")]
+    vals = {x["face"]: engine.card_value(g.us, x, g.op) for x in g.us.lib[:4]}
+    g.resolve(g.us, engine.card_for("Sauron's Ransom", "UB"), g.op)
+    got = [x["face"] for x in g.us.hand]
+    binned = [x["face"] for x in g.us.gy if x["face"] != "Sauron's Ransom"]
+    assert sorted(got + binned) == sorted(vals) and got and binned
+    # the opponent's best split: no other split leaves us a smaller best pile
+    import itertools
+
+    names = list(vals)
+    worst = min(
+        max(sum(vals[n] for n in a), sum(vals[n] for n in names if n not in a))
+        for k in range(5)
+        for a in itertools.combinations(names, k)
+    )
+    assert sum(vals[n] for n in got) == worst
+
+
+def test_a_blinked_token_is_gone_not_reborn_as_a_card():
+    g = _game()
+    g.active = g.us
+    g.token(g.op, 3, 3)
+    tok = g.op.board[-1]
+    g.op.hand = [engine.card_for("Ephemerate", "W")]
+    g.op.untapped = ["W"]
+    g.fight(g.us, engine.card_for("Lightning Bolt", "R"), False, 6, target=tok)
+    assert not g.op.hand  # Ephemerate was cast on the token
+    assert tok not in g.op.board and not any(b["card"]["face"] == "token" and not b["token"] for b in g.op.board)
+
+
+# ---------------------------------------------------------------- 3.2.0: combat by the damage rules
+
+
+def _c(p, t, *kws):
+    return dict(p=p, t=t, kw=set(kws))
+
+
+def test_combat_damage_follows_the_rules():
+    ex = engine.exchange
+    assert ex(_c(2, 2), _c(2, 2))[:2] == (True, True)  # a trade
+    assert ex(_c(2, 2, "First strike"), _c(2, 2))[:2] == (False, True)  # first strike kills before it's hit
+    assert ex(_c(2, 2, "First strike"), _c(2, 2, "First Strike"))[:2] == (True, True)  # both: simultaneous
+    assert ex(_c(2, 2, "Double strike"), _c(2, 2))[:2] == (False, True)  # dead in the first step
+    assert ex(_c(1, 1, "Double strike"), _c(2, 2))[:2] == (True, True)  # 1 first, then both hit in the regular step
+    assert ex(_c(1, 1, "Deathtouch"), _c(5, 5))[:2] == (True, True)
+    assert ex(_c(5, 5), _c(1, 4, "Indestructible"))[:2] == (False, False)
+    assert ex(_c(5, 5, "Trample"), _c(1, 2))[2] == 3  # lethal to the blocker, the rest to the player
+    assert ex(_c(5, 5, "Trample", "Deathtouch"), _c(1, 4))[2] == 4  # deathtouch: 1 is lethal
+    assert ex(_c(3, 3, "Trample", "Double strike"), _c(1, 1))[2] == 5  # 2 over in the first step, all 3 after
+
+
+def test_attacking_taps_unless_vigilance_and_defenders_dont_attack():
+    g = _game()
+    g.us.board = [_bf("Grizzly Bears"), _bf("Grizzly Bears")]
+    g.us.board[1]["kw"] = {"Vigilance"}
+    g.op.board = []
+    life = g.op.life
+    g.combat(g.us, g.op)
+    assert g.op.life == life - 4
+    assert g.us.board[0].get("tapped") and not g.us.board[1].get("tapped")  # it can't block on their turn
+    g.us.board = [_bf("Grizzly Bears")]
+    g.us.board[0]["kw"] = {"Defender"}
+    g.combat(g.us, g.op)
+    assert g.op.life == life - 4
+
+
+# ---------------------------------------------------------------- 3.2.0: retired hand-code, read from Forge
+
+
+def test_remand_and_memory_lapse_send_the_spell_where_their_text_says():
+    remand, lapse = engine.card_for("Remand", "U"), engine.card_for("Memory Lapse", "U")
+    assert engine.counter_dest(remand) == "hand" and engine.counter_rider(remand) == [("draw", 1)]
+    assert engine.counter_dest(lapse) == "top" and engine.counter_rider(lapse) == []
+    g, P, Q = _duel()
+    Q.hand, Q.untapped = _cards("Remand"), ["U", "U"]
+    Q.lib = _cards("Island", "Island")
+    P.untapped = []
+    n = len(Q.hand)
+    assert g.fight(P, engine.card_for("Psychic Frog", "UB"), value=6)["face"] == "Remand"
+    assert len(Q.hand) == n  # Remand left the hand, and its draw replaced it
+
+
+def test_strix_serenade_gives_the_bird_to_the_spells_controller():
+    g, P, Q = _duel()
+    Q.hand, Q.untapped = _cards("Strix Serenade"), ["U"]
+    P.untapped = []
+    assert g.fight(P, engine.card_for("Psychic Frog", "UB"), value=6)["face"] == "Strix Serenade"
+    birds = [b for b in P.board if b["token"]]
+    assert len(birds) == 1 and (birds[0]["p"], birds[0]["t"]) == (2, 2) and "Flying" in birds[0]["kw"]
+    assert not [b for b in Q.board if b["token"]]
+
+
+def test_oust_puts_the_creature_second_from_the_top_and_its_controller_gains_3():
+    g, P, Q = _duel()
+    g.enter(Q, engine.card_for("Grizzly Bears", "G"), P)
+    Q.lib = _cards("Island", "Swamp")
+    life, top = Q.life, Q.lib[0]
+    oust = engine.card_for("Oust", "W")
+    assert oust["removal"]["kind"] == "tuck" and oust["removal"]["pos"] == 1
+    g.run_atoms(P, Q, engine.AUTO["Oust"]["spell"], None, oust)
+    assert not Q.board and Q.lib[0] is top and Q.lib[1]["face"] == "Grizzly Bears" and Q.life == life + 3
+
+
+def test_geists_angel_attacks_on_its_own_and_is_gone_after_combat():
+    g, P, Q = _duel()
+    g.enter(P, engine.card_for("Geist of Saint Traft", "WU"), Q)
+    P.board[-1]["sick"] = False
+    g.enter(Q, engine.card_for("Grizzly Bears", "G"), P)
+    Q.board[-1]["sick"] = False
+    life = Q.life
+    g.combat(P, Q)
+    # Geist into a 2/2 trades or stays home; either way the flying Angel hits for 4 and then leaves
+    assert Q.life <= life - 4 and not [b for b in P.board if b["token"]]
+
+
+def test_daze_reads_its_island_cost_from_forge():
+    d = engine.card_for("Daze", "U")
+    assert d.get("forge") and d.get("free_island") and d["counter"]["alts"][0]["soft"] == 1
+
+
+def test_fury_divides_its_damage_among_creatures_it_kills():
+    g, P, Q = _duel()
+    for _ in range(2):
+        g.enter(Q, engine.card_for("Grizzly Bears", "G"), P)
+    fury = engine.card_for("Fury", "R")
+    assert g.apply_removal(P, Q, fury)
+    assert not [b for b in Q.board if b["card"]["creature"]]  # 2 + 2 of its 4 damage
+
+
+def test_a_creature_stays_home_when_attacking_leaves_us_dead_to_the_crack_back():
+    g, P, Q = _duel()
+    g.enter(P, engine.card_for("Grizzly Bears", "G"), Q)
+    P.board[-1]["sick"] = False
+    for _ in range(2):
+        g.enter(Q, engine.card_for("Grizzly Bears", "G"), P)
+        Q.board[-1]["sick"] = False
+    Q.board = Q.board[:2]
+    Q.life, P.life = 20, 4
+    for b in Q.board:
+        b["tapped"] = True  # they swung last turn: our Bears could hit, but then their two Bears kill us
+    g.combat(P, Q)
+    assert Q.life == 20 and not P.board[0].get("tapped") and P.stats["held_back_to_block"] == 1
+
+
+def test_facing_lethal_the_defender_chump_blocks():
+    g, P, Q = _duel()
+    g.enter(P, engine.card_for("Grizzly Bears", "G"), Q)
+    g.enter(P, engine.card_for("Grizzly Bears", "G"), Q)
+    for b in P.board:
+        b["sick"] = False
+        b["p"] = b["t"] = 5  # pumped: Q's 1/1 can't trade with either
+    g.token(Q, 1, 1)
+    Q.board[-1]["sick"] = False
+    Q.life = 8
+    g.combat(P, Q)
+    assert Q.life == 3 and Q.stats["chump_blocks"] == 1 and not Q.board  # one 5/5 chumped, the other hits
+
+
+# ---------------------------------------------------------------- 3.2.0: hand-coded cards checked against their text
+
+
+def test_sheoldred_gains_on_our_draws_and_drains_theirs():
+    g, P, Q = _duel()
+    g.enter(P, engine.card_for("Sheoldred, the Apocalypse", "B"), Q)
+    P.lib, Q.lib = _cards("Island", "Island"), _cards("Island", "Island")
+    P.life = Q.life = 20
+    P.draw(1, Q)
+    assert (P.life, Q.life) == (22, 20)
+    Q.draw(2, P)
+    assert (P.life, Q.life) == (22, 16)
+
+
+def test_bowmasters_pings_and_amasses_on_entering_and_on_extra_draws():
+    g, P, Q = _duel()
+    g.token(Q, 1, 1)
+    g.enter(P, engine.card_for("Orcish Bowmasters", "B"), Q)
+    army = [b for b in P.board if b.get("army")]
+    assert not Q.board and len(army) == 1 and (army[0]["p"], army[0]["t"]) == (1, 1)
+    Q.lib = _cards("Island", "Island", "Island")
+    life = Q.life
+    Q.draw(1, P, step=True)  # the draw step's card is free
+    assert Q.life == life and army[0]["p"] == 1
+    Q.draw(2, P)
+    assert Q.life == life - 2 and (army[0]["p"], army[0]["t"]) == (3, 3)
+
+
+def test_brazen_borrower_blocks_only_fliers():
+    g, P, Q = _duel()
+    g.enter(Q, engine.card_for("Brazen Borrower // Petty Theft", "U"), P)
+    bb = Q.board[-1]
+    g.enter(P, engine.card_for("Grizzly Bears", "G"), Q)
+    assert g.attack_outcome(P, P.board[-1], [bb])[0] == "hits"
+    assert not g.can_chump(P.board[-1], bb)
+
+
+def test_pyrogoyf_triggers_when_another_lhurgoyf_enters():
+    g, P, Q = _duel()
+    P.gy = _cards("Island", "Opt")  # land, instant: two types, so a goyf is 2/3
+    g.enter(P, engine.card_for("Pyrogoyf", "R"), Q)
+    life = Q.life
+    g.enter(P, engine.card_for("Barrowgoyf", "B"), Q)
+    assert Q.life < life  # Barrowgoyf's power, dealt by Pyrogoyf's trigger
+
+
+def test_phelia_exiles_the_blocker_until_the_end_step():
+    g, P, Q = _duel()
+    g.enter(P, engine.card_for("Phelia, Exuberant Shepherd", "W"), Q)
+    P.board[-1]["sick"] = False
+    g.enter(Q, engine.card_for("Grizzly Bears", "G"), P)
+    life = Q.life
+    g.combat(P, Q)
+    assert Q.life == life - 2 and not Q.board and g.flickered  # the Bears is gone until the end step
+    for V, card, cmd in g.flickered:
+        g.enter(V, card, g.other(V), cmd=cmd)
+    assert [b["card"]["face"] for b in Q.board] == ["Grizzly Bears"]
+
+
+def test_atraxa_takes_one_card_of_each_type_from_ten():
+    g, P, Q = _duel()
+    P.lib = _cards("Island", "Grizzly Bears", "Opt", "Sol Ring", "Island", "Grizzly Bears") + _cards("Island") * 6
+    P.hand = []
+    g.atraxa(P)
+    assert sorted(c["face"] for c in P.hand) == ["Grizzly Bears", "Island", "Opt", "Sol Ring"]
+    assert len(P.lib) == 8
+
+
+def test_a_planeswalker_waits_for_main_phase_2_unless_its_ability_changes_combat():
+    g = _game()
+    g.enter(g.us, engine.card_for("The Theorist, Jace Beleren", "U"), g.op)
+    jace = g.us.board[-1]
+    g.walkers(g.us, g.op, first=True)
+    assert jace["loyalty"] == 3  # +1 and a token: nothing for combat, so it waits
+    g.walkers(g.us, g.op)
+    assert jace["loyalty"] == 4
+
+
+# ---------------------------------------------------------------- 3.2.0: rules and the log, from reading replays
+
+
+def _forge(text):
+    """A Forge script written for the test (Forge syntax, not Forge's file) -> its translation."""
+    face = forgemod.parse_script(text.strip())[0]
+    return forgemod.translate(face, {"types": face["types"].split(), "kw": set()})
+
+
+def test_a_dig_keeps_its_filter_and_sends_the_rest_where_the_card_says():
+    t = _forge("""Name:Test Binder
+ManaCost:1 R W B
+Types:Legendary Planeswalker Test
+A:AB$ Dig | Cost$ SubCounter<3/LOYALTY> | Planeswalker$ True | DigNum$ 4 | ChangeNum$ Any | DIG_REST""".replace(
+        "DIG_REST", "ChangeValid$ Card.Legendary | DestinationZone2$ Graveyard"))
+    atom = t.rules["loyalty"][0]["atoms"][0]
+    assert atom[0] == "dig" and atom[1] == 4 and atom[2] == 4 and atom[4] == "gy"
+    assert atom[3].match({"types": ("Creature",), "sup": ("Legendary",)}) and not atom[3].match({"types": ("Land",)})
+    g = _game()
+    lands = [engine.card_for("Island", "U") for _ in range(3)]
+    g.us.lib[:4] = [engine.card_for("Tasigur, the Golden Fang", "UB")] + lands
+    hand, gy = len(g.us.hand), len(g.us.gy)
+    g.run_atoms(g.us, g.op, [atom])
+    assert len(g.us.hand) == hand + 1 and g.us.hand[-1]["face"] == "Tasigur, the Golden Fang"
+    assert len(g.us.gy) == gy + 3  # the rest to the graveyard, not the bottom
+
+
+def test_life_loss_from_a_targeted_opponent_and_sacrifice_by_target_translate():
+    t = _forge("""Name:Test Archon
+ManaCost:4 B B
+Types:Creature Archon
+PT:6/6
+T:Mode$ ChangesZone | ValidCard$ Card.Self | Destination$ Battlefield | Execute$ TrigSac
+SVar:TrigSac:DB$ Sacrifice | ValidTgts$ Opponent | SacValid$ Creature,Planeswalker | SubAbility$ DBLose
+SVar:DBLose:DB$ LoseLife | Defined$ Targeted | LifeAmount$ 3""")
+    etb = t.rules["etb"]
+    assert etb[0][0] == "removal" and etb[0][1]["kind"] == "edict"
+    assert etb[1] == ("burn", 3, "lose")
+    g = _game()
+    g.op.life = 20
+    g.run_atoms(g.us, g.op, [etb[1]])
+    assert g.op.life == 17
+
+
+def test_a_search_onto_the_battlefield_reads_x_and_puts_the_card_in_play():
+    t = _forge("""Name:Test Zenith
+ManaCost:X G
+Types:Sorcery
+A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature.cmcLEX | SHUFFLE
+SVar:X:Count$xPaid
+SVar:DBShuffle:DB$ ChangeZone | Origin$ Stack | Destination$ Library | Shuffle$ True | Defined$ Parent""".replace(
+        "SHUFFLE", "ChangeNum$ 1 | SubAbility$ DBShuffle"))
+    assert t.fields.get("x_spell") and t.fields.get("self_dest") == "library"
+    atom = t.rules["spell"][0]
+    assert atom[0] == "tutor" and atom[1] == "battlefield"
+    g = _game()
+    g.us.lib[:0] = [engine.card_for("Tasigur, the Golden Fang", "UB"), engine.card_for("Baleful Strix", "UB")]
+    g.x_paid = 3
+    g.run_atoms(g.us, g.op, [atom])
+    assert [b["card"]["face"] for b in g.us.board] == ["Baleful Strix"]  # Tasigur's mana value is 6: too big
+
+
+def test_an_optional_sacrifice_on_a_trigger_gates_what_follows():
+    t = _forge("""Name:Test Soldier
+ManaCost:2 B
+Types:Creature Soldier
+PT:3/3
+T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigDraw
+SVar:TrigDraw:AB$ Draw | Cost$ Sac<1/Creature.Other/another creature>""")
+    atoms = t.rules["attack"]
+    assert atoms[0][0] == "may_sac" and atoms[1][0] == "draw"
+    g = _game()
+    hand = len(g.us.hand)
+    g.run_atoms(g.us, g.op, atoms)
+    assert len(g.us.hand) == hand  # nothing to sacrifice: no card
+    g.us.board.append(dict(card=dict(face="Saproling", creature=True, types=("Creature",), mv=0, p=1, tough=1),
+                           p=1, t=1, kw=set(), token=True, cmd=False, sick=False))
+    g.run_atoms(g.us, g.op, atoms)
+    assert len(g.us.hand) == hand + 1 and not g.us.board
+
+
+def test_the_game_ends_the_moment_a_life_total_reaches_zero():
+    g = _game()
+    g.live = True
+    with pytest.raises(engine.GameOver):
+        g.op.life -= 25
+
+
+def test_life_paid_to_cast_joins_the_cast_line_and_tokens_dying_together_share_one():
+    g = engine.Game({"cards": ["Island"] * 60, "commander": None, "ident": "UB"}, None, formats.profile("Standard"), 0,
+                    record=True)
+    g.us.life -= 4
+    g.tell(g.us, "casts", "Snuff Out", kind="cast")
+    texts = [e["text"] for e in g.events]
+    assert texts[-1].endswith("Snuff Out (paying 4 life)")
+    assert not any(t.endswith("4 life") and "cast" not in t for t in texts)  # not logged twice
+    sap = dict(face="Saproling", creature=True, types=("Creature",), mv=0, p=1, tough=1)
+    for _ in range(3):
+        g.op.board.append(dict(card=sap, p=1, t=1, kw=set(), token=True, cmd=False, sick=False))
+    g.run_atoms(g.us, g.op, [("sweep", "destroy", forgemod.Filter("Creature"))])
+    assert g.events[-1]["text"].endswith("3 Saproling tokens die") and not g.op.board
+
+
+def test_one_loyalty_ability_a_turn_and_life_loss_this_turn_counts_for_kaito():
+    env = dict(opp_lost_life=1)
+    assert forgemod.evaluate("PlayerCountRegisteredOpponents$HasPropertyLostLifeThisTurn", {}, env) == 1
+    g = _game()
+    g.turn_id = 3
+    g.op.life -= 2
+    assert g.expr_env(g.us, None)["opp_lost_life"] == 1
+    g.turn_id = 4
+    assert g.expr_env(g.us, None)["opp_lost_life"] == 0
+
+
+def test_wash_away_needs_its_cleave_cost_for_a_spell_cast_from_hand():
+    t = _forge("""Name:Test Wash
+ManaCost:U
+Types:Instant
+A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card.!wasCastFromHand | SpellDescription$ narrow
+A:SP$ Counter | Cost$ 1 U U | TargetType$ Spell | ValidTgts$ Card | PrecostDesc$ Cleave | SpellDescription$ wide""")
+    k = t.fields["counter"]
+    bears = _cards("Grizzly Bears")[0]
+    assert engine.counter_alt(k, bears, None, True, [], ["U"]).get("cost") is None  # from the command zone: U is enough
+    assert engine.counter_alt(k, bears, None, False, [], ["U"]) is None  # from hand, one Island: no cleave
+    assert engine.counter_alt(k, bears, None, False, [], ["U", "U", "U"])["label"] == "cleave"
+
+
+def test_cataclysm_keeps_one_of_each_type_for_each_player():
+    t = _forge("""Name:Test Cataclysm
+ManaCost:2 W W
+Types:Sorcery
+A:SP$ ChooseCard | Defined$ Player | ChooseEach$ Artifact & Creature & Enchantment & Land | SubAbility$ Sac
+SVar:Sac:DB$ SacrificeAll | ValidCards$ Permanent.nonChosenCard""")
+    atom = t.rules["spell"][0]
+    assert atom == ("keep_one_each", ("Artifact", "Creature", "Enchantment", "Land"))
+    g = _game()
+    for name in ("Grizzly Bears", "Tasigur, the Golden Fang", "Baleful Strix"):
+        g.op.board.append(_bf(name))
+    island = engine.card_for("Island", "U")
+    g.op.lands = [dict(info=island["land"][0], ready=0, name="Island", card=island) for _ in range(4)]
+    g.run_atoms(g.us, g.op, [atom])
+    kept = sorted(b["card"]["face"] for b in g.op.board)  # Baleful Strix is an artifact creature: it fills "artifact"
+    assert kept == ["Baleful Strix", "Tasigur, the Golden Fang"] and len(g.op.lands) == 1
+    assert len([c for c in g.op.gy if c["face"] == "Island"]) == 3
+
+
+def test_a_lhurgoyf_grows_with_the_graveyards_and_keeps_its_other_bonuses():
+    g = _game()
+    g.enter(g.us, engine.card_for("Pyrogoyf", "R"), g.op)
+    goyf = g.us.board[-1]
+    p0 = goyf["p"]
+    goyf["p"] += 2  # an Aura's +2/+2
+    goyf["t"] += 2
+    g.bury(g.op, engine.card_for("Lightning Bolt", "R"))  # an instant: a new card type
+    assert goyf["p"] == p0 + 3 and goyf["t"] == p0 + 1 + 3
+
+
+def test_a_mana_creature_that_paid_for_a_spell_is_tapped_and_cant_attack():
+    g = _game()
+    g.us.turn = 3
+    g.enter(g.us, engine.card_for("Llanowar Elves", "G"), g.op)
+    elf = g.us.board[-1]
+    elf["sick"] = False
+    assert "G" in g.us.sources()
+    g.us.untapped = []  # everything spent this main phase
+    g.us.tap_dorks()
+    assert elf["tapped"] and "G" not in g.us.sources()

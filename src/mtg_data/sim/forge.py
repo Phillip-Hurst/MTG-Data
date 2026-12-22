@@ -218,6 +218,8 @@ class Filter:
             return "self" in rel
         if cond in ("token", "Token"):
             return "token" in rel
+        if cond == "wasCastFromHand":
+            return "from_hand" in rel  # Wash Away: "that wasn't cast from its owner's hand"
         if cond.startswith(("inZone", "inRealZone")) or cond in ("IsRemembered", "wasCast", "ChosenCard", "nonToken"):
             return cond != "nonToken" or "token" not in rel
         if word[:1].isupper() and word.isalpha():
@@ -277,6 +279,13 @@ def _count(base, svars, env, depth):
         return evaluate(base[5:], svars, env, depth + 1)
     if base in svars:
         return evaluate(svars[base], svars, env, depth + 1)
+    if base in ("PlayerCountRegisteredOpponents$HasPropertyLostLifeThisTurn",
+                "PlayerCountOpponents$HasPropertyLostLifeThisTurn"):
+        return env.get("opp_lost_life", 0)  # Kaito's 0: one opponent, who lost life this turn or didn't
+    if base == "Sacrificed$CardManaCost":
+        return env.get("sacrificed_mv", 0)
+    if base == "Count$xPaid":
+        return env.get("x_paid", 0)
     if base in ("Targeted$CardManaCost", "RememberedLKI$CardManaCost", "Remembered$CardManaCost"):
         return env.get("targeted_mv", 0)
     if not base.startswith("Count$"):
@@ -335,7 +344,9 @@ HANDLED_NARROWING = {
     "Draw": {"ConditionDefined", "ConditionPresent", "ConditionCompare", "UnlessCost", "UnlessPayer",
              "UnlessSwitched", "UnlessResolveSubs"},
 }
-NOOP_API = {"Cleanup", "StoreSVar", "Attach", "RevealHand", "Reveal", "ChangeZoneResolve", "ChooseColor"}
+# Bookkeeping steps with no game effect of their own. Attach and ChooseColor were here through 3.1.0, which
+# claimed every Aura's attach and every colour choice as played.
+NOOP_API = {"Cleanup", "StoreSVar", "RevealHand", "Reveal", "ChangeZoneResolve"}
 
 
 class Translation:
@@ -347,6 +358,10 @@ class Translation:
         self.unsupported = []  # the blocks not played
         self.played = 0  # how many blocks are played
         self.stack_tgt = ""
+
+    def approx(self, what):
+        """An effect played close to its text but not exactly: named, and the card counts as partial."""
+        self.unsupported.append("approx:" + what)
 
     def block(self, label, ok):
         self.blocks.append(label)
@@ -399,6 +414,28 @@ def chain_atoms(start, svars, t, ctxkind="spell"):
     return atoms, ok
 
 
+TOKEN_KW = {"flying": "Flying", "vigilance": "Vigilance", "deathtouch": "Deathtouch", "lifelink": "Lifelink",
+            "haste": "Haste", "trample": "Trample", "menace": "Menace", "reach": "Reach", "defender": "Defender",
+            "firststrike": "First strike", "first": "First strike", "indestructible": "Indestructible",
+            "hexproof": "Hexproof", "doublestrike": "Double strike"}  # fmt: skip
+
+
+def token_keywords(script):
+    """Keywords from a token script name, w_4_4_angel_flying -> (Flying,). None if a word isn't one we play."""
+    words = script.split("_")[4:]
+    kws = []
+    i = 0
+    while i < len(words):
+        w = words[i]
+        if w in ("first", "double") and i + 1 < len(words) and words[i + 1] == "strike":
+            w, i = w + "strike", i + 1
+        if w not in TOKEN_KW:
+            return None
+        kws.append(TOKEN_KW[w])
+        i += 1
+    return tuple(kws)
+
+
 def effect_atoms(p, svars, t, ctxkind):
     """One effect step -> atoms (or None if not played). ctxkind: 'spell' or 'trigger'."""
     api = _api(p)
@@ -413,9 +450,17 @@ def effect_atoms(p, svars, t, ctxkind):
     if api == "CopySpellAbility":
         t.stack_tgt = tgt  # Narset's Reversal: the copy isn't played; its return-to-hand reads this target
         return None
+    if api == "ChooseCard" and p.get("ChooseEach") and defined == "Player" and p.get("SubAbility") in svars \
+            and "nonChosenCard" in svars[p["SubAbility"]] and "SacrificeAll" in svars[p["SubAbility"]]:
+        # Cataclysm: each player keeps one permanent of each listed type and sacrifices the rest
+        return [("keep_one_each", tuple(x.strip() for x in p["ChooseEach"].split("&")))]
+    if api == "SacrificeAll" and "nonChosenCard" in p.get("ValidCards", ""):
+        return []  # the sacrifice half of keep_one_each
     if api == "ChooseCard" and "Opponent" in tgt and p.get("Choices", "").startswith("Creature"):
         return [("removal", dict(kind="edict", flt=Filter("Creature", svars)))]  # they pick one of theirs
     if api == "Draw":
+        if p.get("UnlessCost") and p.get("UnlessSwitched") != "True":
+            t.approx("draw-unless-pay played as a draw (the payment isn't offered)")  # Esper Sentinel
         if defined in ("Targeted", "TargetedPlayer") and not tgt:
             return []  # the targeted player draws: Vendilion Clique's replacement card, played by take_bottom
         if p.get("UnlessSwitched") == "True":
@@ -431,14 +476,25 @@ def effect_atoms(p, svars, t, ctxkind):
     if api == "Dig":
         dest = p.get("DestinationZone", "Hand")
         if dest == "Hand":
-            return [("dig", n("DigNum"), n("ChangeNum"))]
+            # ChangeNum "Any": every card that passes ChangeValid (Dihada's legendaries); the rest go to the
+            # bottom unless DestinationZone2 says the graveyard (Malevolent Rumble, Dihada)
+            many = str(p.get("ChangeNum", "")) in ("Any", "All")
+            keep = n("DigNum") if many else n("ChangeNum")
+            flt = Filter(p["ChangeValid"], svars) if p.get("ChangeValid") else None
+            rest = "gy" if p.get("DestinationZone2") == "Graveyard" else (
+                "top" if p.get("LibraryPosition2") == "0" else "bottom")
+            return [("dig", n("DigNum"), keep, flt, rest)]
         if dest == "Exile" and p.get("RememberChanged"):
-            return [("dig", 1, 1)]  # Expressive Iteration: exiled, may be played this turn
+            return [("dig", 1, 1, None, "top", "turn")]  # Expressive Iteration: exiled, may be played this turn
         if dest == "Library":
-            return []  # the rest of a Dig goes back; ordering isn't modelled
+            return [("dig_bottom", n("DigNum"), n("ChangeNum"))]  # the worst of them to the bottom
         return None
-    if api == "RearrangeTopOfLibrary":
-        return [("scry_like", n("NumCards"))]
+    if api == "RearrangeTopOfLibrary":  # Ponder: reorder, and shuffle away three bad cards
+        return [("scry_like", n("NumCards"), p.get("MayShuffle") == "True")]
+    if api == "Scry" and defined in ("", "You"):  # Preordain, and about 450 others
+        return [("scry", n("ScryNum"))]
+    if api == "Surveil" and defined in ("", "You"):  # Consider, and about 250 others
+        return [("surveil", n("Amount"))]
     if api == "Mill":
         if defined in ("", "You"):
             return [("mill_self", n("NumCards"))]
@@ -452,12 +508,24 @@ def effect_atoms(p, svars, t, ctxkind):
                     spec = ",".join(f"{alt}.{tt.split('.', 1)[1]}" if "." not in alt else f"{alt}+{tt.split('.', 1)[1]}"
                                     for alt in spec.split(",") if alt != "Emblem")  # fmt: skip
                 k = dict(flt=Filter(spec, svars))
+                if p.get("Cost") and p.get("PrecostDesc"):  # Wash Away's cleave: another mode at another cost
+                    k["cost"] = _forge_cost(p["Cost"])
+                    k["label"] = p["PrecostDesc"].lower()
                 if p.get("UnlessCost"):
                     m = re.fullmatch(r"(\d+)", p["UnlessCost"])
                     if m:
                         k["soft"] = int(m.group(1))
                 if p.get("TargetValidTargeting", "").startswith("Permanent.YouCtrl"):
                     k["targets_mine"] = True  # Rebuff the Wicked
+                dest = p.get("Destination", "Graveyard")
+                where = {"Graveyard": None, "Hand": "hand", "TopOfLibrary": "top", "BottomOfLibrary": "bottom",
+                         "Exile": "exile"}  # fmt: skip
+                if dest not in where:
+                    return None
+                if where[dest] == "hand":
+                    k["remand"] = True  # Remand: the spell goes back to its owner's hand
+                elif where[dest]:
+                    k["dest"] = where[dest]  # Memory Lapse: on top of the library
                 t.fields.setdefault("counter_alts", []).append(k)
                 got = [("counter_mode",)]
             elif tt in ("Activated", "Triggered"):
@@ -466,10 +534,14 @@ def effect_atoms(p, svars, t, ctxkind):
         return got
     if api == "DealDamage":
         amt = n("NumDmg")
+        if p.get("DividedAsYouChoose"):
+            t.approx("damage divided among targets played as one target")  # Fury
         if defined in ("Opponent", "Player.Opponent") or tgt in ("Opponent", "Player.Opponent"):
             return [("burn", amt)]
         if tgt in ("Any", "Creature,Player,Planeswalker,Battle") or tgt.startswith("Creature") or tgt == "Any":
-            return [("ping", amt, Filter(tgt if tgt.startswith("Creature") else "Creature", svars))]
+            players = tgt in ("Any", "Creature,Player,Planeswalker,Battle") or "Player" in tgt
+            spec = ",".join(x for x in tgt.split(",") if x.startswith(("Creature", "Planeswalker"))) or "Creature"
+            return [("ping", amt, Filter(spec, svars), players)]
         if tgt.startswith("Player") or defined.startswith("Player"):
             return [("burn", amt)]
         return None
@@ -481,23 +553,37 @@ def effect_atoms(p, svars, t, ctxkind):
             spec = p["ConditionPresent"]
         return [("removal", dict(kind="destroy", flt=Filter(spec, svars)))]
     if api == "Sacrifice":
-        if defined.startswith("Opponent") or "Player" in tgt or p.get("Defined") == "Player.Opponent":
+        theirs = defined.startswith("Opponent") or "Player" in tgt or "Opponent" in tgt
+        if theirs or p.get("Defined") == "Player.Opponent":
             return [("removal", dict(kind="edict", flt=Filter(p.get("SacValid", "Creature"), svars)))]
         return None
     if api == "ChangeZone":
         org, dst = p.get("Origin", ""), p.get("Destination", "")
+        if org == "Stack" and not tgt and not p.get("TargetType") and defined in ("", "Parent", "Self"):
+            return []  # the spell itself to exile or the library: the self_dest field
         if set(org.split(",")) == {"Stack", "Battlefield"} and dst in ("Hand", "Library") and tgt:
             # Sink into Stupor: "target spell or nonland permanent": a counter that returns it, and a bounce
             t.fields.setdefault("counter_alts", []).append(dict(flt=Filter(tgt, svars), remand=True))
             return [("counter_mode",), ("removal", dict(kind="bounce", flt=Filter(tgt, svars)))]
         if org == "Battlefield" and p.get("Hidden") and p.get("Chooser") in ("Targeted", "TargetedPlayer"):
             return [("removal", dict(kind="edict", flt=Filter(p.get("ChangeType", "Creature"), svars)))]
+        if org == "Battlefield" and tgt and dst == "Library":
+            # Oust: second from the top. Unexpectedly Absent: beneath the top X. -1 is the bottom.
+            pos = p.get("LibraryPosition", "0")
+            if not re.fullmatch(r"-?\d+", pos):
+                t.approx(f"library position {pos} played as the top")
+                pos = "0"
+            return [("removal", dict(kind="tuck", pos=int(pos), flt=Filter(tgt, svars)))]
         if org == "Battlefield" and tgt:
-            kind = {"Exile": "exile", "Hand": "bounce", "Library": "bounce", "Graveyard": "destroy"}.get(dst)
+            kind = {"Exile": "exile", "Hand": "bounce", "Graveyard": "destroy"}.get(dst)
             return [("removal", dict(kind=kind, flt=Filter(tgt, svars)))] if kind else None
         if org == "Library" and dst in ("Hand", "Library"):
             where = "hand" if dst == "Hand" else "top"
             return [("tutor", where, Filter(p.get("ChangeType", "Card"), svars))]
+        if org == "Library" and dst == "Battlefield" and "Land" not in p.get("ChangeType", "Land") \
+                and n("ChangeNum") == 1:
+            # Green Sun's Zenith, Eldritch Evolution, Natural Order: one card straight onto the battlefield
+            return [("tutor", "battlefield", Filter(p.get("ChangeType", "Creature"), svars))]
         if org == "Graveyard" and dst == "Battlefield" and p.get("DefinedPlayer") == "Player":
             return [("exhume",)]
         if org == "Hand" and dst == "Library" and p.get("Chooser") == "You" and "Player" in tgt:
@@ -556,8 +642,30 @@ def effect_atoms(p, svars, t, ctxkind):
         script = p.get("TokenScript", "")
         m = re.match(r"^[wubrgc]+_(\d+)_(\d+)_", script)
         if m:
-            return [("token", n("TokenAmount"), int(m.group(1)), int(m.group(2)))]
+            kws = token_keywords(script)
+            if kws is None:
+                return None
+            pw, tg = int(m.group(1)), int(m.group(2))
+            words = script.split("_")
+            tname = words[3].replace("-", " ").title() if len(words) > 3 else "Token"
+            tcols = tuple(ch.upper() for ch in words[0] if ch in "wubrg")
+            look = (tname, tcols)  # what the token is called and its colours, for the replay's art
+            owner = p.get("TokenOwner", "You")
+            if owner in ("TargetedController", "TargetedOwner", "Opponent"):
+                return [("opp_token", n("TokenAmount"), pw, tg, kws, look)]  # Strix Serenade: its controller's Bird
+            if owner != "You":
+                return None
+            if p.get("TokenAttacking") == "True":
+                if p.get("AtEOT", "ExileCombat") not in ("ExileCombat", "Exile", "Sacrifice"):
+                    return None
+                # Geist of Saint Traft: tapped and attacking, gone at end of combat (Exile/Sacrifice: end of turn)
+                return [("token_attacking", n("TokenAmount"), pw, tg, kws, look)]
+            if p.get("AtEOT"):
+                return None  # a token that leaves at end of turn isn't modelled outside combat
+            return [("token", n("TokenAmount"), pw, tg, kws, look)]
         # Food and Clue tokens are played as what they become: 3 life, a card. Their {2} isn't charged.
+        if script.startswith(("c_a_food", "c_a_clue")):
+            t.approx("Food or Clue played as its result now; its {2} isn't paid")
         if script.startswith("c_a_food"):
             amt = n("TokenAmount")
             return [("gain", 3 * amt)] if isinstance(amt, int) else None
@@ -565,12 +673,16 @@ def effect_atoms(p, svars, t, ctxkind):
             return [("draw", n("TokenAmount"))]
         return None
     if api == "GainLife":
-        return [("gain", n("LifeAmount"))] if defined in ("", "You") else []
+        if defined in ("", "You"):
+            return [("gain", n("LifeAmount"))]
+        if defined in ("TargetedController", "TargetedOwner", "Opponent", "Player.Opponent"):
+            return [("their_gain", n("LifeAmount"))]  # Oust: the creature's controller gains 3
+        return None
     if api == "LoseLife":
         if defined in ("", "You"):
             return [("lose", n("LifeAmount"))]
-        if "Opponent" in defined or "Player" in tgt:
-            return [("burn", n("LifeAmount"))]
+        if "Opponent" in defined or "Player" in tgt or "Opponent" in tgt or defined == "Targeted":
+            return [("burn", n("LifeAmount"), "lose")]  # Archon of Cruelty: "the targeted opponent loses 3 life"
         return None
     if api == "Discard":
         mode = p.get("Mode", "TgtChoose")
@@ -602,10 +714,15 @@ def effect_atoms(p, svars, t, ctxkind):
             sp = params(svars.get(s_name.strip(), ""))
             if sp.get("Mode") == "CantBeCast" and sp.get("Caster") == "Opponent":
                 return [("silence",)]
+            if sp.get("MayPlay") == "True" and sp.get("AffectedZone") == "Exile" \
+                    and "IsRemembered" in sp.get("Affected", ""):
+                return []  # "you may play the exiled card this turn": the dig before it keeps that card playable
         return None
     if api == "Repeat" and p.get("RepeatSubAbility") in svars:
         atoms, ok = chain_atoms(svars[p["RepeatSubAbility"]], svars, t, ctxkind)
-        return atoms if atoms else None  # played once (Grist's insect and mill); a repeat on a condition isn't
+        if p.get("RepeatCheckSVar") or p.get("RepeatCount"):
+            t.approx("a repeated effect played once")  # Grist's insect and mill
+        return atoms if atoms else None
     if api == "Charm":
         return None  # handled by translate()
     return None
@@ -625,9 +742,21 @@ def translate(face, card):
             t.rules.setdefault("equip", {})["cost"] = _forge_cost(cost)
             ok = bool(t.rules["equip"]["cost"])
         elif name in ("Living Weapon", "For Mirrodin"):
-            t.rules["equip_token"] = (0, 0) if name == "Living Weapon" else (2, 2)
+            germ, rebel = (0, 0, (), "Phyrexian Germ", ("B",)), (2, 2, (), "Rebel", ("R",))
+            t.rules["equip_token"] = germ if name == "Living Weapon" else rebel
         elif name == "etbCounter" and "instant and sorcery" in kw:
             t.rules["delve_counters"] = True
+        elif name == "etbCounter":
+            # "enters with N +1/+1 (or -1/-1) counters": its size. Through 3.1 this was counted as played and
+            # ignored, so Moonshadow ({B}, six -1/-1 counters) played as a 7/7.
+            parts = kw.split(":")
+            kind, amt = (parts + ["", ""])[1:3]
+            cond = parts[3] if len(parts) > 3 else ""
+            step = {"P1P1": (1, 1), "M1M1": (-1, -1), "P1P0": (1, 0), "P0P1": (0, 1)}.get(kind)
+            ok = bool(step) and amt.isdigit() and (not cond or cond.startswith("no Condition") and amt.isdigit())
+            if ok:
+                n_ = int(amt)
+                t.rules["etb_counters"] = (step[0] * n_, step[1] * n_, kind, n_)
         elif name == "ETBReplacement" and kw.split(":")[-1] in svars and "NameCard" in svars[kw.split(":")[-1]]:
             ok = True  # names a card as it enters: the engine names the opponent's commander
         elif name == "AlternateAdditionalCost":
@@ -649,6 +778,18 @@ def translate(face, card):
             t.block("api:Charm", _charm(p, svars, t))
             continue
         if "SP" in p:
+            if "Count$xPaid" in svars.values():
+                t.fields["x_spell"] = True  # Green Sun's Zenith: the mana left goes into X
+            for sv in svars.values():  # where the spell itself goes: "Shuffle Green Sun's Zenith into its
+                q = params(sv)  # owner's library", "Exile Eldritch Evolution"
+                if _api(q) == "ChangeZone" and q.get("Origin") == "Stack" and not q.get("TargetType") \
+                        and not q.get("ValidTgts") and q.get("Defined", "Parent") in ("Parent", "Self"):
+                    dest = {"Library": "library", "Exile": "exile"}.get(q.get("Destination", ""))
+                    if dest:
+                        t.fields["self_dest"] = dest
+            m = re.search(r"Sac<1/(\w+)>", p.get("Cost", ""))
+            if m:
+                t.fields["sac_cost"] = m.group(1)  # Eldritch Evolution: sacrifice a creature as it's cast
             atoms, ok = chain_atoms(a, svars, t)
             t.block("api:" + str(api), ok)
             if atoms:
@@ -660,7 +801,12 @@ def translate(face, card):
             continue
         if api == "Mana":
             if p.get("Amount") and not p["Amount"].isdigit():
-                t.block("ab:Mana(variable)", False)  # Vivi Ornitier: mana equal to its power
+                # Vivi Ornitier: mana equal to its power, once a turn on our turn
+                power = svars.get(p["Amount"], "").strip() == "Count$CardPower"
+                cols = "".join(ch for ch in p.get("Produced", "") if ch in "WUBRG")
+                if power and p.get("PlayerTurn") == "True" and cols:
+                    t.rules["mana_power"] = cols
+                t.block("ab:Mana(variable)", bool(t.rules.get("mana_power")))
                 continue
             if "Land" not in face["types"]:
                 prod = p.get("Produced", "")
@@ -687,12 +833,20 @@ def translate(face, card):
 
     for tr in face["T"]:
         p = params(tr)
+        if (p.get("Mode") == "ChangesZoneAll" and p.get("Destination") == "Graveyard"
+                and "counters_GE1_M1M1" in p.get("IsPresent", "") and "Permanent.YouOwn" in p.get("ValidCards", "")):
+            t.rules["gy_shed"] = True  # Moonshadow: a permanent card to our graveyard removes a -1/-1 counter
+            t.block("trig:ChangesZoneAll", True)
+            continue
         when = _trigger_when(p)
         exe = p.get("Execute")
         if when is None or not exe or exe not in svars:
             t.block("trig:" + p.get("Mode", "?"), False)
             continue
         atoms, ok = chain_atoms(svars[exe], svars, t, "trigger")
+        m = re.search(r"Sac<1/([^/>]+)", params(svars[exe]).get("Cost", ""))
+        if atoms and m and m.group(1) != "CARDNAME":
+            atoms = [("may_sac", Filter(m.group(1), svars))] + atoms  # Sephiroth: "you may sacrifice ... if you do"
         t.block("trig:" + p.get("Mode", "?"), bool(atoms) or ok)
         if atoms:
             t.rules.setdefault(when, []).extend(atoms)
@@ -787,6 +941,11 @@ def _charm(p, svars, t):
         if not ok:
             t.unsupported.append("mode:" + ch)
     n = p.get("CharmNum", "1")
+    texts = []
+    for ch in choices:
+        m = re.search(r"SpellDescription\$\s*([^|]+)", svars.get(ch, ""))
+        texts.append(m.group(1).strip() if m else None)
+    t.rules["mode_text"] = texts  # what each mode says, for the log
     t.rules["modes"] = modes
     t.rules["choose"] = int(n) if n.isdigit() else 1
     t.rules["repeat"] = p.get("CanRepeatModes") == "True"
@@ -818,7 +977,11 @@ def _trigger_when(p):
             return "cast_is"
         if who in ("Opponent", "Player.Opponent") and vc == "Card.nonCreature" and p.get("ActivatorThisTurnCast"):
             return "opp_first_noncreature"
+        if who == "You" and vc in ("Card.YouCtrl", "Card") and p.get("ActivatorThisTurnCast") == "EQ2":
+            return "second_spell"  # Cori-Steel Cutter: our second spell each turn
         return None
+    if mode == "Phase" and p.get("ValidPlayer") == "Opponent" and p.get("Phase") == "Draw":
+        return "opp_draw"  # The Theorist: a card at the beginning of each opponent's draw step
     if mode == "Phase" and p.get("ValidPlayer") == "You":
         return {"Upkeep": "upkeep", "BeginCombat": "combat"}.get(p.get("Phase"))
     if mode == "SearchedLibrary" and p.get("ValidPlayer") == "Opponent":
@@ -840,6 +1003,8 @@ def _static(p, t, svars):
             return True
         if p.get("Condition") == "PlayerTurn" or (p.get("OnlySorcerySpeed") == "True" and p.get("ValidCard") == "Card"):
             # Teferi, Time Raveler's sorcery speed is played as "not on my turn": 1v1, that's most of it
+            if p.get("OnlySorcerySpeed") == "True":
+                t.approx("sorcery speed played as no spells on our turn")
             t.rules.setdefault("static", []).append(("not_on_my_turn",))
             return True
         if p.get("ValidCard") in ("Card", "Card.nonCreature") and not p.get("Condition"):
@@ -869,7 +1034,12 @@ def _static(p, t, svars):
     if mode == "Continuous" and p.get("ControlOpponentsSearchingLibrary"):
         return True  # Opposition Agent: the search_steal replacement plays it
     if mode == "AlternativeCost":
-        return True  # pitch costs: the engine reads them from the oracle cost line
+        cost = p.get("Cost", "")
+        if cost == "Return<1/Island>":
+            t.fields["free_island"] = True  # Daze
+            return True
+        # pitch costs (Force of Will, Solitude): the engine reads them from the oracle text
+        return bool(re.fullmatch(r"(PayLife<\d+> )?ExileFromHand<1/Card\.\w+(\+Other)?>( PayLife<\d+>)?", cost))
     if mode == "ReduceCost":
         return bool(t.fields.get("_reduce_read"))
     return False

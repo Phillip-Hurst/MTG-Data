@@ -1,7 +1,7 @@
 """
-matchup-lab: the window's engine room. It plays deck-sim's games (same seeds, same numbers), in chunks
+matchup-lab: the engine room behind the page. It plays deck-sim's games (same seeds, same numbers), in chunks
 that are saved and reused, and it finds formats and workspace folders on whichever machine it runs on.
-The window itself isn't tested here: it only gathers these inputs and draws the results.
+The page's HTTP path is tested end to end once (the last test); its drawing is checked by eye.
 """
 
 import json
@@ -162,3 +162,60 @@ def test_workspace_paths_written_on_another_machine_are_found_here(tmp_path):
     )
     assert paths._relocate(other + r"\02 Projects\MTG", str(ws)) == str(vault / "02 Projects" / "MTG")
     assert paths._relocate(r"C:\Nowhere\at\all", str(ws)) == r"C:\Nowhere\at\all"
+
+
+def test_one_variant_can_swap_several_cards(small):
+    fd, deck, _ck = small
+    (_l0, base), (label, v) = fd.variants(deck, ["Opt -> Island; Fatal Push -> Mountain"])
+    assert label == "Island for Opt + Mountain for Fatal Push"
+    assert v.count("Island") == base.count("Island") + 1 and v.count("Mountain") == base.count("Mountain") + 1
+    changed = [i for i, (a, b) in enumerate(zip(base, v, strict=True)) if a != b]
+    assert changed == [base.index("Opt"), base.index("Fatal Push")]
+
+
+def test_the_web_page_runs_a_matchup_and_replays_a_game_over_http(small, monkeypatch, tmp_path):
+    """The page's whole path, end to end on a local port: info, the deck check, a run, its results, a replay."""
+    import http.server
+    import time
+    import urllib.request
+
+    from mtg_data.sim import lab_server
+
+    fd, _deck, _ck = small
+    monkeypatch.setattr(lab_server, "SETTINGS", str(tmp_path / "settings.json"))
+    monkeypatch.setattr(lab_server, "CARD_CACHE", str(tmp_path / "cards.json"))
+    monkeypatch.setattr(lab, "write_report", lambda *a, **k: (str(tmp_path / "report.md"), None))
+    app = lab_server.Lab()
+    monkeypatch.setattr(app, "format_data", lambda fmt, pool=None: fd)
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lab_server.handler_for(app))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def call(path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(base + path, data=data, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as fh:
+            return json.load(fh)
+
+    try:
+        assert call("/api/info")["version"]
+        assert call("/api/deck", {"format": "Modern", "text": DECK})["ok"]
+        page = urllib.request.urlopen(base + "/").read().decode()
+        assert "Matchup Lab" in page
+        call("/api/run", {"format": "Modern", "deck": DECK, "swaps": ["Opt -> Fatal Push"], "opponents": ["Bears"],
+                          "games": 10, "turns": 6, "workers": 1})
+        for _ in range(300):
+            r = call("/api/run")
+            if r["status"] != "running":
+                break
+            time.sleep(0.1)
+        assert r["status"] == "done", r
+        row = r["results"]["rows"][0]
+        assert row["opponent"] == "Bears" and row["games"] == 10 and len(row["seq"]) == 10
+        (v,) = row["variants"].values()
+        assert len(v["after"]) == 10 and set(v["better"]) | set(v["worse"]) <= set(range(10))
+        rp = call("/api/replay", {"variant": "as is", "opponent": "Bears", "seed": 3})
+        assert rp["events"] and all(e["state"] is not None for e in rp["events"])
+        assert rp["events"][-1]["kind"] == "end" or rp["events"][-1]["text"]
+    finally:
+        srv.shutdown()

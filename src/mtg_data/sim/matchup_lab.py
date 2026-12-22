@@ -1,7 +1,7 @@
 """
-matchup-lab: deck-sim's games, run from a window.
+matchup-lab: deck-sim's games, run from a page in the browser served from this machine.
 
-    python mtg.py matchup-lab              opens the window (Matchup Lab.bat does the same)
+    python mtg.py matchup-lab              opens the page (Matchup Lab.bat does the same)
     python mtg.py matchup-lab --no-gui --format "Duel Commander" --deck list.txt --vs Teferi --vs Uro --games 5000
 
 Pick a format with scraped lists on disk, give it your list, choose matchups
@@ -33,15 +33,16 @@ import random
 import re
 import shutil
 import sys
+import threading
 import time
 
 from mtg_data import __version__
 from mtg_data.core.paths import format_configured, resolve_data_dir, resolve_output_dir
-from mtg_data.sim import cardpool, coverage, engine, formats, opponents
+from mtg_data.sim import cardpool, coverage, engine, formats, opponents, strategy
 from mtg_data.sim import forge as forgemod
 
 CHUNK = 200  # games per job: the unit of progress and of resuming. Changing it orphans saved chunks.
-POLICIES = ("greedy", "hold", "plan")
+POLICIES = strategy.PLAYSTYLES  # greedy, hold, plan, control, adaptive: see strategy.py
 CHECKPOINTS = os.path.join(os.path.expanduser("~"), ".mtg-data", "lab")
 KEEP_DAYS = 30
 _SIM = os.path.dirname(os.path.abspath(__file__))
@@ -139,26 +140,30 @@ class FormatData:
         )
 
     def variants(s, deck, swaps=()):
-        """[(label, cards)]: the list as is, then one variant per 'OUT -> IN', each in the same library slot."""
+        """[(label, cards)]: the list as is, then one variant per line. A line is 'OUT -> IN', or several
+        joined with ';' for one variant ('Vivi Ornitier -> Island; Sauron's Ransom -> Swamp'). Each card
+        goes into the slot of the one it replaces, so every variant sees the same shuffles."""
         out = [("as is", deck["ours"])]
-        for sw in swaps:
-            sw = sw.strip()
-            if not sw:
+        for line in swaps:
+            parts = [p.strip() for p in line.split(";") if p.strip()]
+            if not parts:
                 continue
-            if "->" not in sw:
-                raise LabError(f"a swap needs 'OUT -> IN', got {sw!r}")
-            out_n, in_n = (x.strip() for x in sw.split("->", 1))
-            ok, ik = s.index.resolve(out_n), s.index.resolve(in_n)
-            if ok not in deck["ours"]:
-                raise LabError(f"can't swap out {out_n!r}: it isn't in the list")
-            if not ik:
-                raise LabError(f"can't swap in {in_n!r}: no card by that name")
-            legal = (s.atomic[ik][0].get("legalities") or {}).get(s.prof["legality"])
-            if legal not in ("Legal", "Restricted"):
-                raise LabError(f"{in_n} is {legal or 'not legal'} in {s.prof['name']}")
-            v = list(deck["ours"])
-            v[v.index(ok)] = ik
-            out.append((f"{in_n} for {out_n}", v))
+            v, labels = list(deck["ours"]), []
+            for sw in parts:
+                if "->" not in sw:
+                    raise LabError(f"a swap needs 'OUT -> IN', got {sw!r}")
+                out_n, in_n = (x.strip() for x in sw.split("->", 1))
+                ok, ik = s.index.resolve(out_n), s.index.resolve(in_n)
+                if ok not in v:
+                    raise LabError(f"can't swap out {out_n!r}: it isn't in the list")
+                if not ik:
+                    raise LabError(f"can't swap in {in_n!r}: no card by that name")
+                legal = (s.atomic[ik][0].get("legalities") or {}).get(s.prof["legality"])
+                if legal not in ("Legal", "Restricted"):
+                    raise LabError(f"{in_n} is {legal or 'not legal'} in {s.prof['name']}")
+                v[v.index(ok)] = ik
+                labels.append(f"{in_n} for {out_n}")
+            out.append((" + ".join(labels), v))
         return out
 
     def match(s, names):
@@ -171,10 +176,13 @@ class FormatData:
             keys += [k for k in hit if k not in keys]
         return keys
 
-    def state(s, deck, variants, opps, policy="greedy", turns=10, hold_weight=1.0):
-        """What every worker needs, small enough to send once: the card data for these cards only."""
-        if policy not in POLICIES:
-            raise LabError(f"playstyle must be one of {', '.join(POLICIES)}")
+    def state(s, deck, variants, opps, policy="greedy", turns=10, hold_weight=1.0, policies=None):
+        """What every worker needs, small enough to send once: the card data for these cards only.
+        policy is the playstyle for every matchup; policies {opponent: playstyle} overrides it per matchup."""
+        policies = {o: (policies or {}).get(o, policy) for o in opps}
+        for p in set(policies.values()):
+            if p not in POLICIES:
+                raise LabError(f"playstyle must be one of {', '.join(POLICIES)}, got {p!r}")
         keys = set(deck["ours"]) | ({deck["cmd"]} if deck["cmd"] else set())
         for _l, v in variants:
             keys |= set(v)
@@ -198,6 +206,7 @@ class FormatData:
             cmd=deck["cmd"],
             ident=deck["ident"],
             policy=policy,
+            policies=policies,
             turns=turns,
             hold_weight=hold_weight,
             since=s.since,
@@ -225,7 +234,7 @@ def _job(job):
     for seed in range(start, start + n):
         lst = lists[random.Random(seed * 7919 + 17).randrange(len(lists))]
         rows.append(
-            engine.play(us, lst, _W["prof"], seed, policy=_W["policy"], hold_weight=_W["hold_weight"],
+            engine.play(us, lst, _W["prof"], seed, policy=_W["policies"][opp], hold_weight=_W["hold_weight"],
                         turns=_W["turns"], stack=True)
         )  # fmt: skip
     return job, rows
@@ -234,19 +243,20 @@ def _job(job):
 def _engine_hash():
     """The engine's own code: saved games from another version of it don't mix with this one's."""
     h = hashlib.sha256()
-    for f in ("engine.py", "forge.py", "cardpool.py", "matchup_lab.py"):
+    for f in ("engine.py", "forge.py", "cardpool.py", "strategy.py", "matchup_lab.py"):
         with open(os.path.join(_SIM, f), "rb") as fh:
             h.update(fh.read())
     return h.hexdigest()
 
 
 def run_key(state):
-    """The folder saved games go in: engine code, format, commander, playstyle and turns. A chunk inside it is
-    named by its variant's cards, its opponent's lists and its first seed, so any later run that plays the
-    same pairing reuses it: more games, another matchup added, or the list as is next to a new swap."""
+    """The folder saved games go in: engine code, format, commander and turns. A chunk inside it is named by
+    its variant's cards, its opponent's lists, the playstyle it was played with and its first seed, so any
+    later run that plays the same pairing reuses it: more games, another matchup added, the list as is next
+    to a new swap, or one matchup's playstyle changed while the rest stay."""
     h = hashlib.sha256(_engine_hash().encode())
     h.update(json.dumps(
-        [__version__, state["prof"]["name"], state["cmd"], state["policy"], state["turns"], state["hold_weight"]]
+        [__version__, state["prof"]["name"], state["cmd"], state["turns"], state["hold_weight"]]
     ).encode())  # fmt: skip
     return h.hexdigest()[:16]
 
@@ -254,7 +264,8 @@ def run_key(state):
 def _chunk_path(folder, job, state):
     v, o, start, n = job
     tag = hashlib.sha256(json.dumps(
-        [sorted(state["variants"][v]), o, [lst["id"] for lst in state["pools"][o]["lists"]]]
+        [sorted(state["variants"][v]), o, [lst["id"] for lst in state["pools"][o]["lists"]],
+         state["policies"][o]]
     ).encode()).hexdigest()[:20]  # fmt: skip
     return os.path.join(folder, f"{tag}_{start}_{n}.json.gz")
 
@@ -335,15 +346,59 @@ def run(state, games, workers=None, on_progress=None, stop=None, checkpoints=CHE
         finally:
             ex.shutdown(wait=stop is None or not stop.is_set(), cancel_futures=True)
     complete = all(j in rows for j in jobs)
-    results = {}
+    results, outcomes = {}, {}
     for v in state["order"]:
-        results[v] = {}
+        results[v], outcomes[v] = {}, {}
         for o in state["pools"]:
-            rs = [r for j in jobs if j[0] == v and j[1] == o and j in rows for r in rows[j]]
+            mine = sorted((j for j in jobs if j[0] == v and j[1] == o and j in rows), key=lambda j: j[2])
+            rs = [r for j in mine for r in rows[j]]
             if rs:
                 results[v][o] = engine.summarise(rs, state["prof"]["commander"])
+                # one letter a game, by seed (game i is seed i): W, L or O (still going at the last turn). Only
+                # the seeds from 0 up without a gap, so variants line up game for game after a stop
+                seq, nxt = [], 0
+                for j in mine:
+                    if j[2] != nxt:
+                        break
+                    seq += [RESULT_CODE.get(r.get("result"), "O") for r in rows[j]]
+                    nxt = j[2] + j[3]
+                outcomes[v][o] = "".join(seq)
     os.utime(folder)
-    return dict(results=results, complete=complete, games_played=done - resumed, resumed=resumed, folder=folder)
+    return dict(results=results, outcomes=outcomes, complete=complete, games_played=done - resumed,
+                resumed=resumed, folder=folder)  # fmt: skip
+
+
+RESULT_CODE = {"win": "W", "loss": "L", "open": "O"}
+
+
+def paired(base, other):
+    """A swap's effect on the win rate from the same games (game i has the same seed in both): (delta in points,
+    95% margin in points, games). Pairing cancels the shuffle luck both sides share, so the margin is the
+    honest one for a comparison; it's tighter than comparing two independent win rates would give."""
+    n = min(len(base), len(other))
+    if n < 2:
+        return None
+    d = [(other[i] == "W") - (base[i] == "W") for i in range(n)]
+    mean = sum(d) / n
+    var = sum((x - mean) ** 2 for x in d) / (n - 1)
+    return round(100 * mean, 2), round(100 * 1.96 * (var / n) ** 0.5, 2), n
+
+
+def replay(state, variant, opp, seed):
+    """Play game `seed` of (variant, opponent) again with a board state at every step: the same game the run
+    played, list and shuffles included. Returns dict(result, on_play, list_id, events)."""
+    _load(state)
+    lists = state["pools"][opp]["lists"]
+    lst = lists[random.Random(seed * 7919 + 17).randrange(len(lists))]
+    us = {"cards": state["variants"][variant], "commander": state["cmd"], "ident": state["ident"]}
+    # "Opponent", not their commander's name: "Deadpool swaps Deadpool's text box" read as nonsense
+    them = "Opponent"
+    m, events = engine.play(us, lst, state["prof"], seed, policy=state["policies"][opp],
+                            hold_weight=state["hold_weight"], turns=state["turns"], stack=True, record=True,
+                            labels={"them": them})  # fmt: skip
+    return dict(result=m.get("result"), on_play=m.get("on_play"), list_id=lst.get("id"),
+                opp_commander=lst.get("commander"), events=events, us_life=m.get("us_life"),
+                op_life=m.get("op_life"), end_turn=m.get("end_turn"))  # fmt: skip
 
 
 # ------------------------------------------------------------------------------------------- report
@@ -374,7 +429,10 @@ def write_report(fd, state, deck_name, games, out, out_dir=None):
     lines = [
         f"# matchup-lab: {name}, {fd.prof['name']}, {stamp}",
         "",
-        f"{games} games per matchup per variant, {state['turns']} turns each, playstyle {state['policy']}"
+        f"{games} games per matchup per variant, {state['turns']} turns each, "
+        + (f"playstyle {next(iter(set(state['policies'].values())))}" if len(set(state["policies"].values())) == 1
+           else "a playstyle per matchup (in the table)")  # fmt: skip
+        +
         f"{'' if out['complete'] else ' (STOPPED before the end: the numbers cover the games played)'}. "
         f"Opponents' lists since {state['since'] or 'the start'}. Game 1 only. "
         "Compare variants; don't read win rates as predictions.",
@@ -392,15 +450,15 @@ def write_report(fd, state, deck_name, games, out, out_dir=None):
             "",
         ]
         delta = v != "as is" and base
-        head = "| Opponent | Share | Games | We win | They win | Still going |"
-        rule = "|---|---:|---:|---:|---:|---:|"
+        head = "| Opponent | Playstyle | Share | Games | We win | They win | Still going |"
+        rule = "|---|---|---:|---:|---:|---:|---:|"
         if delta:
             head += " Win vs as is | Loss vs as is |"
             rule += "---:|---:|"
         lines += [head, rule]
         for o, s in r.items():
             row = (
-                f"| {o} | {shares[o]}% | {s['games']} | {s[WIN]}% | {s[LOSS]}% | "
+                f"| {o} | {state['policies'][o]} | {shares[o]}% | {s['games']} | {s[WIN]}% | {s[LOSS]}% | "
                 f"{round(100 - s[WIN] - s[LOSS], 1)}% |"
             )
             if delta and o in base and base[o]["games"] == s["games"]:
@@ -416,7 +474,7 @@ def write_report(fd, state, deck_name, games, out, out_dir=None):
         "games": games,
         "complete": out["complete"],
         "turns": state["turns"],
-        "policy": state["policy"],
+        "policies": state["policies"],
         "since": state["since"],
         "variants": state["order"],
         "shares": shares,
@@ -440,17 +498,25 @@ def _args(argv=None):
     p = argparse.ArgumentParser(
         prog="mtg matchup-lab", description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
-    p.add_argument("--no-gui", action="store_true", help="run from the command line instead of the window")
+    p.add_argument("--no-gui", action="store_true", help="run from the command line instead of the page")
+    p.add_argument("--port", type=int, help="the page's local port (default: the first free one from 8765)")
+    p.add_argument("--no-browser", action="store_true", help="serve the page without opening a browser tab")
     p.add_argument("--format", help="format, e.g. 'Duel Commander' (--no-gui)")
     p.add_argument("--deck", help="text export of your list (--no-gui)")
     p.add_argument("--commander", help="commander name, if the export doesn't mark it")
-    p.add_argument("--vs", action="append", default=[], help="a matchup by name (repeat); default: the full meta")
+    p.add_argument(
+        "--vs", action="append", default=[],
+        help="a matchup by name, optionally with its playstyle: 'Brigid=control' (repeat); default: the full meta",
+    )
     p.add_argument("--top", type=int, default=10, help="full meta: the top N pools (default 10)")
     p.add_argument("--games", type=int, default=1000, help="games per matchup per variant (default 1000)")
-    p.add_argument("--policy", default="greedy", choices=POLICIES, help="playstyle (default greedy)")
+    p.add_argument(
+        "--policy", default="greedy", choices=POLICIES, help="playstyle where --vs gives none (default greedy)"
+    )
     p.add_argument("--turns", type=int, default=10, help="turns each (default 10)")
     p.add_argument("--swap", action="append", default=[], help="a variant 'OUT -> IN' (repeat)")
     p.add_argument("--workers", type=int, help="processes (default: every core but one)")
+    p.add_argument("--max-seconds", type=int, help="stop after this long, keeping what's played; run again to go on")
     p.add_argument("--pool", help="JSON opponent pool instead of the scrapes")
     p.add_argument("--since", help="only opponents' lists from this date (default: the era start)")
     p.add_argument("--out", help="folder for the report (default: the format's insights folder)")
@@ -460,12 +526,9 @@ def _args(argv=None):
 def main(argv=None):
     a = _args(argv)
     if not a.no_gui:
-        try:
-            from mtg_data.sim import matchup_lab_window
-        except ImportError as e:  # tkinter missing: some Linux Pythons ship without it
-            print(f"matchup-lab: no window available ({e}); use --no-gui", file=sys.stderr)
-            return 1
-        return matchup_lab_window.show()
+        from mtg_data.sim import lab_server
+
+        return lab_server.serve(port=a.port, open_browser=not a.no_browser)
     if not a.format or not a.deck:
         print("matchup-lab: --no-gui needs --format and --deck", file=sys.stderr)
         return 1
@@ -474,8 +537,16 @@ def main(argv=None):
         with open(a.deck, encoding="utf-8") as fh:
             deck = fd.deck(fh.read(), a.commander)
         variants = fd.variants(deck, a.swap)
-        opps = fd.match(a.vs) if a.vs else list(fd.pools)[: a.top]
-        state = fd.state(deck, variants, opps, a.policy, a.turns)
+        named = [v.split("=", 1) for v in a.vs]
+        opps, styles = [], {}
+        for nv in named:
+            for o in fd.match([nv[0].strip()]):
+                if o not in opps:
+                    opps.append(o)
+                if len(nv) > 1:
+                    styles[o] = nv[1].strip()
+        opps = opps or list(fd.pools)[: a.top]
+        state = fd.state(deck, variants, opps, a.policy, a.turns, policies=styles)
     except (LabError, OSError) as e:
         print(f"matchup-lab: {e}", file=sys.stderr)
         for pr in getattr(e, "problems", ()):
@@ -491,7 +562,13 @@ def main(argv=None):
             last[0] = time.time()
             print(f"  {done}/{tot} games, {round(time.time() - t0)}s", flush=True)
 
-    out = run(state, a.games, workers=a.workers, on_progress=progress)
+    stop = threading.Event()
+    if a.max_seconds:
+        threading.Timer(a.max_seconds, stop.set).start()
+    out = run(state, a.games, workers=a.workers, on_progress=progress, stop=stop)
+    stop.set()
+    if not out["complete"]:
+        print(f"matchup-lab: stopped after {out['games_played']} games; run the same command again to go on")
     mpath, jpath = write_report(fd, state, os.path.splitext(os.path.basename(a.deck))[0], a.games, out, a.out)
     print(f"matchup-lab: wrote {mpath}\n             and {jpath}")
     return 0

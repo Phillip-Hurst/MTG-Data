@@ -183,6 +183,8 @@ they'll tell you what you forgot.
 | The play ledger, the trend bar, what pace can be measured | `skills/vod-review/reference/play-profile.md` |
 | Rules and the stack | `skills/rules-check/SKILL.md` and its `reference/` |
 | Simulating your list | `skills/deck-sim/SKILL.md` |
+| How we think and talk about Magic (role, fundamental turn, life as a resource) | `docs/strategy-lens.md` |
+| How the sim decides what a card does | `docs/card-fidelity.md` |
 | The canonical archetype names | `config/archetype_names.json` |
 | Version history | `CHANGELOG.md` |
 

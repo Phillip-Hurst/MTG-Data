@@ -44,7 +44,7 @@ def _args(argv=None):
     p.add_argument("--turns", type=int, default=10, help="turns each (default 10)")
     p.add_argument(
         "--policy",
-        choices=["greedy", "hold", "plan", "both", "all"],
+        choices=["greedy", "hold", "plan", "control", "adaptive", "both", "all"],
         default="greedy",
         help="greedy taps out; hold keeps counter mana up once a threat is down; plan weighs each turn's "
         "casts against what holding an answer is worth; both = greedy and hold; all = all three",

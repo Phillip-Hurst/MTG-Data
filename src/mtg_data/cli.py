@@ -89,6 +89,8 @@ STAGES = {
          "Play your list against the format's top decks, or goldfish it"),
         ("matchup-lab", "mtg_data.sim.matchup_lab",
          "A window for deck-sim runs: pick format, list, matchups and games; resumable"),
+        ("card-audit", "mtg_data.sim.card_audit",
+         "Every hand-coded card with its oracle text, and whether its Forge script could replace it"),
         ("card-census", "mtg_data.sim.card_census",
          "How much of a format deck-sim reads, and the unread templates to teach it next"),
     ],

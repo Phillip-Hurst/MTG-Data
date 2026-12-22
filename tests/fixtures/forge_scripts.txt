@@ -1,0 +1,454 @@
+# Card scripts in Forge's syntax, written for these tests (not copied from Forge, which is GPL-3).
+# Each block is one card; blocks are separated by a line holding only ---. Only the lines the
+# translator reads are here: no descriptions, AI hints or oracle text.
+Name:Brainstorm
+ManaCost:U
+Types:Instant
+A:SP$ Draw | NumCards$ 3 | SubAbility$ PutBack
+SVar:PutBack:DB$ ChangeZone | Origin$ Hand | Destination$ Library | ChangeNum$ 2 | Mandatory$ True
+---
+Name:Flow State
+ManaCost:1 U
+Types:Sorcery
+A:SP$ Dig | DigNum$ 3 | ChangeNum$ X
+SVar:X:Count$Compare Y GE2.2.1
+SVar:Y:SVar$Z1/Plus.Z2
+SVar:Z1:Count$ValidGraveyard Instant.YouOwn/LimitMax.1
+SVar:Z2:Count$ValidGraveyard Sorcery.YouOwn/LimitMax.1
+---
+Name:Change the Equation
+ManaCost:1 U
+Types:Instant
+A:SP$ Charm | Choices$ Small,Big
+SVar:Small:DB$ Counter | TargetType$ Spell | ValidTgts$ Card.cmcLE2
+SVar:Big:DB$ Counter | TargetType$ Spell | ValidTgts$ Card.cmcLE6+Red,Card.cmcLE6+Green
+---
+Name:Narset's Reversal
+ManaCost:U U
+Types:Instant
+A:SP$ CopySpellAbility | ValidTgts$ Instant,Sorcery | TargetType$ Spell | SubAbility$ Back
+SVar:Back:DB$ ChangeZone | Defined$ Targeted | Origin$ Stack | Destination$ Hand
+---
+Name:Appetite for Brains
+ManaCost:B
+Types:Sorcery
+A:SP$ RevealHand | Defined$ Targeted | ValidTgts$ Opponent | SubAbility$ Take
+SVar:Take:DB$ ChangeZone | Origin$ Hand | Destination$ Exile | DefinedPlayer$ Targeted | Chooser$ You | ChangeType$ Card.cmcGE4 | Mandatory$ True
+---
+Name:Strategic Betrayal
+ManaCost:1 B
+Types:Sorcery
+A:SP$ ChooseCard | ValidTgts$ Opponent | Mandatory$ True | Choices$ Creature.TargetedPlayerCtrl | SubAbility$ Gone
+SVar:Gone:DB$ ChangeZoneAll | Origin$ Battlefield,Graveyard | Destination$ Exile | DefinedPlayer$ Targeted | ChangeType$ Card.ChosenCard,Card.TargetedPlayerOwn+inZoneGraveyard
+---
+Name:Vivi Ornitier
+ManaCost:1 U R
+Types:Legendary Creature Wizard
+PT:0/3
+A:AB$ Mana | Cost$ 0 | PlayerTurn$ True | ActivationLimit$ 1 | Produced$ Combo U R | Amount$ X
+SVar:X:Count$CardPower
+T:Mode$ SpellCast | ValidCard$ Card.nonCreature | ValidActivatingPlayer$ You | TriggerZones$ Battlefield | Execute$ Grow
+SVar:Grow:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ Ping
+SVar:Ping:DB$ DealDamage | Defined$ Opponent | NumDmg$ 1
+---
+Name:Boggart Trawler
+ManaCost:2 B
+Types:Creature Goblin
+PT:3/1
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Yard
+SVar:Yard:DB$ ChangeZoneAll | ValidTgts$ Player | Origin$ Graveyard | Destination$ Exile | ChangeType$ Card
+---
+Name:Skyclave Apparition
+ManaCost:1 W W
+Types:Creature Kor Spirit
+PT:2/2
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Gone
+SVar:Gone:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Permanent.nonLand+!token+YouDontCtrl+cmcLE4 | TargetMin$ 0 | TargetMax$ 1
+T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Any | ValidCard$ Card.Self | Execute$ Illusion
+SVar:Illusion:DB$ Token | TokenScript$ u_x_x_illusion
+---
+Name:Vendilion Clique
+ManaCost:1 U U
+Types:Legendary Creature Faerie Wizard
+PT:3/1
+K:Flying
+K:Flash
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Pick
+SVar:Pick:DB$ ChangeZone | ValidTgts$ Player | Origin$ Hand | Destination$ Library | LibraryPosition$ -1 | ChangeType$ Card.nonLand | Chooser$ You | Hidden$ True | SubAbility$ Redraw
+SVar:Redraw:DB$ Draw | Defined$ Targeted | NumCards$ 1
+---
+Name:Tersa Lightshatter
+ManaCost:2 R
+Types:Legendary Creature Orc Wizard
+PT:3/3
+K:Haste
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Loot
+SVar:Loot:DB$ Discard | Defined$ You | NumCards$ 2 | Optional$ True | Mode$ TgtChoose | RememberDiscarded$ True | SubAbility$ Refill
+SVar:Refill:DB$ Draw | NumCards$ Y
+SVar:Y:Remembered$Amount
+---
+Name:Doomed Traveler
+ManaCost:W
+Types:Creature Human Soldier
+PT:1/1
+T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.Self | Execute$ Spirit
+SVar:Spirit:DB$ Token | TokenScript$ w_1_1_spirit_flying
+---
+Name:Gau, Feral Youth
+ManaCost:1 R
+Types:Legendary Creature Human Warrior
+PT:2/2
+T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ Grow
+SVar:Grow:DB$ PutCounter | Defined$ Self | CounterType$ P1P1 | CounterNum$ 1
+---
+Name:Murktide Regent
+ManaCost:5 U U
+Types:Creature Dragon
+PT:3/3
+K:Delve
+K:Flying
+K:etbCounter:P1P1:X:no Condition:enters with a +1/+1 counter on it for each instant and sorcery card exiled with it.
+SVar:X:Count$ValidExile Instant.ExiledWithSource,Sorcery.ExiledWithSource
+T:Mode$ ChangesZone | ValidCard$ Instant.YouOwn,Sorcery.YouOwn | Origin$ Graveyard | Destination$ Any | TriggerZones$ Battlefield | Execute$ Grow
+SVar:Grow:DB$ PutCounter | CounterType$ P1P1 | CounterNum$ 1
+---
+Name:Tasigur, the Golden Fang
+ManaCost:5 B
+Types:Legendary Creature Human Shaman
+PT:4/5
+K:Delve
+---
+Name:Drannith Magistrate
+ManaCost:1 W
+Types:Creature Human Wizard
+PT:1/3
+S:Mode$ CantBeCast | ValidCard$ Card.!wasCastFromTheirHand | Caster$ Opponent
+---
+Name:Voice of Victory
+ManaCost:1 R
+Types:Creature Human Bard
+PT:1/3
+K:Mobilize:2
+S:Mode$ CantBeCast | ValidCard$ Card | Condition$ PlayerTurn | Caster$ Opponent
+---
+Name:Thalia, Guardian of Thraben
+ManaCost:1 W
+Types:Legendary Creature Human Soldier
+PT:2/1
+K:First Strike
+S:Mode$ RaiseCost | ValidCard$ Card.nonCreature | Type$ Spell | Amount$ 1
+---
+Name:Disruptor Flute
+ManaCost:1 W U
+Types:Artifact
+K:Flash
+K:ETBReplacement:Other:Name
+SVar:Name:DB$ NameCard | Defined$ You
+S:Mode$ RaiseCost | ValidCard$ Card.NamedCard | Type$ Spell | Activator$ Player | Amount$ 3
+S:Mode$ CantBeActivated | ValidCard$ Card.NamedCard | ValidSA$ Activated.!ManaAbility
+---
+Name:Silence
+ManaCost:W
+Types:Instant
+A:SP$ Effect | StaticAbilities$ Lock
+SVar:Lock:Mode$ CantBeCast | ValidCard$ Card | Caster$ Opponent
+---
+Name:Archon of Emeria
+ManaCost:2 W
+Types:Creature Archon
+PT:2/3
+K:Flying
+S:Mode$ CantBeCast | ValidCard$ Card | Caster$ Player | NumLimitEachTurn$ 1
+---
+Name:Enlightened Tutor
+ManaCost:W
+Types:Instant
+A:SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Artifact,Enchantment
+---
+Name:Worldly Tutor
+ManaCost:G
+Types:Instant
+A:SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Creature
+---
+Name:Vampiric Tutor
+ManaCost:B
+Types:Instant
+A:SP$ ChangeZone | Origin$ Library | Destination$ Library | LibraryPosition$ 0 | ChangeType$ Card | SubAbility$ Pay
+SVar:Pay:DB$ LoseLife | Defined$ You | LifeAmount$ 2
+---
+Name:Unearth
+ManaCost:B
+Types:Sorcery
+K:Cycling:2
+A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ValidTgts$ Creature.cmcLE3+YouCtrl
+---
+Name:Reanimate
+ManaCost:B
+Types:Sorcery
+A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | GainControl$ True | ValidTgts$ Creature | RememberLKI$ True | SubAbility$ Pay
+SVar:Pay:DB$ LoseLife | Defined$ You | LifeAmount$ X
+SVar:X:RememberedLKI$CardManaCost
+---
+Name:Exhume
+ManaCost:1 B
+Types:Sorcery
+A:SP$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ChangeType$ Creature | DefinedPlayer$ Player | ChangeNum$ 1 | Hidden$ True
+---
+Name:Dance of the Dead
+ManaCost:1 B
+Types:Enchantment Aura
+K:Enchant:Creature.inZoneGraveyard:creature card in a graveyard
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Back
+SVar:Back:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | Defined$ Enchanted | GainControl$ True
+---
+Name:Containment Priest
+ManaCost:1 W
+Types:Creature Human Cleric
+PT:2/2
+K:Flash
+R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Battlefield | ValidCard$ Creature.!token+!wasCast | ReplaceWith$ Gone
+SVar:Gone:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard
+---
+Name:Grafdigger's Cage
+ManaCost:1
+Types:Artifact
+R:Event$ Moved | ActiveZones$ Battlefield | Origin$ Graveyard,Library | Destination$ Battlefield | ValidLKI$ Creature.Other | Prevent$ True
+S:Mode$ CantBeCast | Origin$ Graveyard,Library
+---
+Name:Stoneforge Mystic
+ManaCost:1 W
+Types:Creature Kor Artificer
+PT:1/2
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Find
+SVar:Find:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Card.Equipment | ChangeNum$ 1
+A:AB$ ChangeZone | Cost$ 1 W T | Origin$ Hand | Destination$ Battlefield | ChangeType$ Equipment | ChangeNum$ 1
+---
+Name:Recruiter of the Guard
+ManaCost:2 W
+Types:Creature Human Soldier
+PT:1/1
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Find
+SVar:Find:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature.toughnessLE2 | ChangeNum$ 1
+---
+Name:Esper Sentinel
+ManaCost:W
+Types:Artifact Creature Human Soldier
+PT:1/1
+T:Mode$ SpellCast | ValidCard$ Card.nonCreature | ValidActivatingPlayer$ Player.Opponent | ActivatorThisTurnCast$ EQ1 | TriggerZones$ Battlefield | Execute$ Tax
+SVar:Tax:DB$ Draw | Defined$ You | UnlessCost$ X | UnlessPayer$ TriggeredActivator | NumCards$ 1
+SVar:X:Count$CardPower
+---
+Name:Cryptic Command
+ManaCost:1 U U U
+Types:Instant
+A:SP$ Charm | Choices$ Stop,Bounce,TapThem,Card | CharmNum$ 2
+SVar:Stop:DB$ Counter | TargetType$ Spell | ValidTgts$ Card
+SVar:Bounce:DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Permanent
+SVar:TapThem:DB$ TapAll | ValidCards$ Creature.OppCtrl
+SVar:Card:DB$ Draw | Defined$ You | NumCards$ 1
+---
+Name:Mystic Confluence
+ManaCost:3 U U
+Types:Instant
+A:SP$ Charm | Choices$ Stop,Bounce,Card | CharmNum$ 3 | CanRepeatModes$ True
+SVar:Stop:DB$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 3
+SVar:Bounce:DB$ ChangeZone | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Creature
+SVar:Card:DB$ Draw | Defined$ You | NumCards$ 1
+---
+Name:Fiery Confluence
+ManaCost:2 R R
+Types:Sorcery
+A:SP$ Charm | Choices$ Each,Face,Rock | CharmNum$ 3 | CanRepeatModes$ True
+SVar:Each:DB$ DamageAll | ValidCards$ Creature | NumDmg$ 1
+SVar:Face:DB$ DealDamage | Defined$ Player.Opponent | NumDmg$ 2
+SVar:Rock:DB$ Destroy | ValidTgts$ Artifact
+---
+Name:Kolaghan's Command
+ManaCost:1 B R
+Types:Instant
+A:SP$ Charm | Choices$ Back,Drop,Rock,Shock | CharmNum$ 2
+SVar:Back:DB$ ChangeZone | Origin$ Graveyard | Destination$ Hand | ValidTgts$ Creature.YouCtrl
+SVar:Drop:DB$ Discard | ValidTgts$ Player | NumCards$ 1 | Mode$ TgtChoose
+SVar:Rock:DB$ Destroy | ValidTgts$ Artifact
+SVar:Shock:DB$ DealDamage | ValidTgts$ Any | NumDmg$ 2
+---
+Name:Skullclamp
+ManaCost:1
+Types:Artifact Equipment
+K:Equip:1
+S:Mode$ Continuous | AffectedDefined$ Equipped | Affected$ Creature | AddPower$ 1 | AddToughness$ -1
+T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Card.EquippedBy | Execute$ Two
+SVar:Two:DB$ Draw | NumCards$ 2
+---
+Name:Batterskull
+ManaCost:5
+Types:Artifact Equipment Germ
+K:Living Weapon
+K:Equip:5
+S:Mode$ Continuous | Affected$ Creature.EquippedBy | AddPower$ 4 | AddToughness$ 4 | AddKeyword$ Vigilance & Lifelink
+A:AB$ ChangeZone | Cost$ 3 | Defined$ Self | Origin$ Battlefield | Destination$ Hand
+---
+Name:Mother of Runes
+ManaCost:W
+Types:Creature Human Cleric
+PT:1/1
+A:AB$ Protection | Cost$ T | ValidTgts$ Creature.YouCtrl | Gains$ Choice | Choices$ AnyColor
+---
+Name:Giver of Runes
+ManaCost:W
+Types:Creature Kor Cleric
+PT:1/2
+A:AB$ Protection | Cost$ T | ValidTgts$ Creature.Other+YouCtrl | Gains$ Choice | Choices$ AnyColor,Colorless
+---
+Name:Solitude
+ManaCost:3 W W
+Types:Creature Elemental Incarnation
+PT:3/2
+K:Flash
+K:Lifelink
+K:Evoke:ExileFromHand<1/Card.White+Other/white card>
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Gone
+SVar:Gone:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Creature.Other | TargetMin$ 0 | TargetMax$ 1
+---
+Name:Dauthi Voidwalker
+ManaCost:B B
+Types:Creature Dauthi Rogue
+PT:3/2
+K:Shadow
+R:Event$ Moved | ActiveZones$ Battlefield | Destination$ Graveyard | ValidCard$ Card.!token+OppOwn | ReplaceWith$ Void
+SVar:Void:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard
+---
+Name:Opposition Agent
+ManaCost:2 B
+Types:Creature Human Rogue
+PT:3/2
+K:Flash
+S:Mode$ Continuous | Affected$ Opponent | ControlOpponentsSearchingLibrary$ You
+R:Event$ Moved | ValidCard$ Card.OppOwn | FoundSearchingLibrary$ True | Origin$ Library | ReplaceWith$ Take
+SVar:Take:DB$ ChangeZone | Hidden$ True | Origin$ All | Destination$ Exile | Defined$ ReplacedCard
+---
+Name:Sink into Stupor
+ManaCost:1 U U
+Types:Instant
+A:SP$ ChangeZone | ValidTgts$ Permanent.nonLand+OppCtrl,Card.inZoneStack+OppCtrl | TgtZone$ Stack,Battlefield | Origin$ Battlefield,Stack | Destination$ Hand
+AlternateMode:Modal
+
+ALTERNATE
+
+Name:Soporific Springs
+ManaCost:no cost
+Types:Land
+A:AB$ Mana | Cost$ T | Produced$ U
+---
+Name:Flickerwisp
+ManaCost:1 W W
+Types:Creature Elemental
+PT:3/1
+K:Flying
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ Out
+SVar:Out:DB$ ChangeZone | Origin$ Battlefield | Destination$ Exile | ValidTgts$ Permanent.Other | RememberChanged$ True | SubAbility$ Later
+SVar:Later:DB$ DelayedTrigger | Mode$ Phase | Phase$ End of Turn | Execute$ Back | RememberObjects$ Remembered
+SVar:Back:DB$ ChangeZone | Defined$ DelayTriggerRemembered | Origin$ Exile | Destination$ Battlefield
+---
+Name:Fatal Push
+ManaCost:B
+Types:Instant
+A:SP$ Destroy | ValidTgts$ Creature | ConditionDefined$ Targeted | ConditionPresent$ Creature.cmcLEX | ConditionCompare$ EQ1
+SVar:X:Count$Revolt.4.2
+---
+Name:Liliana of the Veil
+ManaCost:1 B B
+Types:Legendary Planeswalker Liliana
+Loyalty:3
+A:AB$ Discard | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | Defined$ Player | NumCards$ 1 | Mode$ TgtChoose
+A:AB$ Sacrifice | Cost$ SubCounter<2/LOYALTY> | Planeswalker$ True | ValidTgts$ Player | SacValid$ Creature
+A:AB$ TwoPiles | Cost$ SubCounter<6/LOYALTY> | Planeswalker$ True | Ultimate$ True | ValidTgts$ Player
+---
+Name:The Theorist, Jace Beleren
+ManaCost:2 U U
+Types:Legendary Planeswalker Jace
+Loyalty:3
+A:AB$ Token | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | TokenScript$ u_1_1_illusion | TokenOwner$ You
+A:AB$ ChangeZone | Cost$ SubCounter<2/LOYALTY> | Planeswalker$ True | Origin$ Battlefield | Destination$ Hand | ValidTgts$ Artifact.OppCtrl,Creature.OppCtrl
+---
+Name:Oko, Thief of Crowns
+ManaCost:1 G U
+Types:Legendary Planeswalker Oko
+Loyalty:4
+A:AB$ Token | Cost$ AddCounter<2/LOYALTY> | Planeswalker$ True | TokenScript$ c_a_food_sac
+A:AB$ Animate | Cost$ AddCounter<1/LOYALTY> | Planeswalker$ True | ValidTgts$ Artifact,Creature | Power$ 3 | Toughness$ 3 | RemoveAllAbilities$ True | Types$ Creature,Elk
+A:AB$ TargetOnly | Cost$ SubCounter<5/LOYALTY> | Planeswalker$ True | Ultimate$ True | ValidTgts$ Creature.YouCtrl
+---
+Name:Pithing Needle
+ManaCost:1
+Types:Artifact
+K:ETBReplacement:Other:ChooseName
+SVar:ChooseName:DB$ NameCard | Defined$ You
+S:Mode$ CantBeActivated | ValidCard$ Card.NamedCard | ValidSA$ Activated.nonManaAbility
+---
+Name:Ghost Vacuum
+ManaCost:1
+Types:Artifact
+A:AB$ ChangeZone | Cost$ T | Origin$ Graveyard | Destination$ Exile | ValidTgts$ Card
+A:AB$ ChangeZoneAll | Cost$ 6 T Sac<1/CARDNAME> | ChangeType$ Creature.ExiledWithSource | Origin$ Exile | Destination$ Battlefield | SorcerySpeed$ True
+---
+Name:Sheoldred's Edict
+ManaCost:1 B
+Types:Instant
+A:SP$ Charm | Choices$ NonToken,Token,Walker
+SVar:NonToken:DB$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature.nonToken
+SVar:Token:DB$ Sacrifice | Defined$ Player.Opponent | SacValid$ Creature.token
+SVar:Walker:DB$ Sacrifice | Defined$ Player.Opponent | SacValid$ Planeswalker
+---
+Name:Bitter Triumph
+ManaCost:1 B
+Types:Instant
+K:AlternateAdditionalCost:PayLife<3>:Discard<1/Card>
+A:SP$ Destroy | ValidTgts$ Creature,Planeswalker
+---
+Name:Duress
+ManaCost:B
+Types:Sorcery
+A:SP$ Discard | ValidTgts$ Opponent | Mode$ RevealYouChoose | DiscardValid$ Card.nonCreature+nonLand | NumCards$ 1
+---
+Name:Inquisition of Kozilek
+ManaCost:B
+Types:Sorcery
+A:SP$ Discard | ValidTgts$ Player | Mode$ RevealYouChoose | DiscardValid$ Card.nonLand+cmcLE3 | NumCards$ 1
+---
+Name:Remand
+ManaCost:1 U
+Types:Instant
+A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | Destination$ Hand | SubAbility$ DBDraw
+SVar:DBDraw:DB$ Draw
+---
+Name:Memory Lapse
+ManaCost:1 U
+Types:Instant
+A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | Destination$ TopOfLibrary
+---
+Name:Strix Serenade
+ManaCost:U
+Types:Instant
+A:SP$ Counter | TargetType$ Spell | ValidTgts$ Artifact,Creature,Planeswalker | SubAbility$ DBToken
+SVar:DBToken:DB$ Token | TokenOwner$ TargetedController | TokenScript$ u_2_2_bird_flying
+---
+Name:Oust
+ManaCost:W
+Types:Sorcery
+A:SP$ ChangeZone | Origin$ Battlefield | Destination$ Library | ValidTgts$ Creature | LibraryPosition$ 1 | SubAbility$ DBGainLife
+SVar:DBGainLife:DB$ GainLife | Defined$ TargetedController | LifeAmount$ 3
+---
+Name:Geist of Saint Traft
+ManaCost:1 W U
+Types:Legendary Creature Spirit Cleric
+PT:2/2
+K:Hexproof
+T:Mode$ Attacks | ValidCard$ Card.Self | Execute$ TrigToken
+SVar:TrigToken:DB$ Token | TokenScript$ w_4_4_angel_flying | TokenTapped$ True | TokenAttacking$ True | AtEOT$ ExileCombat
+---
+Name:Daze
+ManaCost:1 U
+Types:Instant
+S:Mode$ AlternativeCost | ValidSA$ Spell.Self | EffectZone$ All | Cost$ Return<1/Island>
+A:SP$ Counter | TargetType$ Spell | ValidTgts$ Card | UnlessCost$ 1

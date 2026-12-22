@@ -67,7 +67,12 @@ def census(atomic, legality, weights=None):
         if st[0] in ("read", "hand-coded"):
             continue
         c = engine.card_for(k, "WUBRG")
-        blocks = set(c.get("forge_unsupported", ())) or {"no Forge script"}
+        if st[0] == "hand-coded (unchecked)":
+            blocks = {"hand-coded, unchecked (card-audit)"}
+        elif st[1] and st[1][0].startswith("hand-coded; "):
+            blocks = {"hand-coded, partial (card-audit)"}
+        else:
+            blocks = set(c.get("forge_unsupported", ())) or {"no Forge script"}
         for b in blocks:
             by_cards[b] += 1
             example.setdefault(b, k.split(" // ")[0])
@@ -111,7 +116,7 @@ def main(argv=None):
         f"# card-census: {prof['name']}, {stamp}",
         "",
         f"{n} legal nonland cards. Played in full: {full} ({100 * full / n:.1f}%). "
-        + ", ".join(f"{k} {total[k]}" for k in ("hand-coded", "read", "partial", "ignored")),
+        + ", ".join(f"{k} {total[k]}" for k in ("hand-coded", "hand-coded (unchecked)", "read", "partial", "ignored")),
         "",
         "## Untranslated blocks, by cards that need them",
         "",

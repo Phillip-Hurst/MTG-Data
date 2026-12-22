@@ -52,6 +52,10 @@ place and lost rows on every run.
 
 ---
 
+When a read turns into how a matchup plays (who is the beatdown, which turn decides
+it), use the terms in `docs/strategy-lens.md` so analysis, the sim and reviews say
+the same thing.
+
 ## Running a command
 
 Commands here are written `python mtg.py <command>`. Pick the `mtg.py` that sits

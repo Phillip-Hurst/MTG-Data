@@ -1,0 +1,336 @@
+{
+  "_note": "Every card engine.py plays from its own code instead of its Forge script. 'checked' is the date the code was read against the card's oracle text and matched it; null until then, and coverage doesn't count an unchecked card as played in full. python mtg.py card-audit lists them with their text. A test fails if engine.py names a card that isn't here, or this names one engine.py doesn't.",
+  "not_cards": [
+    "Flash",
+    "Lhurgoyf",
+    "Lifelink",
+    "X"
+  ],
+  "cards": {
+    "Animate Dead": {
+      "why": "Reanimates the best creature card from either graveyard at -1/-0.",
+      "checked": "2026-12-22",
+      "missing": [
+        "the Aura as a permanent (removing it doesn't sacrifice the creature)"
+      ]
+    },
+    "Aragorn, King of Gondor": {
+      "why": "Monarch on entering; attacks: creatures can't block while its controller is the monarch, else the biggest blocker can't (added 2026-12-22).",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Atraxa, Grand Unifier": {
+      "why": "Enters: reveal ten, one card of each card type to hand, the rest to the bottom at random. Through 3.1.x it drew three.",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Barrowgoyf": {
+      "why": "Power and toughness from card types in all graveyards.",
+      "checked": "2026-12-22",
+      "missing": [
+        "combat-damage mill and return a creature card"
+      ]
+    },
+    "Brazen Borrower": {
+      "why": "Flash flier that blocks only fliers. Fixed 2026-12-22: it cost {1}{U} on the opponent's turn and came in as the creature, which no rule allows.",
+      "checked": "2026-12-22",
+      "missing": [
+        "Petty Theft, the adventure (bounce an opponent's nonland permanent, cast Borrower later from exile)"
+      ]
+    },
+    "Chaos Defiler": {
+      "why": "Enters or dies: 1v1, the chosen nonland permanent is the one destroyed (pinned by tests).",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Cloud, Midgar Mercenary": {
+      "why": "Enters: search for an Equipment card. Through 3.1.x it drew a card.",
+      "checked": "2026-12-22",
+      "missing": [
+        "triggers doubling while equipped"
+      ]
+    },
+    "Collective Brutality": {
+      "why": "Escalate by discarding: picks among the discard, -2/-2 and drain modes.",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Consult the Star Charts": {
+      "why": "Flash draw at the opponent's end step: look at as many cards as lands, one to hand, two if it can pay the kicker.",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Dark Matter Manipulator": {
+      "why": "Enters: mill three; +2/+0 per seven graveyard cards.",
+      "checked": "2026-12-22",
+      "missing": [
+        "the +2/+0 is recounted at the start of our turn only, not continuously"
+      ]
+    },
+    "Deadpool, Trading Card": {
+      "why": "Text swap on entering, upkeep loss of 3, {3} sacrifice: each other player draws.",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Deceit": {
+      "why": "Evoke creature with two enters triggers, each needing {U}{U} or {B}{B} spent. Evoked, its two hybrid pips pay for one, so it bounces or takes a card, whichever is worth more (added 2026-12-22).",
+      "checked": "2026-12-22",
+      "missing": [
+        "hard-cast assumes both UU and BB were spent"
+      ]
+    },
+    "Detective's Phoenix": {
+      "why": "Bestow from the graveyard with evidence 6: +2/+2, flying, haste on a creature.",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Doctor Doom, Unrivaled": {
+      "why": "Taps at the opponent's end step to draw and lose 1.",
+      "checked": "2026-12-22",
+      "missing": [
+        "winning with an empty library"
+      ]
+    },
+    "Dreams of Steel and Oil": {
+      "why": "Takes an artifact or creature from hand and one from the graveyard, both exiled (pinned by tests since 2.7.1).",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Extinction Event": {
+      "why": "Exiles each creature with odd or even mana value, whichever is better (zero is even).",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Fable of the Mirror-Breaker": {
+      "why": "Saga (kw:Chapter isn't read): chapter I's Goblin.",
+      "checked": "2026-12-22",
+      "missing": [
+        "the Goblin's Treasure on attack",
+        "chapter II loot",
+        "chapter III Reflection of Kiki-Jiki"
+      ]
+    },
+    "Faerie Mastermind": {
+      "why": "Draws when the opponent draws their second card each turn.",
+      "checked": "2026-12-22",
+      "missing": [
+        "{3}{U}: each player draws"
+      ]
+    },
+    "Fire Magic": {
+      "why": "Tiered: pays {0}, {2} or {5} more for 1, 2 or 3 damage to each creature, whichever is best.",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Flashback": {
+      "why": "Gives a counter or removal spell in the graveyard flashback, when one answers a threat.",
+      "checked": "2026-12-22",
+      "missing": [
+        "flashback for other instants and sorceries"
+      ]
+    },
+    "Fury": {
+      "why": "Evoke creature whose enters trigger is removal: the evoke and pitch decisions read its removal. Checked: double strike, 4 damage divided among creatures and planeswalkers (kills as many as 4 covers), evoke by exiling a red card.",
+      "checked": "2026-12-22"
+    },
+    "Galvanic Discharge": {
+      "why": "3 damage to a creature or planeswalker from its three energy.",
+      "checked": "2026-12-22",
+      "missing": [
+        "energy left over from earlier Discharges"
+      ]
+    },
+    "Green Goblin": {
+      "why": "Norman Osborn's back face: mayhem from the graveyard at mana cost minus {2}.",
+      "checked": "2026-12-22",
+      "missing": [
+        "{2} less on other spells cast from the graveyard (flashback, harmonize)"
+      ]
+    },
+    "Grief": {
+      "why": "Evoke creature whose enters trigger is its point: the evoke and pitch decisions read etb_discard. Checked: nonland card of our choice, menace, evoke by exiling a black card.",
+      "checked": "2026-12-22"
+    },
+    "Kefka, Court Mage": {
+      "why": "Enters-or-attacks discard and draw by card types (api:SetState isn't read).",
+      "checked": "2026-12-22",
+      "missing": [
+        "{8}: each opponent sacrifices, transform",
+        "Kefka, Ruler of Ruin's back face"
+      ]
+    },
+    "Kiora, the Rising Tide": {
+      "why": "Enters: draw two, discard two.",
+      "checked": "2026-12-22",
+      "missing": [
+        "threshold: Scion of the Deep on attack"
+      ]
+    },
+    "Malcolm, Alluring Scoundrel": {
+      "why": "Combat damage: draw, then discard.",
+      "checked": "2026-12-22",
+      "missing": [
+        "chorus counters and the free cast at four"
+      ]
+    },
+    "March of Otherworldly Light": {
+      "why": "Exiles an artifact, creature or enchantment.",
+      "checked": "2026-12-22",
+      "missing": [
+        "X is fixed at 3",
+        "exiling white cards to cut the cost"
+      ]
+    },
+    "Nethergoyf": {
+      "why": "Power and toughness from card types in our graveyard.",
+      "checked": "2026-12-22",
+      "missing": [
+        "escape"
+      ]
+    },
+    "Norman Osborn": {
+      "why": "Unblockable, connive on combat damage, sorcery-speed transform for {1}{U}{B}{R}.",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Orcish Bowmasters": {
+      "why": "Enters-and-opponent-draws trigger with amass (Forge: api:Amass, trig:Drawn). Through 3.1.x it was a 1/1 token and nothing else; now 1 damage to the best target, then amass Orcs 1, on entering and on each opponent draw past their draw step.",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Overlord of the Balemurk": {
+      "why": "Enters or attacks: mill four, return a non-Avatar creature or planeswalker card. Fixed 2026-12-22: the attack trigger fired only when it hit, and planeswalkers were never returned.",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Phelia, Exuberant Shepherd": {
+      "why": "Attacks: exiles the opponent's best blocker (or best nonland permanent) until the end step. Through 3.1.x it was unblockable, which the card never is.",
+      "checked": "2026-12-22",
+      "missing": [
+        "targeting its controller's own permanent for the blink and the +1/+1 counter"
+      ]
+    },
+    "Psychic Frog": {
+      "why": "Combat-damage draw (Forge's ab:Pump isn't read).",
+      "checked": "2026-12-22",
+      "missing": [
+        "discard a card: +1/+1 counter",
+        "exile three cards from the graveyard: flying"
+      ]
+    },
+    "Pyroblast": {
+      "why": "Counter or destroy, blue only: its 'if it's blue' clauses read as a colour restriction, which plays the same.",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Pyrogoyf": {
+      "why": "Power and toughness from all graveyards; enters, and another Lhurgoyf entering, deals damage equal to that creature's power (the second part added 2026-12-22).",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Reprieve": {
+      "why": "Returns a spell to its owner's hand and draws.",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Sauron's Ransom": {
+      "why": "Opponent splits the top four into piles to leave us the least; we take the better pile (3.1.1).",
+      "checked": "2026-12-22",
+      "missing": [
+        "the Ring tempts you"
+      ]
+    },
+    "Sheoldred, the Apocalypse": {
+      "why": "Two draw triggers Forge can't read (trig:Drawn). Fixed 2026-12-22: its controller gained life when the opponent drew, and gained nothing on their own draws.",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Siphon Insight": {
+      "why": "Takes one of the opponent's top two as a card to play later.",
+      "checked": "2026-12-22",
+      "missing": [
+        "flashback",
+        "the taken card is a placeholder, not the real card"
+      ]
+    },
+    "Slimefoot and Squee": {
+      "why": "Enters or attacks: a 1/1 Saproling. Fixed 2026-12-22: the attack token came only when it hit.",
+      "checked": "2026-12-22",
+      "missing": [
+        "{1}{B}{R}{G}, sacrifice a Saproling: return it and another creature card"
+      ]
+    },
+    "Snapcaster Mage": {
+      "why": "Named so the tagger doesn't misread the flashback grant.",
+      "checked": "2026-12-22",
+      "missing": [
+        "gives an instant or sorcery in the graveyard flashback"
+      ]
+    },
+    "Subtlety": {
+      "why": "Evoke counter for creature and planeswalker spells; the owner puts it on top, their better choice.",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Terra, Magical Adept": {
+      "why": "Enters: mill five, an enchantment milled to hand. Through 3.1.x it drew a card.",
+      "checked": "2026-12-22",
+      "missing": [
+        "Trance and Esper Terra"
+      ]
+    },
+    "The Soul Stone": {
+      "why": "Mana rock (ab:AlterAttribute isn't read).",
+      "checked": "2026-12-22",
+      "missing": [
+        "harness ({6}{B}, exile a creature) and its upkeep reanimation"
+      ]
+    },
+    "The Wondrous Wasp": {
+      "why": "Enters: taps a creature, which loses all abilities while the Wasp stays (pinned by tests).",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Tishana's Tidebinder": {
+      "why": "Counters a triggered ability on entering (Forge's condition params aren't read).",
+      "checked": "2026-12-22",
+      "missing": [
+        "countering an activated ability",
+        "the source losing its abilities while Tidebinder stays"
+      ]
+    },
+    "Toxic Deluge": {
+      "why": "X is a choice (amount:X): pays the X life that kills the most for the least, above the life floor. -X/-X to every creature, ours too.",
+      "checked": "2026-12-22",
+      "missing": []
+    },
+    "Uro, Titan of Nature's Wrath": {
+      "why": "Enters: sacrificed unless it escaped; gain 3, draw, put a land.",
+      "checked": "2026-12-22",
+      "missing": [
+        "escape, and so its attack trigger"
+      ]
+    },
+    "Vivi's Persistence": {
+      "why": "A 0/1 that pings on our noncreature spells; returns for {2} when our commander enters or attacks.",
+      "checked": "2026-12-22",
+      "missing": [
+        "cast only at the opponent's end step"
+      ]
+    },
+    "Winternight Stories": {
+      "why": "Draw three, then discard two or one creature card, whichever costs less (the choice added 2026-12-22).",
+      "checked": "2026-12-22",
+      "missing": [
+        "harmonize"
+      ]
+    },
+    "Wrath of the Skies": {
+      "why": "Chooses X: destroys each creature with mana value X or less. Through 3.1.x X was always 2.",
+      "checked": "2026-12-22",
+      "missing": [
+        "artifacts and enchantments it also destroys"
+      ]
+    }
+  }
+}

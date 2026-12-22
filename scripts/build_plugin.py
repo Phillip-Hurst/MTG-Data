@@ -59,7 +59,7 @@ SHIPPED_DIRS = ("skills", "src", "config", "scripts", "docs", ".claude-plugin")
 # archetype_names.json is the vocabulary every deck label resolves onto.
 KEEP_JSON = {"set_releases.json", "mtg_config.json", "bans.json",
              "archetype_names.json", "play_patterns.json",
-             "archetype_vocabulary.json"}
+             "archetype_vocabulary.json", "hand_coded.json"}
 
 # scripts/ holds tooling. Only the workspace setup is any use to an end user.
 KEEP_SCRIPTS = {"setup_workspace.py", "setup.bat"}
@@ -86,7 +86,8 @@ REQUIRED = {
     "deck-sim skill": lambda p: p == Path("skills/deck-sim/SKILL.md"),
     "deck-sim engine": lambda p: p == Path("src/mtg_data/sim/engine.py"),
     "matchup lab": lambda p: p == Path("src/mtg_data/sim/matchup_lab.py"),
-    "matchup lab window": lambda p: p == Path("src/mtg_data/sim/matchup_lab_window.py"),
+    "matchup lab window": lambda p: p == Path("src/mtg_data/sim/lab_server.py"),
+    "matchup lab page": lambda p: p == Path("src/mtg_data/sim/lab_ui/app.js"),
     "matchup lab launcher": lambda p: p == Path("Matchup Lab.bat"),
     "rules reference": lambda p: (
         p == Path("skills/rules-check/reference/rules-and-the-stack.md")),
@@ -123,7 +124,8 @@ def should_ship(rel: Path) -> bool:
     if top == "scripts":
         return len(rel.parts) == 2 and rel.name in KEEP_SCRIPTS
     if top == "src":
-        return rel.suffix == ".py"
+        # the Matchup Lab page is served from src/mtg_data/sim/lab_ui
+        return rel.suffix == ".py" or ("lab_ui" in rel.parts and rel.suffix in (".html", ".css", ".js", ".svg"))
     if top == "docs":
         # The README links into docs/, so the bundle carries it.
         return len(rel.parts) == 2 and rel.suffix == ".md"

@@ -50,6 +50,10 @@ profile yet, and point at setup.
 ---
 ## The rule that makes a review worth reading
 
+The terms a review uses (who was the beatdown, the fundamental turn, life spent as a
+resource, when a discard spell or a cantrip was worth casting) come from
+`docs/strategy-lens.md`. Read it before grading a line.
+
 **Judge the decision on the information available when it was made.** Not on what the
 top of the library turned out to be.
 

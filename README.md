@@ -128,7 +128,7 @@ replaces the plugin's own folder.
 |---|---|
 | `mtg-tournament-analysis` | Reads the format: meta share, win rates, matchup matrix, what moved week over week, and card-level signal across the field. |
 | `deck-check` | Puts every deck under the right archetype name and pushes that name into the files the numbers are built from. |
-| `deck-sim` | Plays your own list against the format's top decks, or alone, in any two-player constructed format, and compares swaps and ways of playing it. `Matchup Lab.bat` opens the same games in a window: pick a format, your list, matchups or the full meta, and the games per matchup. |
+| `deck-sim` | Plays your own list against the format's top decks, or alone, in any two-player constructed format, and compares swaps and ways of playing it. `Matchup Lab.bat` opens the same games in the browser: pick a format, your list, matchups or the full meta, the games per matchup and variants, then replay any game step by step. |
 | `vod-review` | Reviews your own games, interviews you about the decisions it flags, and keeps a play profile of your habits. |
 | `rules-check` | Answers a rules question by quoting the current Comprehensive Rules with the rule number. |
 

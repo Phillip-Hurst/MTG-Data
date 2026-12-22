@@ -5922,5 +5922,699 @@
     "Instant"
    ]
   }
+ ],
+ "Preordain": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "convertedManaCost": 1.0,
+   "keywords": [
+    "Scry"
+   ],
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Banned",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pauper": "Legal",
+    "paupercommander": "Legal",
+    "predh": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{U}",
+   "manaValue": 1.0,
+   "name": "Preordain",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Scry 2, then draw a card. (To scry 2, look at the top two cards of your library, then put any number of them on the bottom and the rest on top in any order.)",
+   "type": "Sorcery",
+   "types": [
+    "Sorcery"
+   ]
+  }
+ ],
+ "Consider": [
+  {
+   "colorIdentity": [
+    "U"
+   ],
+   "colors": [
+    "U"
+   ],
+   "convertedManaCost": 1.0,
+   "keywords": [
+    "Surveil"
+   ],
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pauper": "Legal",
+    "paupercommander": "Legal",
+    "pioneer": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{U}",
+   "manaValue": 1.0,
+   "name": "Consider",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Surveil 1. (Look at the top card of your library. You may put it into your graveyard.)\nDraw a card.",
+   "type": "Instant",
+   "types": [
+    "Instant"
+   ]
+  }
+ ],
+ "Damnation": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "convertedManaCost": 4.0,
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "penny": "Legal",
+    "predh": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{2}{B}{B}",
+   "manaValue": 4.0,
+   "name": "Damnation",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Destroy all creatures. They can't be regenerated.",
+   "type": "Sorcery",
+   "types": [
+    "Sorcery"
+   ]
+  }
+ ],
+ "Sheoldred, the Apocalypse": [
+  {
+   "colorIdentity": [
+    "B"
+   ],
+   "colors": [
+    "B"
+   ],
+   "convertedManaCost": 4.0,
+   "keywords": [
+    "Deathtouch"
+   ],
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{2}{B}{B}",
+   "manaValue": 4.0,
+   "name": "Sheoldred, the Apocalypse",
+   "power": "4",
+   "subtypes": [
+    "Phyrexian",
+    "Praetor"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "text": "Deathtouch\nWhenever you draw a card, you gain 2 life.\nWhenever an opponent draws a card, they lose 2 life.",
+   "toughness": "5",
+   "type": "Legendary Creature — Phyrexian Praetor",
+   "types": [
+    "Creature"
+   ]
+  }
+ ],
+ "Sauron's Ransom": [
+  {
+   "colorIdentity": [
+    "B",
+    "U"
+   ],
+   "colors": [
+    "B",
+    "U"
+   ],
+   "convertedManaCost": 3.0,
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "penny": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{1}{U}{B}",
+   "manaValue": 3.0,
+   "name": "Sauron's Ransom",
+   "subtypes": [],
+   "supertypes": [],
+   "text": "Choose an opponent. They look at the top four cards of your library and separate them into a face-down pile and a face-up pile. Put one pile into your hand and the other into your graveyard. The Ring tempts you.",
+   "type": "Instant",
+   "types": [
+    "Instant"
+   ]
+  }
+ ],
+ "Remand": [
+  {
+   "name": "Remand",
+   "manaValue": 2.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "text": "Counter target spell. If that spell is countered this way, put it into its owner's hand instead of into that player's graveyard.\nDraw a card.",
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "predh": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{1}{U}",
+   "type": "Instant"
+  }
+ ],
+ "Memory Lapse": [
+  {
+   "name": "Memory Lapse",
+   "manaValue": 2.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "text": "Counter target spell. If that spell is countered this way, put it on top of its owner's library instead of into that player's graveyard.",
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Banned",
+    "legacy": "Legal",
+    "oathbreaker": "Legal",
+    "pauper": "Legal",
+    "paupercommander": "Legal",
+    "predh": "Legal",
+    "premodern": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{1}{U}",
+   "type": "Instant"
+  }
+ ],
+ "Strix Serenade": [
+  {
+   "name": "Strix Serenade",
+   "manaValue": 1.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "text": "Counter target artifact, creature, or planeswalker spell. Its controller creates a 2/2 blue Bird creature token with flying.",
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "penny": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{U}",
+   "type": "Instant"
+  }
+ ],
+ "Oust": [
+  {
+   "name": "Oust",
+   "manaValue": 1.0,
+   "types": [
+    "Sorcery"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "text": "Put target creature into its owner's library second from the top. Its controller gains 3 life.",
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "penny": "Legal",
+    "predh": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{W}",
+   "type": "Sorcery"
+  }
+ ],
+ "Geist of Saint Traft": [
+  {
+   "name": "Geist of Saint Traft",
+   "manaValue": 3.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Spirit",
+    "Cleric"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "colors": [
+    "U",
+    "W"
+   ],
+   "colorIdentity": [
+    "U",
+    "W"
+   ],
+   "text": "Hexproof (This creature can't be the target of spells or abilities your opponents control.)\nWhenever Geist of Saint Traft attacks, create a 4/4 white Angel creature token with flying that's tapped and attacking. Exile that token at end of combat.",
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "penny": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{1}{W}{U}",
+   "power": "2",
+   "toughness": "2",
+   "keywords": [
+    "Hexproof"
+   ],
+   "type": "Legendary Creature — Spirit Cleric"
+  }
+ ],
+ "Daze": [
+  {
+   "name": "Daze",
+   "manaValue": 2.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [],
+   "supertypes": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "text": "You may return an Island you control to its owner's hand rather than pay this spell's mana cost.\nCounter target spell unless its controller pays {1}.",
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Banned",
+    "legacy": "Legal",
+    "oathbreaker": "Legal",
+    "pauper": "Banned",
+    "paupercommander": "Legal",
+    "predh": "Legal",
+    "premodern": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{1}{U}",
+   "type": "Instant"
+  }
+ ],
+ "Fury": [
+  {
+   "name": "Fury",
+   "manaValue": 5.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Elemental",
+    "Incarnation"
+   ],
+   "supertypes": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "text": "Double strike\nWhen this creature enters, it deals 4 damage divided as you choose among any number of target creatures and/or planeswalkers.\nEvoke—Exile a red card from your hand.",
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Banned",
+    "legacy": "Legal",
+    "modern": "Banned",
+    "oathbreaker": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{3}{R}{R}",
+   "power": "3",
+   "toughness": "3",
+   "keywords": [
+    "Double strike",
+    "Evoke"
+   ],
+   "type": "Creature — Elemental Incarnation"
+  }
+ ],
+ "Brazen Borrower // Petty Theft": [
+  {
+   "name": "Brazen Borrower // Petty Theft",
+   "manaValue": 3.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Faerie",
+    "Rogue"
+   ],
+   "supertypes": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "text": "Flash\nFlying\nThis creature can block only creatures with flying.",
+   "layout": "adventure",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{1}{U}{U}",
+   "power": "3",
+   "toughness": "1",
+   "keywords": [
+    "Flash",
+    "Flying"
+   ],
+   "faceName": "Brazen Borrower",
+   "side": "a",
+   "type": "Creature — Faerie Rogue"
+  },
+  {
+   "name": "Brazen Borrower // Petty Theft",
+   "manaValue": 3.0,
+   "types": [
+    "Instant"
+   ],
+   "subtypes": [
+    "Adventure"
+   ],
+   "supertypes": [],
+   "colors": [
+    "U"
+   ],
+   "colorIdentity": [
+    "U"
+   ],
+   "text": "Return target nonland permanent an opponent controls to its owner's hand.",
+   "layout": "adventure",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{1}{U}",
+   "keywords": [
+    "Flash",
+    "Flying"
+   ],
+   "faceName": "Petty Theft",
+   "side": "b",
+   "type": "Instant — Adventure"
+  }
+ ],
+ "Pyrogoyf": [
+  {
+   "name": "Pyrogoyf",
+   "manaValue": 4.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Lhurgoyf"
+   ],
+   "supertypes": [],
+   "colors": [
+    "R"
+   ],
+   "colorIdentity": [
+    "R"
+   ],
+   "text": "Pyrogoyf's power is equal to the number of card types among cards in all graveyards and its toughness is equal to that number plus 1.\nWhenever this creature or another Lhurgoyf creature you control enters, that creature deals damage equal to its power to any target.",
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "oathbreaker": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{3}{R}",
+   "power": "*",
+   "toughness": "1+*",
+   "type": "Creature — Lhurgoyf"
+  }
+ ],
+ "Phelia, Exuberant Shepherd": [
+  {
+   "name": "Phelia, Exuberant Shepherd",
+   "manaValue": 2.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Dog"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "colors": [
+    "W"
+   ],
+   "colorIdentity": [
+    "W"
+   ],
+   "text": "Flash\nWhenever Phelia attacks, exile up to one other target nonland permanent. At the beginning of the next end step, return that card to the battlefield under its owner's control. If it entered under your control, put a +1/+1 counter on Phelia.",
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{1}{W}",
+   "power": "2",
+   "toughness": "2",
+   "keywords": [
+    "Flash"
+   ],
+   "type": "Legendary Creature — Dog"
+  }
+ ],
+ "Atraxa, Grand Unifier": [
+  {
+   "name": "Atraxa, Grand Unifier",
+   "manaValue": 7.0,
+   "types": [
+    "Creature"
+   ],
+   "subtypes": [
+    "Phyrexian",
+    "Angel"
+   ],
+   "supertypes": [
+    "Legendary"
+   ],
+   "colors": [
+    "B",
+    "G",
+    "U",
+    "W"
+   ],
+   "colorIdentity": [
+    "B",
+    "G",
+    "U",
+    "W"
+   ],
+   "text": "Flying, vigilance, deathtouch, lifelink\nWhen Atraxa enters, reveal the top ten cards of your library. For each card type, you may put a card of that type from among the revealed cards into your hand. Put the rest on the bottom of your library in a random order. (Artifact, battle, creature, enchantment, instant, land, planeswalker, and sorcery are card types.)",
+   "layout": "normal",
+   "legalities": {
+    "brawl": "Legal",
+    "commander": "Legal",
+    "competitivebrawl": "Legal",
+    "duel": "Legal",
+    "gladiator": "Legal",
+    "historic": "Legal",
+    "legacy": "Legal",
+    "modern": "Legal",
+    "oathbreaker": "Legal",
+    "pioneer": "Legal",
+    "timeless": "Legal",
+    "vintage": "Legal"
+   },
+   "manaCost": "{3}{G}{W}{U}{B}",
+   "power": "7",
+   "toughness": "7",
+   "keywords": [
+    "Deathtouch",
+    "Flying",
+    "Lifelink",
+    "Vigilance"
+   ],
+   "type": "Legendary Creature — Phyrexian Angel"
+  }
  ]
 }

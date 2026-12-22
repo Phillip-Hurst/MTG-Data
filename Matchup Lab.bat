@@ -1,5 +1,5 @@
 @echo off
-REM Double-click to open the Matchup Lab window: python mtg.py matchup-lab
+REM Double-click to open Matchup Lab in the browser: python mtg.py matchup-lab
 REM pyw opens it without a console; py and python keep one open for errors.
 cd /d "%~dp0"
 

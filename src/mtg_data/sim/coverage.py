@@ -4,7 +4,9 @@ How much of each card deck-sim actually plays.
 Cards are read from Forge's card scripts (forge.py). Each script is a list of building blocks, and
 the translator records which ones it plays, so a card's status is exact:
 
-    hand-coded   the engine names the card (an override, a SPECIAL entry or a branch of its own)
+    hand-coded   the engine names the card (an override, a SPECIAL entry or a branch of its own), and
+                 config/hand_coded.json records that its code was checked against the card's text
+    hand-coded (unchecked)  the same, not yet checked: not counted as played in full
     read         every block in its Forge script is played
     partial      some blocks are played; the rest are listed
     ignored      none of its effects are played: it is a body, a blank permanent or a spell that does nothing
@@ -18,7 +20,7 @@ import collections
 import os
 import re
 
-from mtg_data.sim import engine
+from mtg_data.sim import card_audit, engine
 
 LOW_COVERAGE = 60  # % of an opponent's nonland copies played in full; below this the matchup is flagged
 
@@ -73,7 +75,12 @@ def card_status(name, atomic, ident="WUBRG"):
         return None
     c = engine.card_for(name, ident)
     if c["face"] in named_in_engine() or name in named_in_engine():
-        return "hand-coded", []
+        if card_audit.is_checked(c["face"]) or card_audit.is_checked(name):
+            gap = card_audit.gaps(c["face"]) or card_audit.gaps(name)
+            if gap:
+                return "partial", ["hand-coded; not played: " + "; ".join(gap)]
+            return "hand-coded", []
+        return "hand-coded (unchecked)", ["engine code not yet checked against the card's text (card-audit)"]
     if c.get("forge"):
         missing = list(dict.fromkeys(c["forge_unsupported"]))
         if not missing:
@@ -99,7 +106,7 @@ def summarise(names, atomic, ident="WUBRG"):
         if st is None:
             continue
         counts[st[0]] += 1
-        if st[0] in ("partial", "ignored"):
+        if st[0] in ("partial", "ignored", "hand-coded (unchecked)"):
             e = cards.setdefault(n, {"status": st[0], "reasons": st[1], "copies": 0})
             e["copies"] += 1
     total = sum(counts.values())

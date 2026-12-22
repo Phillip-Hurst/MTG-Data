@@ -107,3 +107,6 @@ mtg_workspace.json
 # Per-format scrape workspace created by setup.py (if it lands beside the repo)
 /MTG Skill/
 /MTG Data/
+
+# test fixtures are text and belong in the repo (forge_scripts.txt was ignored through 3.1.0, and CI failed)
+!tests/fixtures/*.txt
