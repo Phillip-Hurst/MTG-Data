@@ -77,7 +77,7 @@ def test_the_top_32_of_a_larger_event_gives_no_records(tmp_path):
 
 
 def test_a_reader_can_ask_for_one_source(tmp_path):
-    from tests.test_format_view import _event, _round_robin
+    from test_format_view import _event, _round_robin
 
     _write(tmp_path, _challenge(30, 30))
     _event(tmp_path, "1", "2026-12-10", _round_robin(40), name="Placeholder Cup", players=40)
@@ -186,7 +186,7 @@ def test_a_file_that_wont_open_is_not_an_empty_one(tmp_path):
 def test_a_damaged_index_costs_the_paper_results_and_says_so(tmp_path, name):
     """Truncated, each of these used to change the numbers in silence: a quarantined event came back in, or every paper
     result went. Without them nobody can say which events belong, so none are counted."""
-    from tests.test_format_view import _event, _round_robin
+    from test_format_view import _event, _round_robin
 
     _event(tmp_path, "1", "2026-12-10", _round_robin(40))
     assert fv.build(FMT, str(tmp_path), since=SINCE, today="2026-12-20")["totals"]["paper"]["events"] == 1
@@ -197,7 +197,7 @@ def test_a_damaged_index_costs_the_paper_results_and_says_so(tmp_path, name):
 
 
 def test_a_quarantined_file_stays_out_when_its_verdict_is_lost(tmp_path):
-    from tests.test_format_view import _event, _round_robin
+    from test_format_view import _event, _round_robin
 
     _event(tmp_path, "1", "2026-12-10", _round_robin(40))
     _event(tmp_path, "2", "2026-12-11", _round_robin(40, seed=2), verdict=dict(verdict="variant"), quarantined=True)
@@ -208,7 +208,7 @@ def test_a_quarantined_file_stays_out_when_its_verdict_is_lost(tmp_path):
 
 
 def test_a_pairings_file_with_garbage_in_it_is_named(tmp_path):
-    from tests.test_format_view import _event, _round_robin
+    from test_format_view import _event, _round_robin
 
     _event(tmp_path, "1", "2026-12-10", _round_robin(40))
     (tmp_path / "melee_standard_1_pairings.csv").write_bytes(b"tournament_id,round\xff\xfe\x00\x00")
