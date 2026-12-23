@@ -2,88 +2,91 @@
 
 ## 4.0.0 - 2026-12-23
 
-One release for everything since 3.1.0: a Format page, a simulator that plays Standard's cards, and a workspace you can
-set up from a clone. Saved Matchup Lab games start afresh, and simulator numbers from before don't compare with these.
+You've got an event coming up and a few evenings to test. What will you face, and
+which matchups deserve those evenings?
 
-### Standard in the simulator
+You could get most of that out of 3.1.0 if you knew which command to run. But its
+simulator only played 23% of the cards in Standard's top decks properly, so testing a
+Standard list in it didn't tell you much.
 
-- **97% of the cards in the top 22 decks play in full**, weighted by how much each deck is played. It was 36%. The new
-  code reads warp, spree, offspring, bargain, harmonize, plot, prepared spells, Sagas, Vehicles, earthbend, empower and
-  explore. Clues, Maps, Landers, Mutagens and Treasures are real permanents you sacrifice (`sim/standard.py`,
-  `sim/standard_cards.py`). `coverage` names what's left, card by card.
-- **Checked against 805 real Standard matches.** A deck's share of wins misses by 11.7 points on average, from 17.7, and
-  about 5 of those are what 805 matches can't settle. It picks the right favourite 55% of the time, from 39%. So it still
-  can't call a matchup. Use the real grid on the Format page for that, and the simulator to compare versions of your list.
-- **Lands do what they say.** A Verge makes its second colour only with the right type beside it. Multiversal Passage
-  enters as one type. Cavern of Souls pays for creature spells and Great Hall of the Biblioplex for instants and sorceries.
-  Opening hands go back when the lands can't cast them.
-- **Combat tricks get cast** (`sim/tricks.py`). 9 in 10 pump spells used to die in hand.
-- **Blocks are worked out together when an attack would kill or nearly kill.** Each blocker used to pick its own attacker,
-  so 1 lethal attack in 9 got through a board that could have stopped it.
-- **Burn goes at the player.** Every "any target" spell aimed there did nothing, and the pilot counted on it to finish.
-- **Ral, Crackling Wit's emblem gets a turn built around it.** He's brought to 10 loyalty first, then the turn is one chain: cards, answers,
-  and burn when the copies add up. A deck with three Anthropological Missions stops before it draws its last card.
-- **A player at 5 life or less can use removal again.** The check for ward's cost ran on creatures without ward, and
-  failed at low life. Every format had this one.
-- Removal takes the creature that wins the game over the biggest body, kills a mana creature before it makes mana, and
-  comes before a sweeper that would miss the real threat. Flash creatures come down to block, and creatures come down
-  before combat when Ouroboroid will grow them.
-- The legend rule applies. Tokens and counters count when a permanent is weighed.
+4.0.0 puts the format on one page and teaches the simulator Standard's cards. It's one
+release for everything since 3.1.0.
 
 ### The Format page
 
-Beside Matchup Lab in the same local app, and `python mtg.py format-view` for the terminal and CSV.
+Open Matchup Lab and click Format. `python mtg.py format-view` prints the same numbers
+in a terminal.
 
-- Each deck's share of players now and across the window, its win rate pulled toward the field by how little is behind it,
-  and a range that allows for one pilot playing many rounds. On 200 made-up formats those ranges hold the truth 94 to
-  95% of the time in a format like Standard.
-- A matchup grid with the matches behind every cell. Paper and MTGO apart. A deck's lists card by card, with one real list
-  to copy.
-- What to play against the field you expect, the cards the format plays and what's rising (`card-use`), and a test plan that
-  splits your practice matches across that field with a log sheet.
-- MTGO publishes every Challenge player's record and its top 8 bracket, and nothing read them. Star Trek went from 619
-  decided matches to 2,063.
+- **What you'll face.** Each deck's share of the field, with the last 2 weeks beside it.
+- **What's winning.** Every win rate comes with a range, and the range allows for one
+  strong pilot playing a lot of rounds. On 200 made-up formats where the answer was
+  known, those ranges caught it 94 to 95% of the time.
+- **Matchups.** Each cell shows the real matches behind it. Most have fewer than 15, and
+  the page tells you when an estimate is mostly a guess.
+- **A test plan.** Tell it your deck and how many matches you have time for. It splits
+  them by how often you'll meet each deck and how unsettled the matchup is, then gives
+  you the lists and a log sheet.
 
-### Matchup Lab and deck-sim
+There's more behind those numbers too. MTGO publishes Challenge records and top 8
+brackets, and nothing here was reading them. Star Trek went from 619 decided matches to
+2,063.
 
-- **Matchup Lab is a page in your browser**, served from your machine. It shows variants with their margin on the same
-  seeds, replays of any game event by event with card images, how much of each deck it can play, and what each
-  opponent wins here against what it wins in real events.
-- **Playstyles are a position and a pacing**: aggro, midrange or control, with tapout, cautious or adaptive. Any pair, for a
-  run or for one matchup. The old names still load. Removal counts as something to hold mana for.
-- Games run to turn 15. Turn 10 left 2 in 5 against control unfinished.
-- Pasting a list while a format loads no longer breaks either one. The page sometimes failed with a card's name for an
-  error ("bad request: 'Llanowar Elves'"), and the list or the opponents never appeared.
-- **Opponents are piloted the way their decks are in coverage** (`docs/opponent-playstyles.md`).
-- **The rules, checked by reading replays and by outside reviewers.** First strike, trample and lifelink follow the damage
-  rules, attackers tap, two creatures can block one, upkeep comes before the draw, and hands stop at 7. Attacks are
-  chosen as a group. Combos are played and can be stopped. X, affinity, rituals and any-colour mana are paid as written.
-- Cards are read from Forge's scripts wherever a script exists. The ones played from their own code are listed in
-  `config/hand_coded.json` with the date they were checked and what they leave out (`card-audit`).
-- `sim-check` plays the real pairings of any format with results on disk and compares. Duel Commander's decks miss by
-  10.0 points on average over 1,487 matches, from 13.4.
-- Matchup Lab opens MTGO's `.dek` and Forge's and XMage's `.dck` files, and checks where a request came from before
-  answering it.
+### The simulator
 
-### The data
+- **It plays Standard.** 97% of the cards in the top 22 decks play in full. Warp, spree,
+  plot, Sagas, and Vehicles all work, and Clues and Treasures sit on the battlefield
+  until you spend them. `deck-sim --coverage` names the cards it still can't play.
+- **It makes better decisions.** Blockers work together, combat tricks get cast, hands
+  go back when the lands can't cast them, and removal goes at the card that's winning
+  the game. (It used to stop casting removal at 5 life, which is exactly when you need
+  it.)
+- **Opponents play the way their decks do in coverage.** The sources are in
+  [opponent playstyles](docs/opponent-playstyles.md).
+- **Matchup Lab runs in your browser,** served from your own machine. Paste a list, add
+  a swap, then click any game to replay it with the card images.
+- **Games run to turn 15.** At turn 10, 44% of test games against Four-Color Control were
+  still going.
 
-- **melee.gg scrapes again.** It retired its tournament list in late November and every run since found nothing.
-- **Events have dates.** 24 of the 65 events in the "current" Standard pool were played before the era began.
-- MTGO is read over plain HTTP for every format, 4 pages at once, and comes back to the pages that answered empty.
-- One name per card (`config/mtgo_card_names.json`): MTGO sells the Spider-Man cards under other names, and 1 list in 6 had
-  one. One name per deck: names fold on spelling, and an unnamed list is named after its nearest neighbours.
-- Draft rounds, commons-only events and events from another era no longer count as Standard. References and card pools
-  go by format and era.
-- The page, the lab, `deck-sim`, `card-use` and `sim-check` read one pool (`analyze/pool.py`).
-- A file that can't be read stops the run and is named. It used to count as empty, which could let a quarantined event back
-  in or wipe a file of rulings.
+### How far to trust it
 
-### Setup
+The simulator played out the pairings from 805 real Standard matches. A deck's win rate
+came out 11.7 points off on average; 3.1.0 was 13.1 off on the same test. About 5 points
+of that is luck, because 805 matches can't settle it any closer.
 
-- No install step: clone, run setup, open the page. Setup fetches two weeks of MTGO, so a new workspace opens with
-  win rates in it.
-- `python mtg.py status` says what's missing, stale or broken, and what to run.
-- Commands find the workspace from the checkout, and adding a format keeps the ones you had.
+It picks the right favourite in a single matchup 55% of the time. That's close to a coin
+flip, so get your matchups from the real results on the Format page.
+
+Where it helps is your own list. Swap 2 cards, play both versions against the same decks
+with the same shuffles, and see if the change did anything.
+
+A few hurdles to know about:
+
+- It plays game 1 only. More than half of real games happen after sideboarding, so this
+  is the biggest gap left.
+- Mono Green Landfall and Selesnya Michelangelo win too much in it. Jund Sacrifice,
+  Azorius Momo, and Izzet Mission win too little. Matchup Lab flags them beside the
+  opponent.
+- Duel Commander decks come out 10 points off on average, over 1,487 real matches.
+
+### Fixed
+
+- melee.gg moved its event list in late November, and every scrape after that came back
+  empty. They work again.
+- Events carry dates now. 24 of the 65 in the "current" Standard pool were played before
+  the era started.
+- MTGO sells the Spider-Man cards under other names, and 1 MTGO list in 6 had one. Each card
+  goes by one name now, and so does each deck.
+- A file that can't be read stops the run and gets named. It used to count as empty.
+
+### Before you update
+
+- Rerun both sides of any comparison. Simulator numbers from 3.1.0 don't line up with
+  these, and saved Matchup Lab games start over.
+- The old playstyle names (`greedy`, `hold`, and `plan`) still work.
+- `python mtg.py status` tells you what's stale or broken, and which command fixes it.
+- Starting fresh? Clone the repo, run `python scripts/setup_workspace.py`, and open
+  `Matchup Lab.bat`. Allow 10 minutes a format, and MTGO's win rates are there when it's
+  done.
 
 ## 3.1.0 - 2026-12-21
 

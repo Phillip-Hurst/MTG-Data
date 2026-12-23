@@ -94,7 +94,7 @@ STAGES = {
         ("deck-sim", "mtg_data.sim.deck_sim",
          "Play your list against the format's top decks, or goldfish it"),
         ("matchup-lab", "mtg_data.sim.matchup_lab",
-         "A window for deck-sim runs: pick format, list, matchups and games; resumable"),
+         "Matchup Lab and the Format page in your browser; --no-gui plays from the terminal"),
         ("sim-check", "mtg_data.sim.sim_check",
          "Play the format's decks against each other and compare with real match results"),
         ("card-audit", "mtg_data.sim.card_audit",

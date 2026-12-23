@@ -51,11 +51,12 @@ match a coin flip: higher is better, 0 is a coin flip.
 
 | Standard, 805 matches | Average miss by deck | Deck correlation | Right favourite | Fit |
 |---|---:|---:|---:|---:|
-| Before its cards were read (36% played in full) | 17.7 points | -0.59 | 39% | -285 |
+| 3.1.0 (23% played in full) | 13.5 points | +0.17 | 48% | -303 |
+| An unreleased build, before its cards were read (36%) | 17.7 points | -0.59 | 39% | -285 |
 | 4.0.0 (97% played in full) | 11.2 points | -0.05 | 57% | -185 |
 
-Both Standard rows are 24 games a pairing. At the default 100 it's 11.7 points, 55% and -211, which is what
-`sim-check` prints. About 5 points of the miss is luck: that's what a perfect simulator would show against 805 matches.
+The Standard rows are 24 games a pairing. At the default 100, 3.1.0 gets 13.1 points, 53% and -327, and 4.0.0 gets
+11.7 points, 55% and -211, which is what `sim-check` prints. About 5 points of the miss is luck: that's what a perfect simulator would show against 805 matches.
 Two fixes did most of the work after the cards themselves. Nobody at 5 life or less could aim a removal spell, and
 removal went to the biggest creature instead of the one that was winning the game.
 

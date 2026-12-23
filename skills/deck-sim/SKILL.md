@@ -51,7 +51,7 @@ python mtg.py deck-sim --format "Duel Commander" --deck list.txt --policy both -
 | `--opponents-plan` | The opponents use the planner too, so control pilots keep their counters up |
 | `--respect-deadpool` | Against a Deadpool commander still in the command zone, hold creatures of 3+ mana and play control. Off by default: on a Kefka list it lost 28% → 12% against Deadpool (2026-12-20) |
 | `--goldfish` | No opponent. Reports mulligans, land drops, threat timing and the commander on curve |
-| `--games`, `--turns` | 1,000 games and 15 turns by default (10 before 4.0, which left 2 control games in 5 unfinished). 10,000 games settles a 1-point difference between variants |
+| `--games`, `--turns` | 1,000 games and 15 turns by default (10 before 4.0, which left 44% of games against Four-Color Control unfinished). 10,000 games settles a 1-point difference between variants |
 | `--opponents`, `--min-lists`, `--since` | The top N pools, the smallest pool worth playing, and the date opponents' lists start (the era start by default) |
 | `--pool` | A JSON pool to use instead of the scrapes: `{name: [{id, cards, commander}]}` |
 | `--trace K` | Writes K turn-by-turn games per matchup into the report. Read a few before trusting a number |

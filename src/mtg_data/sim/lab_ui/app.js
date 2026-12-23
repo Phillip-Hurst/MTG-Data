@@ -206,7 +206,7 @@ async function boot() {
   S.policy = st.policy || "aggro-tapout";
   S.realistic = st.realistic !== false;
   $("#opp-style").value = S.realistic ? "real" : "simple";
-  S.turns = (st.v >= 4 && st.turns) || 15;  // 10 was the default before 4.0, and left 2 control games in 5 unfinished
+  S.turns = (st.v >= 4 && st.turns) || 15;  // 10 was the default before 4.0, and left 44% of games against Four-Color Control going
   S.top = st.top || 10;
   S.workers = Math.max(1, Math.min(S.info.cores, st.workers || Math.max(1, S.info.cores - 1)));
   S.styles = st.styles || {};
