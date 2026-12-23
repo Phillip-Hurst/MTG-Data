@@ -55,9 +55,12 @@ ignore = [
 "mtg.py" = ["E402"]
 "scripts/setup_workspace.py" = ["E402"]
 "tests/*" = ["SIM115"]
+"tests/test_pool.py" = ["E501"]
+"tests/test_format_view.py" = ["E501"]
 # Report builders: each long line is one sentence of the generated note, kept whole
 # so the prose can be read and edited as written.
 "src/mtg_data/analyze/update_archetypes.py" = ["E501"]
+"src/mtg_data/analyze/pool.py" = ["E501"]
 "src/mtg_data/analyze/winrate_analysis.py" = ["E501"]
 # The game engine is a port of the script the method was validated on (2026-12-18).
 # Its closures are called inside the loop iteration that defines them, and `l` is
@@ -66,6 +69,21 @@ ignore = [
 # option weighed (fixed in 2.7.2 by binding dmg). A closure used after its loop binds its
 # loop variables as defaults.
 "src/mtg_data/sim/engine.py" = ["E501", "E741", "E731", "B023", "SIM102", "SIM103", "SIM110"]
+# Its parts since 4.0.0, written the same way.
+"src/mtg_data/sim/forge.py" = ["E501"]  # Forge's own patterns read best on one line
+"src/mtg_data/sim/attacks.py" = ["E501", "E741", "E731"]
+"src/mtg_data/sim/combos.py" = ["E501", "E741", "E731"]
+"src/mtg_data/sim/mechanics.py" = ["E501", "E741", "E731"]
+"src/mtg_data/sim/staples.py" = ["E501", "E741", "E731", "SIM102"]
+"src/mtg_data/sim/signatures.py" = ["E501", "E741", "E731", "SIM102"]
+"src/mtg_data/sim/standard.py" = ["E501", "E741", "E731", "SIM102"]
+"src/mtg_data/sim/standard_cards.py" = ["E501", "E741", "E731", "SIM102"]
+"src/mtg_data/sim/tricks.py" = ["E501"]
+"tests/test_standard.py" = ["E501", "E741"]  # Forge's syntax, one line to an ability
+"src/mtg_data/analyze/format_view.py" = ["E501", "E741", "E731"]  # report wording kept whole, as above
+"src/mtg_data/sim/lab_server.py" = ["E501"]
+"src/mtg_data/quality/status.py" = ["E501"]
+"src/mtg_data/sim/sim_check.py" = ["E501", "E741", "E731", "B905"]
 # HTML fixtures are pasted whole, and each section imports what it tests.
 "tests/test_duel_commander.py" = ["E501", "E402"]  # fixtures are read inline; the files are tiny and short-lived
 

@@ -25,7 +25,14 @@ Data shapes this expects (from melee_scraper.py):
   bye          : result "Jane Doe was awarded a bye", opponent deck blank
 """
 
+import functools
+import json
 import math
+import os
+import re
+import unicodedata
+
+from mtg_data.core.paths import CONFIG_DIR
 
 # Archetype name aliases. Merge organizer labels that are the same deck.
 # Keep this small and explicit; only merge when confirmed.
@@ -88,10 +95,97 @@ ARCHETYPE_ALIASES = {
 }
 
 
+def spelling(name):
+    """A deck name down to its letters and digits: "Orzhov Life Gain" and "Orzhov Lifegain" are one spelling."""
+    plain = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode() or (name or "")
+    return re.sub(r"[^a-z0-9]+", "", plain.lower()) or plain.lower()
+
+
+@functools.lru_cache(maxsize=1)
+def _spelled():
+    """spelling -> canonical name, for every name in the manifest and every alias."""
+    try:
+        with open(os.path.join(CONFIG_DIR, "archetype_names.json"), encoding="utf-8") as fh:
+            names = json.load(fh).get("names", [])
+    except (OSError, ValueError):
+        names = []
+    return {**{spelling(a): c for a, c in ARCHETYPE_ALIASES.items()}, **{spelling(n): n for n in names}}
+
+
 def normalize(name):
-    """Trim and fold known aliases to one canonical archetype name."""
+    """Trim, and fold known aliases and other spellings of a known name to the canonical archetype name.
+
+    Until 4.0.0 only exact aliases folded, so on 2026-11-23 the tier list carried Orzhov Lifegain on 853 matches and
+    Orzhov Life Gain on 347, one deck at 52.4% and 46.9%.
+    """
     name = (name or "").strip()
-    return ARCHETYPE_ALIASES.get(name, name)
+    return ARCHETYPE_ALIASES.get(name) or _spelled().get(spelling(name)) or name
+
+
+COLOURS = {
+    "white", "blue", "black", "red", "green", "azorius", "dimir", "rakdos", "gruul", "selesnya", "orzhov", "izzet",
+    "golgari", "boros", "simic", "esper", "grixis", "jund", "naya", "bant", "abzan", "jeskai", "sultai", "mardu",
+    "temur", "colorless",
+    "mono", "four", "five", "color", "colour", "4c", "5c", "w", "u", "b", "r", "g",
+}  # fmt: skip
+
+
+def only_colours(name):
+    """Does the name say the colours and nothing else ("Dimir", "U-B-R-G")? The organizer typed no more than that."""
+    words = [w for w in re.split(r"[^a-z0-9]+", name.lower()) if w]
+    return bool(words) and all(w in COLOURS for w in words)
+
+
+def draft_rounds(rows):
+    """The rounds of one event that were booster draft, as a set of round names, from its pairing rows.
+
+    A Pro Tour or a World Championship drafts for six of its rounds, and melee files the draft decks in the same
+    column as the Constructed ones, named by colour if at all: 97% of World Championship 32's seats in those six
+    rounds were blank, "Boros" or "Orzhov". Read as Standard they added 81 draft matches to its 366 real ones. A
+    round is draft when nearly every seat is blank or colours only while the rest of the event names its decks, and
+    when the players who did register a list there registered a different one from the rest of their event.
+    """
+    seats = {}
+    for r in rows:
+        for side in ("player1", "player2"):
+            who = (r.get(side) or "").strip()
+            if who and who.lower() not in ("bye", "-bye-"):
+                deck, url = (r.get(f"{side}_deck") or "").strip(), (r.get(f"{side}_deck_url") or "").strip()
+                seats.setdefault(r.get("round") or "", []).append((who, deck, url))
+    unnamed = {k: sum(not d or only_colours(d) for _w, d, _u in v) / len(v) for k, v in seats.items() if len(v) >= 8}
+    suspects = {k for k, share in unnamed.items() if share >= 0.85}
+    if len(suspects) < 2 or not any(share <= 0.5 for share in unnamed.values()):
+        return set()
+    usual = {}
+    for k, v in seats.items():
+        if k not in suspects:
+            for who, _d, url in v:
+                if url:
+                    usual.setdefault(who, set()).add(url)
+    out = set()
+    for k in suspects:
+        both = [url in usual[who] for who, _d, url in seats[k] if url and who in usual]
+        if sum(both) <= 0.2 * len(both):
+            out.add(k)
+    return out
+
+
+def settle_decks(pairings, standings):
+    """One event's rows, made safe to read as one format. In place: the decks of a draft round are blanked, which
+    classify_row already treats as no result, and a standings row with no deck gets the one its player played.
+    Returns the draft rounds."""
+    drafts = draft_rounds(pairings)
+    decks = {}
+    for r in pairings:
+        for side in ("player1", "player2"):
+            if (r.get("round") or "") in drafts:
+                r[f"{side}_deck"] = r[f"{side}_deck_url"] = ""
+            elif r.get(f"{side}_deck"):
+                decks.setdefault((r.get(side) or "").strip(), (r[f"{side}_deck"], r.get(f"{side}_deck_url") or ""))
+    for r in standings:
+        if not (r.get("deck_name") or "").strip() and (r.get("player") or "").strip() in decks:
+            r["deck_name"], r["deck_url"] = decks[r["player"].strip()]
+    return drafts
 
 
 def classify_row(row):

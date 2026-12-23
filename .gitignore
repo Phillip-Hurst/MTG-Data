@@ -2,6 +2,7 @@
 melee_*.csv
 mtgo_*.csv
 mtgo_*.json
+!config/*.json
 archetype_refs.json
 melee_deck_cache.json
 # Derived pool description, rebuilt by combine_events.py from local scrapes.
@@ -54,6 +55,10 @@ logs/
 debug_*.html
 melee_tournaments_*.html
 melee_tournaments_*.json
+# What discovery saw of each event, how the last fetch went, and the sets Scryfall lists.
+melee_events_*.json
+scrape_status.json
+sets_seen.json
 
 # Python
 __pycache__/

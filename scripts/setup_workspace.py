@@ -44,7 +44,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import date
+from datetime import date, timedelta
 
 # Windows consoles default to cp1252 and choke on the box-drawing characters
 # below. Force UTF-8 where the stream supports it.
@@ -132,7 +132,10 @@ def check_playwright():
 def choose_workspace():
     hr()
     print("Step 3 of 6  —  Where to keep your data")
-    default_root = os.path.join(os.path.dirname(REPO_DIR), "MTG Skill")
+    default_root = os.path.join(os.path.dirname(REPO_DIR), "MTG Data")
+    older = os.path.join(os.path.dirname(REPO_DIR), "MTG Skill")  # the default before 4.0.0
+    if os.path.isfile(os.path.join(older, "mtg_workspace.json")):
+        default_root = older
     print("  Pick a folder to hold your scrapes and analysis. One subfolder")
     print("  per format will be created inside it.")
     root = ask("  Workspace folder", default=default_root)
@@ -163,7 +166,10 @@ def choose_formats():
                     print(f"  '{token}' is out of range — skipping.")
             else:
                 match = next((f for f in KNOWN_FORMATS if f.lower() == token.lower()), None)
-                picked.append(match or token.title())
+                if match:
+                    picked.append(match)
+                else:  # until 4.0.0 a typo, or an answer meant for another question, became a format of its own
+                    print(f"  '{token}' isn't one of these formats — skipping.")
         # de-dupe, preserve order
         seen, ordered = set(), []
         for f in picked:
@@ -180,6 +186,7 @@ def choose_formats():
 # the script's own arguments, advisory). An advisory step can exit non-zero
 # without stopping the rest (its exit 2 means "look at this", not "broken").
 DEFAULT_STEPS = [
+    ("fetch-mtgtop8-events", [], False, True),
     ("fetch-melee", [], True, False),
     ("fetch-mtgo", [], True, False),
 ]
@@ -285,6 +292,17 @@ def write_runners(fmt_dir, scrapes, insights, fmt, py=None, mtg=None):
 
 
 def write_manifest(root, formats_meta):
+    """Write mtg_workspace.json, keeping the formats an earlier run set up, and leave a copy in the checkout.
+
+    Commands look for it up from the current directory and up from the checkout. The workspace is the checkout's
+    neighbour, so until 4.0.0 a new user who opened Matchup Lab from the checkout was told there were no formats.
+    """
+    path = os.path.join(root, "mtg_workspace.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            formats_meta = {**json.load(f).get("formats", {}), **formats_meta}
+    except (OSError, ValueError, AttributeError):
+        pass  # the first run
     manifest = {
         "_note": "Created by scripts/setup_workspace.py. Tells Claude where each "
                  "format's data lives. Re-run it to add formats.",
@@ -292,21 +310,33 @@ def write_manifest(root, formats_meta):
         "created": date.today().isoformat(),
         "formats": formats_meta,
     }
-    path = os.path.join(root, "mtg_workspace.json")
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2)
+    for dest in {path, os.path.join(REPO_DIR, "mtg_workspace.json")}:
+        with open(dest, "w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=2)
     return path
 
 
+def seed_steps(fmt):
+    """What a new format is filled with. The card pool goes first: the validator judges every scraped event against it,
+    and the mtgtop8 seed uses it to keep off-format lists out of the references. Before 2.0.0 setup skipped it, so a
+    fresh install's first scrape was validated on bans alone."""
+    fortnight = (date.today() - timedelta(days=14)).isoformat()
+    return [["build-card-pool", "--format", fmt],
+            ["build-mtgtop8-baseline", "--format", fmt],
+            ["fetch-mtgtop8-events", "--format", fmt, "--max-events", "8"],
+            ["fetch-mtgo-json", "--format", fmt, "--since", fortnight]]  # fmt: skip
+
+
 def seed_baselines(formats_meta):
-    """Pull a starting metagame for each format from mtgtop8 (optional)."""
+    """Pull a starting metagame for each format (optional). Returns whether it was asked for."""
     hr()
-    print("Step 6 of 6  —  Card pool from Scryfall, baselines from mtgtop8")
-    print("  Two downloads per format, no browser needed. Scryfall's list of legal")
-    print("  cards, which every scraped event is checked against. And mtgtop8's")
-    print("  current metagame: the archetypes, their share, and a modal decklist")
-    print("  each, so the classifier has something to match against before")
-    print("  you've scraped anything yourself.")
+    print("Step 6 of 6  —  Your first look at the format")
+    print("  Four downloads per format, about 10 minutes, no browser needed:")
+    print("  Scryfall's list of legal cards, which every scraped event is checked")
+    print("  against; mtgtop8's current metagame, so decks can be named; the")
+    print("  decklists from its newest events; and the last two weeks of MTGO,")
+    print("  with every player's record. The Format page and Matchup Lab open on")
+    print("  the last two.")
 
     # The builder's own list of supported formats is the source of truth.
     try:
@@ -317,25 +347,20 @@ def seed_baselines(formats_meta):
 
     if not ask_yes_no("  Fetch baselines now (needs internet)?", default=True):
         mtg = os.path.join(REPO_DIR, "mtg.py")
-        print("  Skipped. Do it later from inside a format's folder, so the")
-        print("  workspace manifest routes the files there:")
-        print(f'      python "{mtg}" build-card-pool --format Standard')
-        print(f'      python "{mtg}" build-mtgtop8-baseline --format Standard')
-        return
+        print("  Skipped. Run these later, in this order:")
+        for fmt in formats_meta:
+            for step in seed_steps(fmt):
+                print(f'      python "{mtg}" ' + " ".join(f'"{x}"' if " " in x else x for x in step))
+        return False
 
     for fmt, meta in formats_meta.items():
         if fmt not in supported:
             print(f"  {fmt}: no mtgtop8 baseline for this format — skipping.")
             continue
         print(f"\n  {fmt}:", flush=True)
-        env = dict(os.environ, MTG_DATA_DIR=meta["scrapes"], MTG_FORMAT=fmt)
+        env = dict(os.environ, MTG_DATA_DIR=meta["scrapes"], MTG_OUTPUT_DIR=meta["insights"], MTG_FORMAT=fmt)
         mtg = os.path.join(REPO_DIR, "mtg.py")
-        # The card pool first. The validator judges every scraped event against
-        # it, and the mtgtop8 seed uses it to keep off-format lists out of the
-        # references. Before 2.0.0 setup skipped it, so a fresh install's first
-        # scrape was validated on bans alone.
-        for step in (["build-card-pool", "--format", fmt],
-                     ["build-mtgtop8-baseline", "--format", fmt]):
+        for step in seed_steps(fmt):
             try:
                 rc = subprocess.run([sys.executable, mtg, *step], env=env, check=False).returncode
             except OSError as e:
@@ -343,6 +368,7 @@ def seed_baselines(formats_meta):
             if rc != 0:
                 print(f"  {fmt}: {step[0]} did not finish ({rc}). Re-run it later from "
                       f"{meta['root']} with: python \"{mtg}\" {' '.join(step)}", flush=True)
+    return True
 
 
 def main():
@@ -371,22 +397,31 @@ def main():
 
     manifest_path = write_manifest(root, formats_meta)
 
-    seed_baselines(formats_meta)
+    seeded = seed_baselines(formats_meta)
 
     hr()
     print("All set. Here's what to do next.")
     print("")
     runner = "scrape.bat" if os.name == "nt" else "./scrape.sh"
     first = formats[0]
-    print(f"  1. Pull data for a format. Open its folder and run {runner}:")
+    mtg = f"{sys.executable} {os.path.join(REPO_DIR, 'mtg.py')}"
+    lab = "double-click Matchup Lab.bat in the checkout" if os.name == "nt" else f"{mtg} matchup-lab"
+    print(f"  1. Look at the format: {lab}.")
+    if seeded:
+        print("     The Format page has shares, lists and MTGO's win rates now. Paper results,")
+        print("     and most of the matchup numbers, come with step 2.")
+    else:
+        print("     It's empty until the downloads above have run, or step 2 has.")
+    print("")
+    print(f"  2. Get match results. Open the format's folder and run {runner}:")
     print(f"        {os.path.join(formats_meta[first]['root'], 'scrape.bat' if os.name=='nt' else 'scrape.sh')}")
     print("     (Run it whenever you want fresh results. It accumulates over time.)")
     print("")
-    print("  2. In Cowork, ask about the meta. Your mtgtop8 baseline is already in")
-    print("     place from step 6; the local scrape fills in melee matchup data.")
-    print("     Point the skill at your data folder if it asks — the manifest lists every path:")
+    print("  3. Or ask Claude about the format, with the plugin installed. If it asks")
+    print("     where your data is, this file lists every path:")
     print(f"        {manifest_path}")
     print("")
+    print(f"  Something off? {mtg} status")
     print("  Re-run scripts/setup_workspace.py any time to add another format or refresh a baseline.")
     hr()
 

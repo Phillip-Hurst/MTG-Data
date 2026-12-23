@@ -79,6 +79,7 @@ import statistics
 import sys
 from datetime import date, timedelta
 
+from mtg_data.core import cardnames
 from mtg_data.core import era as mtg_era
 from mtg_data.core.paths import CONFIG_DIR, ROOT_DIR, resolve_data_dir, resolve_output_dir
 from mtg_data.ingest import build_card_pool
@@ -156,8 +157,8 @@ def collect_decks(data_dir, since):
                     place = int(str(d.get("place", "")).strip() or 0)
                 except ValueError:
                     place = 0
-                mb = d.get("mainboard") or {}
-                sb = d.get("sideboard") or {}
+                mb = cardnames.board(d.get("mainboard"))
+                sb = cardnames.board(d.get("sideboard"))
                 main_counts = {str(c).strip().lower(): n for c, n in mb.items()}
                 side_counts = {str(c).strip().lower(): n for c, n in sb.items()}
                 all_counts = dict(main_counts)

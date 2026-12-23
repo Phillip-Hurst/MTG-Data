@@ -8,16 +8,20 @@ description: Simulate the user's own Magic deck in any two-player constructed fo
 One job: play the user's list many times and say what changes when a card or a
 play policy changes.
 
-It doesn't predict match results. The opponents play simple rules and don't
-combo off, so it's only good for comparing one version of the list against
-another. Say that every time a win rate appears.
+It doesn't predict matchups. It plays 97% of the top Standard decks' cards in full, and a
+deck's overall win rate misses the real one by 11.7 points on average there (805 matches) and
+10.0 in Duel Commander (1,487), but single matchups are no better than a coin flip.
+`python mtg.py sim-check --format <format>` repeats the check on the data on disk. It's good
+for comparing one version of a list against another when the cards that change are ones it
+plays. Say that every time a win rate appears. For a real matchup number, use
+`python mtg.py format-view`.
 
 ## Related skills in this plugin
 
 | Skill | What it's for | Hand off when |
 |---|---|---|
 | `mtg-tournament-analysis` | Meta share, win rates, matchup matrices and card-level signal across the field | The user wants to know what the field is, not how their list plays in it. It's also the source of truth for which decks are "top": deck-sim reads the same scrapes, so run the analysis first if the scrape is old |
-| `deck-check` | Gives mislabeled or unnamed decks the right archetype name | Standard and other 60-card pools are grouped by archetype name, so a pool full of "Unknown" means `deck-check` should run before this does |
+| `deck-check` | Gives mislabeled or unnamed decks the right archetype name | Standard and other 60-card pools are grouped by archetype name, the same names as the Format page's. Two names for one deck split its lists: `deck-check` merges them |
 | `vod-review` | Reviews the user's real games | The question moves from "how does this list play" to "how did I play it". The sim shows how often an answer was up; only a review shows whether it was used well |
 | `rules-check` | Quotes the Comprehensive Rules | An interaction the sim relies on needs a ruling, for example whether Wash Away can counter a commander. Never settle one from memory |
 
@@ -40,14 +44,14 @@ python mtg.py deck-sim --format "Duel Commander" --deck list.txt --policy both -
 |---|---|
 | `--format` | Standard, Pioneer, Modern, Legacy, Vintage, Pauper, Premodern, Duel Commander. Commander and cEDH are four-player, so they run `--goldfish` only |
 | `--deck` | The text export. A Moxfield plain export puts the commander after a blank line at the end, and that's read correctly. Otherwise pass `--commander` |
-| `--swap 'OUT -> IN'` | A variant. Repeat it for several. Each swap goes into the same library slot, so every variant sees the same shuffles |
-| `--policy` | `greedy` taps out every turn. `hold` keeps counter mana up once a threat is down. `plan` weighs each cast against what holding an answer is worth on their next turn. `control` and `adaptive` choose a posture each turn (below). `both` runs greedy and hold; `all` runs greedy, hold and plan |
-| `--hold-weight` | `plan` only. How much a held answer counts against casting now. 1 by default; a comma list sweeps it (`0.5,1,1.5,2`). At 0 the planner plays exactly like greedy |
+| `--swap 'OUT -> IN'` | A variant. Repeat it for several. `2 A -> 2 B` swaps two copies, and `A -> B; C -> D` is one variant with two swaps. Each swap goes into the same library slot, so every variant sees the same shuffles |
+| `--policy` | `position-pacing`, e.g. `midrange-cautious` (below). Default `aggro-tapout`. `both` runs aggro at tapout and cautious, `all` adds adaptive, `grid` runs all nine. The names used before 4.0 (`greedy`, `hold`, `plan`, `control`, `adaptive`) still work |
+| `--hold-weight` | Adaptive pacing only. How much a held answer counts against casting now. 1 by default; a comma list sweeps it (`0.5,1,1.5,2`). At 0 it plays exactly like tapout |
 | `--one-layer` | The 2.6.0 response window: one counter per spell, no counter wars, no protection spells. For comparing old and new on the same seeds |
 | `--opponents-plan` | The opponents use the planner too, so control pilots keep their counters up |
 | `--respect-deadpool` | Against a Deadpool commander still in the command zone, hold creatures of 3+ mana and play control. Off by default: on a Kefka list it lost 28% → 12% against Deadpool (2026-12-20) |
 | `--goldfish` | No opponent. Reports mulligans, land drops, threat timing and the commander on curve |
-| `--games`, `--turns` | 1,000 games and 10 turns by default. 10,000 games settles a 1-point difference between variants |
+| `--games`, `--turns` | 1,000 games and 15 turns by default (10 before 4.0, which left 2 control games in 5 unfinished). 10,000 games settles a 1-point difference between variants |
 | `--opponents`, `--min-lists`, `--since` | The top N pools, the smallest pool worth playing, and the date opponents' lists start (the era start by default) |
 | `--pool` | A JSON pool to use instead of the scrapes: `{name: [{id, cards, commander}]}` |
 | `--trace K` | Writes K turn-by-turn games per matchup into the report. Read a few before trusting a number |
@@ -57,36 +61,59 @@ It writes `[C] deck-sim <deck> <date>.md` and `deck_sim_<deck>_<date>.json` to
 the format's insights folder. The exit code is 0 when it ran, 1 when it couldn't,
 and 2 when it found a problem: an illegal deck, or no opponents to play.
 
-## Playstyles and postures (3.2.0)
+## Playstyles: position and pacing (4.0.0)
 
 Read `docs/strategy-lens.md` before choosing a playstyle or explaining a result: role,
 the fundamental turn and life as a resource are the terms every write-up uses. How a
 card's behaviour is decided, and what "played in full" means, is in `docs/card-fidelity.md`.
 
-A playstyle is set per matchup (Matchup Lab: the Playstyle column; `--vs "Brigid=control"`).
-`control` and `adaptive` choose a **posture** every turn from the game in front of them
-(`sim/strategy.py`). `adaptive` decides the **role** first, each turn: whoever's board kills first
-is the beatdown; with no clock on either side, the list with more creature damage per card.
+A playstyle is two choices, set for the run or per matchup (Matchup Lab: the Playstyle
+column; `--vs "Brigid=control-cautious"`). The code is `sim/strategy.py`.
 
-| Posture | When | What it changes |
+| Position | Who attacks, who defends |
+|---|---|
+| aggro | the beatdown every turn: deploy and attack |
+| midrange | the role is read each turn: whoever's board kills first is the beatdown; with no clock, the list with more creature damage per card |
+| control | never the beatdown: creatures stay home when attacking lets more damage back, sweepers wait for two or more |
+
+| Pacing | What happens to our mana |
+|---|---|
+| tapout | the best plays we can afford |
+| cautious | every play leaves an answer castable, by colour. A threat waits up to 2 turns for that, and goes down bare after it or when their board kills within 3 turns. Aggro, or midrange when racing, taps out until its first threat is down |
+| adaptive | each turn, scores tapping out against keeping an answer or flash play up |
+
+An **answer** is a counterspell, or instant removal that kills something on their board or in
+their list. A free one (Force of Will) needs no mana.
+
+**Opponents** are piloted as their decks are in coverage: a position and pacing each,
+patience with a key spell while we have counterspell mana up, creatures held back against
+sweepers. `docs/opponent-playstyles.md` has the evidence and the check against real results.
+`--simple-opponents`, or "How opponents play" in Matchup Lab, goes back to tapping out every turn.
+
+| Old name | Now | Same games? |
 |---|---|---|
-| survive | their board kills us within two turns | recorded; plays as develop |
-| control | a sweeper castable this turn or next, they're the creature deck, there's something to wipe, and their board is worth at least ours | holds back creatures the sweeper would kill; wipes for two or more, or one worth 8, or when low on life |
-| race | we're the beatdown | as greedy: deploy and attack |
-| protect | we're the control and have a threat that wins on its own (Sheoldred) | keeps answer mana up, as `hold` |
-| defend | we're the control without one | creatures stay home when attacking lets more of their crack-back through; a threat goes down only with one answer still up, unless their clock is three turns or less |
-| develop | `control` playstyle, nothing to wipe | as greedy |
+| greedy | aggro-tapout | yes, game for game |
+| plan | aggro-adaptive | yes, game for game |
+| hold | aggro-cautious | no: removal counts, and lands tap to leave the answer's colours |
+| control | control-tapout | no: it now defends every turn, where it only held back for sweepers |
+| adaptive | midrange-cautious | no: the changes to hold, plus the 2-turn wait |
 
-In every posture but race, the defender takes even trades on blocks. `control` uses only the
-control posture. Reports add "turns in posture X" and the **fundamental turn**: the first turn
-we untap with a threat on the board, with how often that's by our turn 5.
+Midrange and control choose a **posture** each turn (survive, control, protect, defend, race),
+and reports count the turns in each. They also give the **fundamental turn**: the first turn
+we untap with a threat on the board.
 
-**Measured on the Kefka list (2,000 games a matchup, 3.2.0 engine, 2026-12-22):** greedy 45.6%
-wins and 30.5% losses; adaptive 41.5% and 30.2%. Adaptive spends about 3.5 turns a game in
-defend and 3.7 in race, and reaches its fundamental turn a quarter turn later (4.9 against 4.65).
-Most of the gap is the threat waiting for protection: without that rule adaptive scored 44.6% and
-30.1%. At 14 turns greedy still leads, 60.3% to 58.4%. Greedy stays the default; the postures are
-a framework to refine, and each change gets measured against greedy here before it's trusted.
+**Measured on the Kefka list (4.0.0, realistic opponents, 400 games a matchup, top 8, 15 turns,
+2026-12-22), wins %, each within about 1.7:**
+
+| | tapout | cautious | adaptive |
+|---|---|---|---|
+| aggro | 50.1 | 47.7 | 50.0 |
+| midrange | 49.5 | 45.5 | 49.5 |
+| control | 48.9 | 44.3 | 48.9 |
+
+Cautious loses 2 to 5 points: it holds an answer for over three turns a game and uses it about half the time.
+Adaptive holds up the same cards when they're worth more than the play, and matches tapout. Use adaptive to play around things.
+Aggro-tapout stays the default.
 
 ## Matchup Lab: the same games in the browser
 
@@ -123,11 +150,13 @@ first, then variants against each other.
 ## Before running
 
 1. **Check the era** (`python mtg.py era`). Opponents come from lists since the
-   era start. If `config/bans.json` is behind a ban, the pool includes decks
+   era start. When fewer than 8 decks have enough lists since then, they come from
+   the 8 weeks before as well, minus lists with cards banned since, and the run says so:
+   repeat that when you report it. If `config/bans.json` is behind a ban, the pool includes decks
    that can't be registered anymore. In Duel Commander, run
    `python mtg.py check-dc-banlist` first.
-2. **Check the scrape is fresh.** `fetch-mtgo-json` and `fetch-mtgtop8-events`
-   feed the pools. If the newest list is weeks old, say so.
+2. **Check the scrape is fresh** (`python mtg.py status`). `fetch-mtgo` and
+   `fetch-mtgtop8-events` feed the pools. If the newest list is weeks old, say so.
 3. **Verify every card you write about on Scryfall** (the plugin's hard rule 1).
    The sim's card data comes from MTGJSON and Forge's card scripts, and the
    report quotes them, but a claim in your write-up still needs checking.
@@ -141,7 +170,7 @@ first, then variants against each other.
 Models:
 
 - London mulligan, keeping 2 to 5 lands with a cheap spell. No free first mulligan in any format, Duel Commander included (confirmed 2026-12-22).
-- Land entry rules read from oracle text: shocks, fetches, checklands, fastlands, pathways, MDFCs, bouncelands, and Starting Town (untapped on your first three turns; its 1 life per coloured mana isn't charged).
+- Land entry rules read from oracle text: shocks, fetches, checklands, fastlands, pathways, MDFCs, bouncelands, and Starting Town (untapped on your first three turns). Painlands, City of Brass and Mana Confluence cost their life, and are tapped last.
 - Commander tax.
 - A stack on every spell: both players answer in turn until both pass, so counters get countered. Counters keep their real restrictions (mana value, colour, "not cast from its owner's hand", colourless only, only spells that target your permanents). Soft counters are paid at resolution if the controller can. "Can't be countered" is honoured.
 - Protection cast in response: Veil of Summer, Surge of Salvation, Flare of Fortitude, phasing (Slip Out the Back, Galadriel's Dismissal), protection from a colour (Reverent Mantra, Brave the Elements). Removal locks its target when cast and fizzles if the target turned illegal.
@@ -163,17 +192,16 @@ Doesn't model:
 - Multiplayer.
 - Partner commanders.
 - Holding a counter on purpose to protect our own spell. The stack will use leftover mana to fight for it, but the planner doesn't plan for that.
-- Activated abilities at instant speed (all are used in our main phase), from hand or graveyard (channel, ninjutsu, unearth), or with costs beyond mana, tapping, self-sacrifice, life and a discard (sacrificing another permanent, removing counters). Planeswalker minus-X abilities (Ugin), and emblems.
+- Activated abilities at instant speed (all are used in our main phase, channel lands and Eiganjo's 4 damage aside), from hand or graveyard (ninjutsu, unearth), or with costs beyond mana, tapping, self-sacrifice, life and a discard (removing counters). Planeswalker minus-X abilities (Ugin), and emblems.
 - Attacks at a planeswalker that can't finish it, and blocks to protect one.
 - Responses to activated and triggered abilities beyond Stifle-style trigger counters on Kefka.
 - Player hexproof (Veil stops targeted discard in real games; here it doesn't).
 - Combat tricks and bluffs.
-- Menace attackers blocked by two creatures, and chump blocks before lethal is on board.
+- Chump blocks before lethal is on board, and blocks by three or more creatures.
 - What a hand-coded card's register entry lists under `missing` (`python mtg.py card-audit`).
-- Opposing combo kills, and Uro or Phlage escape loops. Win rates against combo and control decks come out too high because of this.
-- Life paid for mana: painlands, City of Brass, Starting Town. The mana is free here.
-- Most activated abilities of lands and of repeatable permanents on the opponent's side: Maze of Ith, creature lands, Parallax Wave.
-- Triggers with a condition checked as they resolve ("if a card left your graveyard this turn": Gau). They're skipped, and coverage counts the card as partial.
+- Combos other than the ones in `sim/combos.py` (Jace with Consultation, Pact or Thought Lash, Devoted Druid, Seedcradle Witch, Painter and Grindstone, Paradox Engine with Emry, Dream Halls).
+- Most activated abilities of utility lands: Maze of Ith, Wasteland-style land destruction, Crop Rotation.
+- Triggers with a condition the engine can't read. They're skipped, and coverage counts the card as partial.
 
 A card nothing reads plays as a plain permanent or a spell that does nothing.
 Read the traces when a result looks odd.
@@ -206,8 +234,8 @@ matches, and an amount it can't evaluate is listed. Narrowing parameters it
 doesn't handle (`Condition...`, `TargetValid...`) mark the card partial.
 An exile that comes back later (Flickerwisp) isn't played as removal.
 
-**Hand-coded cards (3.2.0).** A card `engine.py` names plays from that code, not its Forge
-script, and until 3.2.0 that code was written from memory and never checked: Preordain played as
+**Hand-coded cards (4.0.0).** A card `engine.py` names plays from that code, not its Forge
+script, and until 4.0.0 that code was written from memory and never checked: Preordain played as
 "look at three, take the best". `python mtg.py card-audit` lists every hand-coded card with its
 oracle text, what Forge's script would play instead, and its `config/hand_coded.json` entry, and
 exits 2 when the two drift. To retire hand-code: the audit marks cards whose script reads in full;
@@ -233,16 +261,14 @@ copied into this repo.
   under 1 point real.
 - **Field numbers are weighted by meta share** among the pools played, not by the
   whole format.
-- **On the planner (2026-12-21, Kefka list):** `plan` at weight 1 tied greedy
+- **On the planner (2026-12-21, Kefka list):** adaptive pacing at weight 1 tied tapout
   on wins, lost 1.5 points less often and countered the commander 10 points
   more. Weight 0.5 was +0.4 on wins, inside the noise. Above 1 it held too
-  much and lost wins. Greedy stays the default until a list shows `plan`
+  much and lost wins. Tapout stays the default until a list shows adaptive
   winning more. The new lines (mana left up, answers used, end-step flash
   plays) show what a policy changed.
-- **3.2.0 changed every matchup number.** Combat follows the damage rules, attackers tap, blockers
-  chump when facing lethal and stay home when attacking would lose the race. More games reach turn
-  10 undecided, so wins and losses both fall: the Kefka list went from 58.2% to 43.2% wins with the
-  same ranking of its variants. Rerun both sides of any comparison.
+- **4.0.0 changed every number.** Combat follows the damage rules, Standard's cards are played, lands
+  make the colours they really make, and tricks get cast. Rerun both sides of any comparison.
 - **2.7.0 changed every matchup number.** The stack and the planner's
   damage term moved the Kefka field about 1 point. Don't compare a 2.7.0
   run with a 2.6.0 one; rerun both variants, or pass `--one-layer`.
@@ -278,7 +304,7 @@ a number from it:
 - An illegal deck exits 2 without writing anything.
 - The planner keeps Wash Away up against a castable Deadpool, taps out when
   nothing it holds can hit, reserves {3} for the Deadpool sacrifice, and at
-  hold weight 0 plays greedy's games exactly.
+  hold weight 0 plays tapout's games exactly.
 - The planner deploys a blocker instead of holding when holding gets us
   killed.
 - Counter wars, Veil of Summer, Surge of Salvation, Rebuff the Wicked,

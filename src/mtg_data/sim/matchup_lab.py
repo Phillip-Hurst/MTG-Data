@@ -17,12 +17,14 @@ games adds to what's there, and adding a swap replays only the swap. A change to
 chunks untouched for 30 days are cleared. The report lands in the format's insights
 folder as [C] matchup-lab <deck> <date>.md, with its JSON beside it.
 
-Game 1 only, and opposing combo kills aren't modelled: compare variants with
-this; don't read its win rates as predictions.
+Game 1 only, and only the combos in combos.py are played: compare variants with
+this; don't read its win rates as predictions (sim-check measures how far off they are).
 """
 
 import argparse
+import collections
 import concurrent.futures as cf
+import contextlib
 import datetime
 import glob
 import gzip
@@ -37,14 +39,17 @@ import threading
 import time
 
 from mtg_data import __version__
+from mtg_data.core.paths import CONFIG_DIR as _CONFIG
 from mtg_data.core.paths import format_configured, resolve_data_dir, resolve_output_dir
 from mtg_data.sim import cardpool, coverage, engine, formats, opponents, strategy
 from mtg_data.sim import forge as forgemod
 
 CHUNK = 200  # games per job: the unit of progress and of resuming. Changing it orphans saved chunks.
-POLICIES = strategy.PLAYSTYLES  # greedy, hold, plan, control, adaptive: see strategy.py
+POLICIES = strategy.PLAYSTYLES  # position-pacing, e.g. midrange-cautious: see strategy.py
 CHECKPOINTS = os.path.join(os.path.expanduser("~"), ".mtg-data", "lab")
 KEEP_DAYS = 30
+FIT_OFF = 0.12  # a deck whose match win rate the sim misses by this much is flagged
+FIT_MATCHES = 30  # real matches it takes to say so: a win rate good to about 9 points either way
 _SIM = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -95,21 +100,26 @@ class FormatData:
         s.scripts = forgemod.load_scripts(s.data_dir, refresh=refresh, quiet=True)
         if not s.scripts:
             log("matchup-lab: no Forge card scripts: the oracle-text tagger reads cards, and coverage will be low")
-        s.since = since
+        s.since, s.pools_note, era = since, "", None
         if not s.since and not pool_file:
             try:
                 from mtg_data.core.era import resolve_era
 
-                s.since = resolve_era(s.prof["name"])["start_str"]
+                era = resolve_era(s.prof["name"])["start_str"]
             except Exception as e:  # the era is advice here, not a gate
                 log(f"matchup-lab: no era for {s.prof['name']} ({e}); using every list on disk")
-        s.pools, s.report = opponents.load_pools(
-            s.prof, s.data_dir, s.index, since=s.since, top=top, min_lists=min_lists, pool_file=pool_file
-        )
-        if not s.pools:
-            raise LabError(
-                f"no opponent pools with {min_lists}+ lists in {s.data_dir}. Run the format's scrape first."
+        if era:
+            s.pools, s.report, s.since, s.pools_note = opponents.load_current(
+                s.prof, s.data_dir, s.index, era, top=top, min_lists=min_lists
             )
+            if s.pools_note:
+                log(f"matchup-lab: {s.pools_note}")
+        else:
+            s.pools, s.report = opponents.load_pools(
+                s.prof, s.data_dir, s.index, since=s.since, top=top, min_lists=min_lists, pool_file=pool_file
+            )
+        if not s.pools:
+            raise LabError(f"no opponent pools with {min_lists}+ lists in {s.data_dir}. Run the format's scrape first.")
 
     def deck(s, text, commander=None):
         """Parse and check a list. Returns dict(main, commanders, cmd, ours, ident); LabError if it isn't legal."""
@@ -124,6 +134,8 @@ class FormatData:
             raise LabError("no cards in the list")
         cmds = parsed["commander"] if s.prof["commander"] else []
         problems = cardpool.check_deck(main, cmds, s.prof, s.index)
+        if not s.prof["commander"] and sum(parsed["side"].values()) > 15:
+            problems.append(f"the sideboard has {sum(parsed['side'].values())} cards; the limit is 15")
         if len(cmds) > 1:
             problems.append("two commanders: partners are not modelled yet")
         if problems:
@@ -140,31 +152,82 @@ class FormatData:
         )
 
     def variants(s, deck, swaps=()):
-        """[(label, cards)]: the list as is, then one variant per line. A line is 'OUT -> IN', or several
-        joined with ';' for one variant ('Vivi Ornitier -> Island; Sauron's Ransom -> Swamp'). Each card
-        goes into the slot of the one it replaces, so every variant sees the same shuffles."""
-        out = [("as is", deck["ours"])]
-        for line in swaps:
-            parts = [p.strip() for p in line.split(";") if p.strip()]
-            if not parts:
-                continue
-            v, labels = list(deck["ours"]), []
-            for sw in parts:
-                if "->" not in sw:
-                    raise LabError(f"a swap needs 'OUT -> IN', got {sw!r}")
-                out_n, in_n = (x.strip() for x in sw.split("->", 1))
-                ok, ik = s.index.resolve(out_n), s.index.resolve(in_n)
-                if ok not in v:
-                    raise LabError(f"can't swap out {out_n!r}: it isn't in the list")
-                if not ik:
-                    raise LabError(f"can't swap in {in_n!r}: no card by that name")
-                legal = (s.atomic[ik][0].get("legalities") or {}).get(s.prof["legality"])
-                if legal not in ("Legal", "Restricted"):
-                    raise LabError(f"{in_n} is {legal or 'not legal'} in {s.prof['name']}")
-                v[v.index(ok)] = ik
-                labels.append(f"{in_n} for {out_n}")
-            out.append((" + ".join(labels), v))
-        return out
+        """[(label, cards)]: the list as is, then one variant per line (cardpool.swap_cards)."""
+        try:
+            return [("as is", deck["ours"])] + [
+                cardpool.swap_cards(deck["ours"], line, s.prof, s.index, deck["ident"])
+                for line in swaps
+                if line.strip(" ;")
+            ]
+        except ValueError as e:
+            raise LabError(str(e)) from e
+
+    def pilot(s, key):
+        """How the opponents under this pool key are piloted, in words (strategy.pilot on its first list)."""
+        done = s.__dict__.setdefault("_pilots", {})
+        if key in done:
+            return done[key]
+        lst = s.pools[key]["lists"][0]
+        with using(s.atomic, s.scripts):
+            cards = [engine.card_for(c, lst["ident"]) for c in lst["cards"]]
+            cmd = engine.card_for(lst["commander"], lst["ident"]) if lst.get("commander") else None
+            done[key] = strategy.describe(strategy.pilot(cmd and cmd["face"], cards))
+        return done[key]
+
+    def face(s, key):
+        """The card to picture a deck by: its commander, else the nonland card its lists play and others' don't."""
+        if "_faces" not in s.__dict__:
+            cards = {k: [c for lst in p["lists"] for c in set(lst["cards"])] for k, p in s.pools.items()}
+            seen = {k: collections.Counter(c) for k, c in cards.items()}
+            total = sum(seen.values(), collections.Counter())
+            s._faces = {}
+            for k, p in s.pools.items():
+                spells = [c for c in seen[k] if c in s.atomic and "Land" not in s.atomic[c][0].get("types", [])]
+                best = max(spells, key=lambda c: (seen[k][c] ** 2 / total[c], c), default=None)
+                s._faces[k] = (p["lists"][0].get("commander") if p["lists"] else None) or best
+        return s._faces.get(key)
+
+    def cover(s, cards, cmd=None):
+        """(% of a list's nonland cards the engine plays in full, the names it ignores: bodies and blanks)."""
+        with using(s.atomic, s.scripts):
+            got = coverage.summarise([*cards, *([cmd] if cmd else [])], s.atomic)
+        ignored = [n.split(" // ")[0] for n, e in got["not_in_full"].items() if e["status"] == "ignored"]
+        return round(got["played_in_full_pct"]), ignored
+
+    def played_in_full(s, key):
+        """The share of this opponent's nonland cards the engine plays in full, in %, over its first dozen lists."""
+        done = s.__dict__.setdefault("_cover", {})
+        if key not in done:
+            some = dict(s.pools[key], lists=s.pools[key]["lists"][:12])
+            with using(s.atomic, s.scripts):
+                done[key] = round(coverage.pool_summary(some, s.atomic)["played_in_full_pct"])
+        return done[key]
+
+    def creature_types(s):
+        if "_types" not in s.__dict__:
+            s._types = sorted(forgemod.creature_types(s.scripts))
+        return s._types
+
+    def fit_file(s):
+        """sim-check's saved fit for this format, or {}: one against your own scrapes before the one that ships."""
+        if "_fit" not in s.__dict__:
+            s._fit = {}
+            for folder in (_CONFIG, s.data_dir):
+                try:
+                    with open(os.path.join(folder, f"sim_fit_{_slug(s.prof['name'])}.json"), encoding="utf-8") as fh:
+                        s._fit = json.load(fh)
+                except (OSError, ValueError):
+                    pass
+        return s._fit
+
+    def fit(s, key):
+        """How this opponent's win rate in the sim compares with real results (sim-check --save): dict(sim, real,
+        matches, off), or None without FIT_MATCHES real ones. off: "strong" or "weak" when the sim misses by FIT_OFF."""
+        d = s.fit_file().get("decks", {}).get(key)
+        if not d or d["matches"] < FIT_MATCHES:
+            return None
+        gap = d["sim"] - d["real"]
+        return dict(d, off="strong" if gap >= FIT_OFF else "weak" if gap <= -FIT_OFF else "")
 
     def match(s, names):
         """Pool keys for the names given: exact first, else every pool whose name contains it (any case)."""
@@ -176,13 +239,17 @@ class FormatData:
             keys += [k for k in hit if k not in keys]
         return keys
 
-    def state(s, deck, variants, opps, policy="greedy", turns=10, hold_weight=1.0, policies=None):
+    def state(
+        s, deck, variants, opps, policy=strategy.DEFAULT, turns=15, hold_weight=1.0, policies=None, realistic=True
+    ):
         """What every worker needs, small enough to send once: the card data for these cards only.
+        realistic: opponents are piloted as their decks are in coverage (strategy.pilot); False: they tap out.
         policy is the playstyle for every matchup; policies {opponent: playstyle} overrides it per matchup."""
-        policies = {o: (policies or {}).get(o, policy) for o in opps}
-        for p in set(policies.values()):
-            if p not in POLICIES:
-                raise LabError(f"playstyle must be one of {', '.join(POLICIES)}, got {p!r}")
+        try:
+            policy = strategy.playstyle(policy)
+            policies = {o: strategy.playstyle((policies or {}).get(o, policy)) for o in opps}
+        except ValueError as e:
+            raise LabError(str(e)) from e
         keys = set(deck["ours"]) | ({deck["cmd"]} if deck["cmd"] else set())
         for _l, v in variants:
             keys |= set(v)
@@ -199,6 +266,7 @@ class FormatData:
             prof=s.prof,
             db=db,
             forge=forge,
+            types=s.creature_types(),
             variants=dict(variants),
             order=[v[0] for v in variants],
             pools={o: s.pools[o] for o in opps},
@@ -209,6 +277,7 @@ class FormatData:
             policies=policies,
             turns=turns,
             hold_weight=hold_weight,
+            realistic=realistic,
             since=s.since,
         )
 
@@ -216,11 +285,23 @@ class FormatData:
 # ------------------------------------------------------------------------------------------- running
 
 _W = {}
+_ENGINE = threading.RLock()
+
+
+@contextlib.contextmanager
+def using(db, scripts, types=None):
+    """The engine holds one format's cards at a time, and the page's requests run in threads: a pasted list checked
+    while a format loaded found the cards half swapped, and one of the two failed with a card's name for an error."""
+    with _ENGINE:
+        if engine.LOADED[0] is not db or engine.LOADED[1] is not scripts:
+            engine.set_db(db)
+            engine.set_forge(scripts, types)
+        yield
 
 
 def _load(state):
     engine.set_db(state["db"])
-    engine.set_forge(state["forge"])
+    engine.set_forge(state["forge"], state.get("types"))
     _W.clear()
     _W.update(state)
 
@@ -235,7 +316,7 @@ def _job(job):
         lst = lists[random.Random(seed * 7919 + 17).randrange(len(lists))]
         rows.append(
             engine.play(us, lst, _W["prof"], seed, policy=_W["policies"][opp], hold_weight=_W["hold_weight"],
-                        turns=_W["turns"], stack=True)
+                        turns=_W["turns"], stack=True, realistic=_W["realistic"])
         )  # fmt: skip
     return job, rows
 
@@ -243,7 +324,9 @@ def _job(job):
 def _engine_hash():
     """The engine's own code: saved games from another version of it don't mix with this one's."""
     h = hashlib.sha256()
-    for f in ("engine.py", "forge.py", "cardpool.py", "strategy.py", "matchup_lab.py"):
+    for f in ("engine.py", "attacks.py", "combos.py", "mechanics.py", "staples.py", "signatures.py", "forge.py",
+              "standard.py", "standard_cards.py", "tricks.py", "cardpool.py", "strategy.py",
+              "matchup_lab.py"):  # fmt: skip
         with open(os.path.join(_SIM, f), "rb") as fh:
             h.update(fh.read())
     return h.hexdigest()
@@ -255,8 +338,9 @@ def run_key(state):
     later run that plays the same pairing reuses it: more games, another matchup added, the list as is next
     to a new swap, or one matchup's playstyle changed while the rest stay."""
     h = hashlib.sha256(_engine_hash().encode())
+    h.update(json.dumps([state["prof"], state["forge"]], sort_keys=True, default=str).encode())  # rules text can change
     h.update(json.dumps(
-        [__version__, state["prof"]["name"], state["cmd"], state["turns"], state["hold_weight"]]
+        [__version__, state["prof"]["name"], state["cmd"], state["turns"], state["hold_weight"], state["realistic"]]
     ).encode())  # fmt: skip
     return h.hexdigest()[:16]
 
@@ -264,8 +348,8 @@ def run_key(state):
 def _chunk_path(folder, job, state):
     v, o, start, n = job
     tag = hashlib.sha256(json.dumps(
-        [sorted(state["variants"][v]), o, [lst["id"] for lst in state["pools"][o]["lists"]],
-         state["policies"][o]]
+        [list(state["variants"][v]), o, state["policies"][o],
+         [[lst["id"], lst["commander"], lst["cards"]] for lst in state["pools"][o]["lists"]]]
     ).encode()).hexdigest()[:20]  # fmt: skip
     return os.path.join(folder, f"{tag}_{start}_{n}.json.gz")
 
@@ -330,11 +414,14 @@ def run(state, games, workers=None, on_progress=None, stop=None, checkpoints=CHE
     if workers is None:
         workers = max(1, (os.cpu_count() or 2) - 1)
     if todo and workers <= 1:
-        _load(state)
         for job in todo:
             if stop is not None and stop.is_set():
                 break
-            finished(*_job(job))
+            with _ENGINE:  # let go between chunks, for a list checked or a game replayed meanwhile
+                if _W.get("variants") is not state["variants"] or engine.LOADED[0] is not state["db"]:
+                    _load(state)
+                got = _job(job)
+            finished(*got)
     elif todo:
         ex = cf.ProcessPoolExecutor(max_workers=workers, initializer=_load, initargs=(state,))
         try:
@@ -387,15 +474,15 @@ def paired(base, other):
 def replay(state, variant, opp, seed):
     """Play game `seed` of (variant, opponent) again with a board state at every step: the same game the run
     played, list and shuffles included. Returns dict(result, on_play, list_id, events)."""
-    _load(state)
     lists = state["pools"][opp]["lists"]
     lst = lists[random.Random(seed * 7919 + 17).randrange(len(lists))]
     us = {"cards": state["variants"][variant], "commander": state["cmd"], "ident": state["ident"]}
     # "Opponent", not their commander's name: "Deadpool swaps Deadpool's text box" read as nonsense
     them = "Opponent"
-    m, events = engine.play(us, lst, state["prof"], seed, policy=state["policies"][opp],
-                            hold_weight=state["hold_weight"], turns=state["turns"], stack=True, record=True,
-                            labels={"them": them})  # fmt: skip
+    with using(state["db"], state["forge"], state.get("types")):
+        m, events = engine.play(us, lst, state["prof"], seed, policy=state["policies"][opp],
+                                hold_weight=state["hold_weight"], turns=state["turns"], stack=True, record=True,
+                                labels={"them": them}, realistic=state["realistic"])  # fmt: skip
     return dict(result=m.get("result"), on_play=m.get("on_play"), list_id=lst.get("id"),
                 opp_commander=lst.get("commander"), events=events, us_life=m.get("us_life"),
                 op_life=m.get("op_life"), end_turn=m.get("end_turn"))  # fmt: skip
@@ -408,34 +495,75 @@ WIN, LOSS = "we win by the last turn %", "they win by the last turn %"
 
 def field(results, shares, key):
     ws = [(shares[o], r[key]) for o, r in results.items() if r.get(key) is not None]
+    if not any(w for w, _ in ws):  # only decks nobody has played lately: weigh them alike
+        ws = [(1, v) for _, v in ws]
     tot = sum(w for w, _ in ws)
     return round(sum(w * v for w, v in ws) / tot, 2) if tot else None
 
 
+def forecast_words(fit, fmt="this format"):
+    """What sim-check found when it read matchup percentages as forecasts, as a sentence."""
+    if not fit.get("matches"):
+        return f" Nobody has checked these percentages against real {fmt} results yet: sim-check --save does."
+    if fit.get("forecasts"):
+        return ""
+    return f" Against {fit['matches']:,} real matches, matchup percentages from here did no better than a coin flip."
+
+
+def cover_words(fd, shares, ours=100):
+    """How much of the opponents, and of our own list (a %), the engine really plays. "" when it's most of them."""
+    tot = sum(shares.values())
+    full = sum(fd.played_in_full(o) * (w if tot else 1) for o, w in shares.items()) / (tot or len(shares) or 1)
+    out = ""
+    if full < coverage.LOW_COVERAGE:
+        out = (
+            f" Only {full:.0f}% of these opponents' cards play in full (the rest are bodies, or do part of what they "
+            "say), so they're rough sketches of the real decks."
+        )
+    if ours < coverage.LOW_COVERAGE:
+        out += f" {ours}% of your own list does: a swap between cards the engine only half reads says nothing."
+    return out
+
+
+def fit_words(f):
+    """How an opponent's sim win rate compares with real results, in words."""
+    if not f:
+        return "no real results to check"
+    how = {"strong": "too strong here", "weak": "too weak here", "": "about right"}[f["off"]]
+    return (
+        f"{how}: wins {100 * f['sim']:.0f}% of matches in the sim, {100 * f['real']:.0f}% of {f['matches']} real ones"
+    )
+
+
 def write_report(fd, state, deck_name, games, out, out_dir=None):
     """The report and its JSON, in the format's insights folder. Returns (markdown path, json path)."""
-    engine.set_db(state["db"])
-    engine.set_forge(state["forge"])
     ours = list(state["variants"]["as is"]) + ([state["cmd"]] if state["cmd"] else [])
-    cov_ours = coverage.summarise(ours, fd.atomic, state["ident"])
-    cov_pools = {o: coverage.pool_summary(p, fd.atomic) for o, p in state["pools"].items()}
+    with using(state["db"], state["forge"], state.get("types")):
+        cov_ours = coverage.summarise(ours, fd.atomic, state["ident"])
+        cov_pools = {o: coverage.pool_summary(p, fd.atomic) for o, p in state["pools"].items()}
     shares = state["shares"]
+    ours = fd.cover(state["variants"]["as is"], state["cmd"])[0]
     res = out["results"]
     out_dir = out_dir or resolve_output_dir(fd.prof["name"])
     os.makedirs(out_dir, exist_ok=True)
     stamp = datetime.date.today().isoformat()
     name = _slug(deck_name)
     base = res.get("as is", {})
+    fits = {o: fd.fit(o) for o in state["pools"]}
     lines = [
         f"# matchup-lab: {name}, {fd.prof['name']}, {stamp}",
         "",
         f"{games} games per matchup per variant, {state['turns']} turns each, "
-        + (f"playstyle {next(iter(set(state['policies'].values())))}" if len(set(state["policies"].values())) == 1
-           else "a playstyle per matchup (in the table)")  # fmt: skip
-        +
-        f"{'' if out['complete'] else ' (STOPPED before the end: the numbers cover the games played)'}. "
-        f"Opponents' lists since {state['since'] or 'the start'}. Game 1 only. "
-        "Compare variants; don't read win rates as predictions.",
+        + (
+            f"playstyle {strategy.label(next(iter(set(state['policies'].values()))))}"
+            if len(set(state["policies"].values())) == 1
+            else "a playstyle per matchup (in the table)"
+        )  # fmt: skip
+        + f"{'' if out['complete'] else ' (STOPPED before the end: the numbers cover the games played)'}. "
+        f"Opponents' lists since {state['since'] or 'the start'}, "
+        f"{'piloted as in coverage' if state['realistic'] else 'tapping out every turn'}. Game 1 only. "
+        "Compare variants; don't read win rates as predictions."
+        + cover_words(fd, shares, ours) + forecast_words(fd.fit_file(), fd.prof["name"]),
         "",
         *coverage.report_lines(cov_ours, cov_pools),
     ]
@@ -449,17 +577,24 @@ def write_report(fd, state, deck_name, games, out, out_dir=None):
             f"**Field, weighted by meta share:** we win {field(r, shares, WIN)}%, they win {field(r, shares, LOSS)}%",
             "",
         ]
+        kept = {o: x for o, x in r.items() if not (fits[o] or {}).get("off")}
+        if len(kept) < len(r) and kept:
+            lines += [
+                f"**Leaving out {len(r) - len(kept)} decks the sim plays too strong or too weak:** we win "
+                f"{field(kept, shares, WIN)}%, they win {field(kept, shares, LOSS)}%",
+                "",
+            ]
         delta = v != "as is" and base
-        head = "| Opponent | Playstyle | Share | Games | We win | They win | Still going |"
-        rule = "|---|---|---:|---:|---:|---:|---:|"
+        head = "| Opponent | Playstyle | Share | Games | We win | They win | Still going | Against real results |"
+        rule = "|---|---|---:|---:|---:|---:|---:|---|"
         if delta:
             head += " Win vs as is | Loss vs as is |"
             rule += "---:|---:|"
         lines += [head, rule]
         for o, s in r.items():
             row = (
-                f"| {o} | {state['policies'][o]} | {shares[o]}% | {s['games']} | {s[WIN]}% | {s[LOSS]}% | "
-                f"{round(100 - s[WIN] - s[LOSS], 1)}% |"
+                f"| {o} | {strategy.label(state['policies'][o])} | {shares[o]}% | {s['games']} | {s[WIN]}% | "
+                f"{s[LOSS]}% | {round(100 - s[WIN] - s[LOSS], 1)}% | {fit_words(fits[o])} |"
             )
             if delta and o in base and base[o]["games"] == s["games"]:
                 row += f" {s[WIN] - base[o][WIN]:+.1f} | {s[LOSS] - base[o][LOSS]:+.1f} |"
@@ -475,11 +610,13 @@ def write_report(fd, state, deck_name, games, out, out_dir=None):
         "complete": out["complete"],
         "turns": state["turns"],
         "policies": state["policies"],
+        "realistic": state["realistic"],
         "since": state["since"],
         "variants": state["order"],
         "shares": shares,
         "coverage": {"ours": cov_ours, "opponents": cov_pools},
         "results": res,
+        "fit": fits,
         "field": {v: {k: field(r, shares, k) for k in next(iter(r.values()))} for v, r in res.items() if r},
     }
     mpath = os.path.join(out_dir, f"[C] matchup-lab {name} {stamp}.md")
@@ -505,15 +642,21 @@ def _args(argv=None):
     p.add_argument("--deck", help="text export of your list (--no-gui)")
     p.add_argument("--commander", help="commander name, if the export doesn't mark it")
     p.add_argument(
-        "--vs", action="append", default=[],
-        help="a matchup by name, optionally with its playstyle: 'Brigid=control' (repeat); default: the full meta",
+        "--vs",
+        action="append",
+        default=[],
+        help="a matchup by name, optionally with its playstyle: 'Brigid=control-cautious' (repeat); "
+        "default: the full meta",
     )
     p.add_argument("--top", type=int, default=10, help="full meta: the top N pools (default 10)")
     p.add_argument("--games", type=int, default=1000, help="games per matchup per variant (default 1000)")
     p.add_argument(
-        "--policy", default="greedy", choices=POLICIES, help="playstyle where --vs gives none (default greedy)"
+        "--policy",
+        default=strategy.DEFAULT,
+        help=f"playstyle where --vs gives none: {', '.join(POLICIES)} (default {strategy.DEFAULT})",
     )
-    p.add_argument("--turns", type=int, default=10, help="turns each (default 10)")
+    p.add_argument("--turns", type=int, default=15, help="turns each (default 15; 10 before 4.0)")
+    p.add_argument("--simple-opponents", action="store_true", help="opponents tap out every turn, as before 4.0")
     p.add_argument("--swap", action="append", default=[], help="a variant 'OUT -> IN' (repeat)")
     p.add_argument("--workers", type=int, help="processes (default: every core but one)")
     p.add_argument("--max-seconds", type=int, help="stop after this long, keeping what's played; run again to go on")
@@ -546,7 +689,7 @@ def main(argv=None):
                 if len(nv) > 1:
                     styles[o] = nv[1].strip()
         opps = opps or list(fd.pools)[: a.top]
-        state = fd.state(deck, variants, opps, a.policy, a.turns, policies=styles)
+        state = fd.state(deck, variants, opps, a.policy, a.turns, policies=styles, realistic=not a.simple_opponents)
     except (LabError, OSError) as e:
         print(f"matchup-lab: {e}", file=sys.stderr)
         for pr in getattr(e, "problems", ()):

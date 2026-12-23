@@ -121,8 +121,14 @@ def _load(name, key):
 
 
 def load_sets():
-    """[{name, code, release_date}, ...] from set_releases.json."""
-    return _load("set_releases.json", "sets")
+    """[{name, code, release_date}, ...] from set_releases.json, plus any set build-card-pool has seen come out since.
+
+    The shipped entry wins when both name a set: it carries the Arena date, a few days before Scryfall's paper one."""
+    listed = _load("set_releases.json", "sets")
+    names = {(s.get("name") or "").lower() for s in listed}
+    codes = {(s.get("code") or "").lower() for s in listed} - {""}
+    seen = _read_entries(os.path.join(DATA_DIR, "sets_seen.json"), "sets")
+    return listed + [s for s in seen if s["name"].lower() not in names and s["code"].lower() not in codes]
 
 
 def load_bans(fmt=None):
@@ -231,13 +237,24 @@ def resolve_era(fmt="Standard", weeks_window=8, since_override=None):
     }
 
 
+def what_changed(ban_meta):
+    """One announcement in words: "banned A and B; unbanned C". Duel Commander's entries carry the whole published list
+    under "banned", and what moved under "changes"."""
+    said = []
+    source = ban_meta.get("changes") or ban_meta
+    for key in ("banned", "banned_as_commander", "restricted", "unbanned", "unbanned_as_commander"):
+        words, cards = key.replace("_", " "), source.get(key) or []
+        if cards:
+            said.append(f"{words} {', '.join(cards[:-1]) + ' and ' if len(cards) > 1 else ''}{cards[-1]}")
+    return "; ".join(said) or "no card changes listed"
+
+
 def _merged_era(ban_dt, ban_meta, set_dt, set_meta, fmt):
     """One era for a ban and a set release that land within MERGE_ANCHOR_DAYS."""
     start = min(ban_dt, set_dt)
     date_str = start.strftime("%Y-%m-%d")
     tag = slugify(ban_meta.get("label") or "post-ban")
-    changed = ban_meta.get("banned") or ban_meta.get("restricted") or []
-    changed_str = ", ".join(changed) if changed else "no card changes listed"
+    changed_str = what_changed(ban_meta)
     return {
         "start": start, "start_str": date_str,
         "anchor": "ban+set-release",
@@ -256,8 +273,7 @@ def _ban_era(ban_dt, ban_meta, set_meta, fmt):
     date_str = ban_dt.strftime("%Y-%m-%d")
     tag = slugify(ban_meta.get("label") or "post-ban")
     base = slugify(set_meta["name"]) if set_meta else slugify(fmt)
-    changed = ban_meta.get("banned") or ban_meta.get("restricted") or []
-    changed_str = ", ".join(changed) if changed else "no card changes listed"
+    changed_str = what_changed(ban_meta)
     set_part = f"{set_meta['name']}, " if set_meta else ""
     return {
         "start": ban_dt, "start_str": date_str,
@@ -268,6 +284,17 @@ def _ban_era(ban_dt, ban_meta, set_meta, fmt):
         "ban": ban_meta,
         "reason": f"B&R effective {date_str} for {fmt}: {changed_str}",
     }
+
+
+def boundaries(fmt="Standard"):
+    """Every date this format changed on, oldest first, as 'YYYY-MM-DD': set releases and its own bans, the earlier of
+    two within a fortnight. Two lists between the same pair of dates were built from the same cards."""
+    days = {parse_date(s.get("release_date", "")) for s in load_sets()} | {d for d, _m in load_bans(fmt)}
+    out = []
+    for d in sorted(days - {None}):
+        if (not out or (d - out[-1]).days > MERGE_ANCHOR_DAYS):
+            out.append(d)
+    return [d.strftime("%Y-%m-%d") for d in out]
 
 
 def previous_era(fmt="Standard", weeks_window=8):

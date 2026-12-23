@@ -1,118 +1,89 @@
 # Changelog
 
-## 3.2.0 - 2026-12-22
+## 4.0.0 - 2026-12-23
 
-The framework for playing cards as written and pivoting strategy within a game.
+One release for everything since 3.1.0: a Format page, a simulator that plays Standard's cards, and a workspace you can
+set up from a clone. Saved Matchup Lab games start afresh, and simulator numbers from before don't compare with these.
 
-- **Matchup Lab is a page in the browser now**, served from this machine (`lab_server.py`,
-  `lab_ui/`), replacing the tkinter window. The same runs, plus: variants of several swaps each,
-  results with each variant's change and its 95% margin on the same seeds, the games that came out
-  differently, and **replays**: any game, as is or with a variant, played again event by event on a
-  table with the real card images (Scryfall, cached), both hands, attachments, tapped and attacking
-  creatures, and the log beside it. `--port` and `--no-browser`; a second launch opens the running
-  lab instead of starting another. The server stops a few minutes after its last tab closes.
-- **The log is in English and complete.** "You cast", "Aragorn casts"; every life change is told
-  with its source, life paid as a cost sits in the cast line, tokens dying together share a line,
-  divided damage says how much went where.
-- **Rules found wrong by reading replays**, all fixed: the game went on after a player reached 0;
-  the draw came before upkeep; there was no maximum hand size (hands of 16); blocks were only ever
-  chump blocks; the removal window labelled "end of turn" was the beginning of combat; a cantrip
-  before the land drop refunded mana; Winternight Stories drew six and Expressive Iteration two;
-  Moonshadow ignored its -1/-1 counters; printed protection and shroud were ignored; double-faced
-  cards took their back face's keywords; planeswalkers could activate twice a turn and always did so
-  before combat (Kaito's 0 drew without an opponent having lost life); creatures with Skullclamp
-  drew before they'd died. Attackers tap when declared, not at damage. Mana creatures kept making
-  mana after they died, and could tap for a spell and still attack. A Lhurgoyf's size was fixed when it
-  entered; it now follows the graveyards all game, on top of Auras, Equipment and counters. Wash Away
-  countered a spell cast from hand for {U}; that takes its cleave cost. Cataclysm did nothing. The
-  Theorist's draw on the opponent's draw step never happened. Subtlety no longer "counters".
-- **Read from Forge where it was dropped:** "look at the top N, take the legendary ones, the rest to
-  the graveyard" (Dihada, Malevolent Rumble's rest went to the bottom); searching onto the battlefield
-  (Green Sun's Zenith with X paid from the mana left, Eldritch Evolution with its sacrifice); a
-  spell that exiles or shuffles itself; "you may sacrifice another creature: if you do" on triggers
-  (Sephiroth drew for free); a targeted opponent's sacrifice and life loss (Archon of Cruelty's
-  trigger only discarded); Expressive Iteration's exiled card is playable this turn and gone after.
-- **Sequencing:** main phase 1 no longer spends the mana a waiting creature needs on card draw
-  (Lórien Revealed instead of Sheoldred); with more than seven cards in main phase 2 a castable card
-  beats a discard at cleanup; a land drawn after main phase 1 is played in main phase 2, and the land
-  drop for the turn is the last thing discarded; a pricier main-phase-1 planeswalker no longer starves
-  a better creature (Liliana instead of Sheoldred); a colour hoser with nothing to hit is the first
-  card discarded (Pyroblast against mono-white); Auras need something to enchant (Utopia Sprawl on a
-  Forest), and a permanent that's only its entering removal waits for a target (Portable Hole).
-- The log calls the other player "Opponent" ("Deadpool swaps Deadpool's text box" read as nonsense),
-  keeps names with commas apart, logs +1/+1 counters, and says planeswalkers are put into the
-  graveyard rather than dying. Picky-reader passes over eight full games found these.
+### Standard in the simulator
 
-- **card-audit** and `config/hand_coded.json`: every card the engine plays from its own code, why,
-  and whether that code has been checked against the card's text. Coverage no longer counts an
-  unchecked hand-coded card as played in full. A test fails when the register and the engine drift.
-  69 hand-coded cards, 19 whose Forge script already reads in full.
-- **Scry and Surveil** read from Forge's scripts (about 700 cards). Preordain plays as scry 2, then
-  draw, and Ponder reorders three and shuffles them away when none is worth drawing; both
-  hand-coded "look at three, take the best" routines are gone.
-- **Postures and roles** (`sim/strategy.py`): `control` and `adaptive` playstyles choose a posture
-  each turn, with a threat assessment (clock, drain, cards, wins alone). `adaptive` decides the role
-  first (Flores: whoever kills first is the beatdown): the beatdown races; the control protects a
-  threat that wins alone, or defends, keeping blockers home and putting a threat down with one answer
-  still up. Control holds creatures its sweeper kills and wipes for two-for-ones. Reports add the
-  fundamental turn (the first untap with a threat down). On the Kefka list adaptive scores 41.5% wins
-  against greedy's 45.6%, mostly from waiting for protection; greedy stays the default.
-- **A playstyle per matchup** in Matchup Lab (the Playstyle column) and `--vs "Name=style"`. Saved
-  games are keyed by playstyle, so changing one matchup's replays only that one.
-- **Combat by the damage rules** (CR 510): first strike and double strike get their own damage
-  step, trample assigns lethal to the blocker first (deathtouch makes 1 lethal), indestructible
-  blockers hold, and lifelink counts the damage dealt. Attackers tap unless they have vigilance, so
-  a creature that attacked can't block on the opponent's turn; defenders never attack. Through
-  3.1.0 attacking was free and first strike was ignored. Every matchup number moves; rerun both
-  sides of any comparison.
-- **Named approximations.** Attach and ChooseColor no longer pass as no-ops. Food and Clue tokens,
-  repeated effects played once, Esper Sentinel's unpaid tax and Teferi's sorcery-speed static are
-  labelled `approx:` and count as partial. On the Kefka list, 34.3% of nonland cards now play in
-  full; the drop is cards that were never played as written, now counted honestly.
-- `docs/strategy-lens.md` (the seven articles: role, fundamental turn, tempo and card advantage,
-  life as a resource, discard timing, cantrip patience, information cascades) and
-  `docs/card-fidelity.md` (oracle text is the spec, approximations are named, hand-coded cards are
-  registered). Linked from CLAUDE.md and the deck-sim, vod-review and analysis skills.
-- card-census reports unchecked hand-coded cards as their own block.
-- **The translator stopped claiming effects it skipped.** A countered spell now goes where Forge's
-  `Destination$` says (Remand to hand, Memory Lapse to the top), and the rest of the counter plays
-  (Remand's draw, Strix Serenade's Bird for the spell's controller, not for us). A creature put into
-  its owner's library goes there at its position (Oust second from the top, with 3 life for its
-  controller); through 3.1.0 both read as a bounce. Tokens carry their keywords (the Spirit flies).
-  Geist's Angel is a real 4/4 flier, tapped and attacking, gone after combat: through 3.1.0 it was
-  4 damage only when Geist itself went unblocked. Daze's Island cost comes from its script. A gain
-  of life for another player, a token for another player, a token that leaves at end of turn and an
-  alternative cost we don't pay now block instead of passing. Census: 5,789 cards read in full
-  before, 5,497 now; the difference never played as written.
-- **16 hand-coded cards retired** to their Forge reading after checking each against its Scryfall
-  text: Arcane Signet, Baleful Strix, Daze, Demonic Tutor, Duress, Geist of Saint Traft, Gitaxian
-  Probe (it drew two), Inquisition of Kozilek, Memory Lapse, Mental Misstep, Oust (it exiled),
-  Red Elemental Blast, Remand, Strix Serenade (we got the Bird), Tale's End, Unexpectedly Absent.
-  Grief and Fury are checked and stay hand-coded for the evoke decisions; Fury now divides its 4
-  damage. Deceit stays unchecked: it fires both triggers whatever mana paid for it. 53 remain, 51
-  unchecked.
-- Attack triggers fire only for creatures that attack (Kefka triggered while staying home).
-- **Every hand-coded card checked against its Scryfall text** (53). The register now records what a
-  checked card doesn't play (`missing`), and such a card counts as partial. Fixes found on the way:
-  Sheoldred gained life on the wrong player's draws; Orcish Bowmasters was a 1/1 and nothing else
-  (now 1 damage and amass on entering and on each extra draw); Brazen Borrower cost {1}{U} on the
-  opponent's turn as a creature and blocked anything; Phelia was unblockable (now exiles a blocker
-  until the end step); Atraxa drew three (now one card of each type from ten); Cloud and Terra drew a
-  card (now an Equipment tutor and mill five for an enchantment); Aragorn's attack stopped no blocker
-  when not the monarch; Slimefoot and Overlord's attack triggers needed a hit; Overlord never returned
-  planeswalkers; Pyrogoyf ignored other Lhurgoyfs; Wrath of the Skies always chose X=2; Winternight
-  Stories always discarded two; evoked Deceit fired both triggers. Our Kefka list: 62.7% of its
-  nonland cards played in full.
-- **Blocks.** Combat runs in three steps (declare, block, damage). Facing lethal, the defender chump
-  blocks the biggest hits with its cheapest creatures; an attacker stays home when sending it
-  leaves us dead to the crack-back. Every block's deaths come from the damage rules. On the Kefka
-  list after all of 3.2.0 (2,000 games a matchup, top 8 by share): 43.2% wins and 29.8% losses as is
-  (58.2 / 27.4 on 3.1.1). Island for Vivi 43.4 / 29.3; Island and Swamp for Vivi and Sauron's Ransom
-  44.7 / 28.6; Island and Preordain 43.8 / 29.3. Island and Swamp stays ahead; the other two are
-  within the noise.
-- Fixes: Kolaghan's Command and Flame of Anor aim their damage modes at creatures (they only aimed at
-  artifacts and were cast in about 7% of games drawn); Cori-Steel Cutter makes its token on the second
-  spell each turn; strategy.py's code is part of the engine hash that keys saved games.
+- **97% of the cards in the top 22 decks play in full**, weighted by how much each deck is played. It was 36%. The new
+  code reads warp, spree, offspring, bargain, harmonize, plot, prepared spells, Sagas, Vehicles, earthbend, empower and
+  explore. Clues, Maps, Landers, Mutagens and Treasures are real permanents you sacrifice (`sim/standard.py`,
+  `sim/standard_cards.py`). `coverage` names what's left, card by card.
+- **Checked against 805 real Standard matches.** A deck's share of wins misses by 11.7 points on average, from 17.7, and
+  about 5 of those are what 805 matches can't settle. It picks the right favourite 55% of the time, from 39%. So it still
+  can't call a matchup. Use the real grid on the Format page for that, and the simulator to compare versions of your list.
+- **Lands do what they say.** A Verge makes its second colour only with the right type beside it. Multiversal Passage
+  enters as one type. Cavern of Souls pays for creature spells and Great Hall of the Biblioplex for instants and sorceries.
+  Opening hands go back when the lands can't cast them.
+- **Combat tricks get cast** (`sim/tricks.py`). 9 in 10 pump spells used to die in hand.
+- **Blocks are worked out together when an attack would kill or nearly kill.** Each blocker used to pick its own attacker,
+  so 1 lethal attack in 9 got through a board that could have stopped it.
+- **Burn goes at the player.** Every "any target" spell aimed there did nothing, and the pilot counted on it to finish.
+- **Ral, Crackling Wit's emblem gets a turn built around it.** He's brought to 10 loyalty first, then the turn is one chain: cards, answers,
+  and burn when the copies add up. A deck with three Anthropological Missions stops before it draws its last card.
+- **A player at 5 life or less can use removal again.** The check for ward's cost ran on creatures without ward, and
+  failed at low life. Every format had this one.
+- Removal takes the creature that wins the game over the biggest body, kills a mana creature before it makes mana, and
+  comes before a sweeper that would miss the real threat. Flash creatures come down to block, and creatures come down
+  before combat when Ouroboroid will grow them.
+- The legend rule applies. Tokens and counters count when a permanent is weighed.
+
+### The Format page
+
+Beside Matchup Lab in the same local app, and `python mtg.py format-view` for the terminal and CSV.
+
+- Each deck's share of players now and across the window, its win rate pulled toward the field by how little is behind it,
+  and a range that allows for one pilot playing many rounds. On 200 made-up formats those ranges hold the truth 94 to
+  95% of the time in a format like Standard.
+- A matchup grid with the matches behind every cell. Paper and MTGO apart. A deck's lists card by card, with one real list
+  to copy.
+- What to play against the field you expect, the cards the format plays and what's rising (`card-use`), and a test plan that
+  splits your practice matches across that field with a log sheet.
+- MTGO publishes every Challenge player's record and its top 8 bracket, and nothing read them. Star Trek went from 619
+  decided matches to 2,063.
+
+### Matchup Lab and deck-sim
+
+- **Matchup Lab is a page in your browser**, served from your machine. It shows variants with their margin on the same
+  seeds, replays of any game event by event with card images, how much of each deck it can play, and what each
+  opponent wins here against what it wins in real events.
+- **Playstyles are a position and a pacing**: aggro, midrange or control, with tapout, cautious or adaptive. Any pair, for a
+  run or for one matchup. The old names still load. Removal counts as something to hold mana for.
+- Games run to turn 15. Turn 10 left 2 in 5 against control unfinished.
+- Pasting a list while a format loads no longer breaks either one. The page sometimes failed with a card's name for an
+  error ("bad request: 'Llanowar Elves'"), and the list or the opponents never appeared.
+- **Opponents are piloted the way their decks are in coverage** (`docs/opponent-playstyles.md`).
+- **The rules, checked by reading replays and by outside reviewers.** First strike, trample and lifelink follow the damage
+  rules, attackers tap, two creatures can block one, upkeep comes before the draw, and hands stop at 7. Attacks are
+  chosen as a group. Combos are played and can be stopped. X, affinity, rituals and any-colour mana are paid as written.
+- Cards are read from Forge's scripts wherever a script exists. The ones played from their own code are listed in
+  `config/hand_coded.json` with the date they were checked and what they leave out (`card-audit`).
+- `sim-check` plays the real pairings of any format with results on disk and compares. Duel Commander's decks miss by
+  10.0 points on average over 1,487 matches, from 13.4.
+- Matchup Lab opens MTGO's `.dek` and Forge's and XMage's `.dck` files, and checks where a request came from before
+  answering it.
+
+### The data
+
+- **melee.gg scrapes again.** It retired its tournament list in late November and every run since found nothing.
+- **Events have dates.** 24 of the 65 events in the "current" Standard pool were played before the era began.
+- MTGO is read over plain HTTP for every format, 4 pages at once, and comes back to the pages that answered empty.
+- One name per card (`config/mtgo_card_names.json`): MTGO sells the Spider-Man cards under other names, and 1 list in 6 had
+  one. One name per deck: names fold on spelling, and an unnamed list is named after its nearest neighbours.
+- Draft rounds, commons-only events and events from another era no longer count as Standard. References and card pools
+  go by format and era.
+- The page, the lab, `deck-sim`, `card-use` and `sim-check` read one pool (`analyze/pool.py`).
+- A file that can't be read stops the run and is named. It used to count as empty, which could let a quarantined event back
+  in or wipe a file of rulings.
+
+### Setup
+
+- No install step: clone, run setup, open the page. Setup fetches two weeks of MTGO, so a new workspace opens with
+  win rates in it.
+- `python mtg.py status` says what's missing, stale or broken, and what to run.
+- Commands find the workspace from the checkout, and adding a format keeps the ones you had.
 
 ## 3.1.0 - 2026-12-21
 

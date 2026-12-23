@@ -6,7 +6,10 @@ All fixtures are static strings with obviously-fake names, no network. The
 markup mirrors what mtgtop8 and mtgo.com served on 2026-11-15.
 """
 import json
+import sys
 from datetime import datetime
+
+import pytest
 
 from mtg_data.ingest import build_mtgtop8_baseline as b
 from mtg_data.ingest import fetch_mtgo_json as mj
@@ -128,16 +131,16 @@ def test_mtgo_league_names_the_deck_by_its_command_zone():
     d = ev["decks"][0]
     assert d["deck"] == "Placeholder Commander + Placeholder Partner"
     assert d["mainboard"] == {"Placeholder Land": 2}
-    assert d["wins"] == "5"
+    assert d["wins"] == 5
 
 
 def test_mtgo_challenge_takes_name_date_rank_and_record_from_its_own_keys():
     ev = mj.parse_event("https://www.mtgo.com/decklist/x-2026-08-3112853213", _mtgo_page(CHALLENGE), True)
     assert ev["name"] == "Duel Commander Challenge 16"
     assert ev["date"] == "2026-08-31"
-    assert ev["event_type"] == "challenge" and ev["players"] == "2"
+    assert ev["event_type"] == "challenge" and ev["players"] == 2
     assert [(d["place"], d["player"], d["wins"], d["losses"]) for d in ev["decks"]] == [
-        ("1", "first-pilot", "5", "0"), ("2", "second-pilot", "3", "2")]
+        ("1", "first-pilot", 5, 0), ("2", "second-pilot", 3, 2)]
 
 
 def test_a_page_without_embedded_data_is_none_not_an_empty_event():
@@ -217,9 +220,10 @@ def test_audit_flags_a_deck_ban_and_a_commander_ban_but_not_a_commander_ban_in_t
 def test_bans_json_carries_the_full_duel_commander_list():
     entry = bl.config_entry()
     assert entry is not None and entry["format"] == "Duel Commander"
-    # The page's own footer on 2026-11-16: 80 in deck, 27 as commander. Plus 7 for content.
-    assert len(entry["banned"]) == 87
-    assert len(entry["banned_as_commander"]) == 27
+    # The page's own footer on 2026-12-23: 79 in deck, 26 as commander. Plus 7 for content.
+    assert entry["effective"] == "2026-11-30"
+    assert len(entry["banned"]) == 86
+    assert len(entry["banned_as_commander"]) == 26
     # A banned-as-commander card is legal in the 99, so it must never sit in
     # "banned", which every validator reads as banned outright.
     assert not ({c.lower() for c in entry["banned_as_commander"]}
@@ -304,3 +308,159 @@ def test_new_commands_resolve_folders_through_paths_not_their_own_location():
         src = inspect.getsource(mod)
         assert "dirname(os.path.abspath(__file__))" not in src, mod.__name__
         assert "resolve_data_dir" in src, mod.__name__
+
+
+# ---------------------------------------------------------------- fetch-mtgo: the plain fetch first, a browser last
+
+
+def _fetch_mtgo(monkeypatch, tmp_path, answer, *argv):
+    """Run fetch-mtgo with the plain fetcher answering `answer`. Returns the argument lists it was called with."""
+    from mtg_data.ingest import fetch_mtgo
+
+    calls = []
+
+    def plain():
+        calls.append(list(sys.argv))
+        if isinstance(answer, str):
+            sys.exit(answer)
+        return answer
+
+    monkeypatch.setattr(mj, "main", plain)
+    monkeypatch.setattr(fetch_mtgo, "sync_playwright", None)  # nothing here may open a browser
+    monkeypatch.setenv("MTG_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["fetch-mtgo", *argv])
+    fetch_mtgo.main()
+    return calls
+
+
+def test_fetch_mtgo_needs_no_browser_when_the_plain_fetch_answers(monkeypatch, tmp_path):
+    calls = _fetch_mtgo(monkeypatch, tmp_path, 0, "--format", "Standard", "--since", "2026-12-01")
+    assert calls == [["fetch-mtgo-json", "--format", "Standard", "--since", "2026-12-01"]]
+
+
+def test_fetch_mtgo_turns_to_the_browser_when_the_plain_fetch_has_nothing(monkeypatch, tmp_path, capsys):
+    with pytest.raises(SystemExit, match="Playwright"):
+        _fetch_mtgo(monkeypatch, tmp_path, "Nothing listed.", "--format", "Standard")
+    assert "in a browser" in capsys.readouterr().out
+
+
+def test_a_commander_format_never_reaches_the_browser_fetcher(monkeypatch, tmp_path, capsys):
+    """It can't read the command zone and prunes the store to a window: run on Duel Commander on 2026-12-23 it
+    dropped 30 leagues and both Challenges from the store."""
+    with pytest.raises(SystemExit) as stop:
+        _fetch_mtgo(monkeypatch, tmp_path, 1, "--format", "Duel Commander")
+    assert stop.value.code == 1 and "browser" not in capsys.readouterr().out
+
+
+def test_how_far_back_the_plain_fetch_reads(monkeypatch, tmp_path):
+    today = datetime(2026, 12, 23)
+    era = {"start_str": "2026-11-10"}
+    monkeypatch.setattr(mj.mtg_era, "resolve_era", lambda fmt: era)
+    assert mj.default_since("Standard", "standard", str(tmp_path), today) == "2026-11-10"
+    era["start_str"] = "2026-08-01"
+    assert mj.default_since("Standard", "standard", str(tmp_path), today) == "2026-11-08"  # 45 days
+    assert mj.default_since("Duel Commander", "duel-commander", str(tmp_path), today) == "2026-09-23"  # 13 weeks
+
+
+def test_the_deck_log_is_only_ever_added_to(tmp_path):
+    log = tmp_path / "mtgo_deck_log.csv"
+    log.write_text("date,event,event_type,place,deck_name,player,url\n2026-08-16,Old,challenge,1,Unknown,ANNA,m/1#deck_Anna\n",
+                   encoding="utf-8")  # fmt: skip
+    deck = dict(place="1", deck="Unknown", player="Ben", wins=5, url="m/2#deck_Ben")
+    seen = dict(deck, url="m/1#deck_ANNA")
+    event = dict(date="2026-12-01", name="New", event_type="5-0", decks=[deck, seen])
+    mj.append_log(str(log), [event])
+    mj.append_log(str(log), [event])
+    rows = log.read_text(encoding="utf-8").splitlines()
+    assert len(rows) == 3 and rows[1].startswith("2026-08-16,Old") and rows[2].endswith("Ben,5,m/2#deck_Ben")
+
+
+def test_an_era_says_what_changed_and_not_the_whole_list():
+    from mtg_data.core.era import what_changed
+
+    full = dict(banned=[f"Card {i}" for i in range(80)], changes=dict(unbanned=["A"], unbanned_as_commander=["B"]))
+    assert what_changed(full) == "unbanned A; unbanned as commander B"
+    assert what_changed(dict(banned=["A", "B", "C"], unbanned=["D"])) == "banned A, B and C; unbanned D"
+    assert what_changed({}) == "no card changes listed"
+
+
+# ------------------------------------------------------------------------------ what an MTGO page says beyond its lists
+
+
+def _event_page(decks=True):
+    card = dict(qty="4", card_attributes=dict(card_name="Card"))
+    page = dict(
+        description="Placeholder Challenge 32",
+        starttime="2026-12-01 10:00:00.0",
+        player_count=dict(players="3"),
+        winloss=[dict(loginid="1", wins="5", losses="1"), dict(loginid="2", wins="2", losses="3"), dict(loginid="3", wins="0", losses="3")],
+        final_rank=[dict(loginid="1", rank="1"), dict(loginid="2", rank="2"), dict(loginid="3", rank="3")],
+        brackets=[dict(index=0, matches=[dict(players=[dict(player="Ben", wins=1, winner=False), dict(player="Ann", wins=2, winner=True)]),
+                                         dict(players=[dict(player="Cat", winner=False), dict(player="Dee", winner=False)])])],
+    )  # fmt: skip
+    if decks:
+        page["decklists"] = [dict(loginid=i, player=p, main_deck=[card], sideboard_deck=[]) for i, p in (("1", "Ann"), ("2", "Ben"), ("3", "Cat"))]  # fmt: skip
+    return "<script>window.MTGO.decklists.data = " + json.dumps(page) + ";</script>"
+
+
+def test_an_mtgo_page_gives_records_the_field_size_and_the_bracket():
+    ev = mj.parse_event("https://www.mtgo.com/decklist/x-2026-12-0112", _event_page(), False)
+    assert ev["players"] == 3 and [(d["player"], d["wins"], d["losses"]) for d in ev["decks"]] == [("Ann", 5, 1), ("Ben", 2, 3), ("Cat", 0, 3)]
+    assert ev["bracket"] == [dict(winner="Ann", loser="Ben", games=[2, 1])]  # and a match nobody won isn't one
+
+
+def test_a_page_with_no_decks_is_asked_again(monkeypatch):
+    pages = [_event_page(decks=False), _event_page()]
+    monkeypatch.setattr(mj, "get", lambda url, **kw: pages.pop(0))
+    monkeypatch.setattr(mj.time, "sleep", lambda s: None)
+    assert len(mj.read_event("u-2026-12-01", False)["decks"]) == 3 and not pages
+    monkeypatch.setattr(mj, "get", lambda url, **kw: _event_page(decks=False))
+    assert mj.read_event("u-2026-12-01", False) is None
+
+
+def test_a_run_comes_back_to_the_pages_that_were_empty(tmp_path, monkeypatch, capsys):
+    """mtgo.com builds a page when it's first asked for and may take minutes: ask for the rest, then come back."""
+    asked = {}
+
+    def get(url, **kw):
+        asked[url] = asked.get(url, 0) + 1
+        return _event_page(decks="slow" not in url or asked[url] > 4) if "never" not in url else None
+
+    events = [dict(url=f"https://x/{n}-2026-12-01", date="2026-12-01") for n in ("fast", "slow", "never")]
+    monkeypatch.setattr(mj, "get", get)
+    monkeypatch.setattr(mj, "list_events", lambda *a: events)
+    monkeypatch.setattr(mj.time, "sleep", lambda s: None)
+    monkeypatch.setenv("MTG_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("MTG_OUTPUT_DIR", str(tmp_path / "out"))
+    monkeypatch.setattr("sys.argv", ["mtg fetch-mtgo-json", "--format", "Standard", "--since", "2026-11-30"])
+    assert mj.main() == 0
+    kept = json.loads((tmp_path / "mtgo_challenge_latest.json").read_text(encoding="utf-8"))
+    assert {e["url"] for e in kept} == {events[0]["url"], events[1]["url"]}
+    assert "1 event(s) had no decks" in capsys.readouterr().out and asked[events[0]["url"]] == 1
+
+
+def test_an_event_read_before_records_were_kept_is_read_again():
+    assert not mj.complete(dict(event_type="challenge", decks=[1]))
+    assert mj.complete(dict(event_type="challenge", decks=[1], bracket=[]))
+    assert mj.complete(dict(event_type="5-0", decks=[1])) and not mj.complete(dict(event_type="5-0", decks=[]))
+
+
+def test_a_store_that_cannot_be_read_is_never_written_over(tmp_path):
+    from mtg_data.core import store
+
+    path = tmp_path / "mtgo_challenge_latest.json"
+    path.write_text("[{", encoding="utf-8")  # what a half-synced file looks like
+    with pytest.raises(SystemExit, match="Nothing was written"):
+        mj.merge(str(path), [dict(url="u", date="2026-12-01", decks=[])])
+    assert path.read_text(encoding="utf-8") == "[{"
+    assert store.read(str(tmp_path / "none.json"), []) == []
+    store.write(str(tmp_path / "new" / "x.json"), {"é": 1})
+    assert store.read(str(tmp_path / "new" / "x.json"), None) == {"é": 1} and not list(tmp_path.glob("new/*.part"))
+
+
+def test_a_persons_rulings_survive_a_failed_read(tmp_path):
+    from mtg_data.classify import apply_corrections as ac
+
+    (tmp_path / ac.OVERRIDES_NAME).write_text("\x00\x00", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        ac.load_overrides(str(tmp_path))

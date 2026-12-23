@@ -10,14 +10,15 @@ Team Trios (Modern) into the Standard pool. Two causes:
   2. the format filter accepted any value containing "magic", and melee's
      GameDescription is "MagicTheGathering" on every event of every format
 
-These tests pin both fixes, plus the validator that catches whatever still
-gets through.
+Discovery reads melee's Find Events cards since 4.0.0, and its half of these
+tests is in test_melee_ingest.py. The validator that catches whatever still
+gets through is pinned here.
 """
 import json
 import os
 import sys
 import types
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import pytest
 
@@ -36,128 +37,7 @@ if "playwright" not in sys.modules:
 
 # These imports have to follow the playwright stub above.
 from mtg_data.core import era as mtg_era  # noqa: E402
-from mtg_data.ingest import fetch_melee as mtg_fetch  # noqa: E402
 from mtg_data.quality import validate_events as ve  # noqa: E402
-
-
-def api_rows(rows):
-    return [{"url": "https://melee.gg/api/list", "data": {"data": rows}}]
-
-
-def run_api(rows, cutoff, target_fmt="Standard"):
-    found, seen, undated = [], set(), []
-    found, seen = mtg_fetch._extract_from_api(
-        api_rows(rows), None, cutoff, found, seen,
-        target_fmt=target_fmt, undated=undated,
-    )
-    return [t for t, _, __ in found], undated
-
-
-# ── the date bug ──────────────────────────────────────────────────────────────
-
-def test_undated_event_is_skipped_not_admitted():
-    """The exact 2026-08-27 shape: melee returns a row with no date field."""
-    cutoff = datetime(2026, 8, 10)
-    ids, undated = run_api(
-        [{"ID": "439208", "Name": "Sydney Standard Spectacular 100K",
-          "Format": "Standard", "Status": "Ended", "Players": 136}],
-        cutoff,
-    )
-    assert ids == [], "an event with no date must not enter the pool"
-    assert [t for t, _ in undated] == ["439208"], "and it must be reported, not silently dropped"
-
-
-def test_empty_string_date_is_treated_as_undated():
-    cutoff = datetime(2026, 8, 10)
-    ids, undated = run_api(
-        [{"ID": "1", "Name": "No date", "Format": "Standard",
-          "Status": "Ended", "StartDate": "", "Players": 40}],
-        cutoff,
-    )
-    assert ids == []
-    assert len(undated) == 1
-
-
-def test_unparseable_date_is_treated_as_undated():
-    cutoff = datetime(2026, 8, 10)
-    ids, undated = run_api(
-        [{"ID": "2", "Name": "Garbage date", "Format": "Standard",
-          "Status": "Ended", "StartDate": "not a date", "Players": 40}],
-        cutoff,
-    )
-    assert ids == []
-    assert len(undated) == 1
-
-
-def test_event_before_window_start_is_dropped():
-    cutoff = datetime(2026, 8, 10)
-    ids, _ = run_api(
-        [{"ID": "3", "Name": "Pre-ban RCQ", "Format": "Standard",
-          "Status": "Ended", "StartDate": "2026-08-02", "Players": 40}],
-        cutoff,
-    )
-    assert ids == []
-
-
-def test_event_inside_window_is_kept():
-    cutoff = datetime(2026, 8, 10)
-    ids, undated = run_api(
-        [{"ID": "4", "Name": "Post-ban RCQ", "Format": "Standard",
-          "Status": "Ended", "StartDate": "2026-08-22", "Players": 40}],
-        cutoff,
-    )
-    assert ids == ["4"]
-    assert undated == []
-
-
-def test_future_event_is_dropped():
-    cutoff = datetime(2026, 8, 10)
-    later = (datetime.now() + timedelta(days=30)).strftime("%Y-%m-%d")
-    ids, _ = run_api(
-        [{"ID": "5", "Name": "Not played yet", "Format": "Standard",
-          "Status": "Ended", "StartDate": later, "Players": 40}],
-        cutoff,
-    )
-    assert ids == []
-
-
-# ── the format bug ────────────────────────────────────────────────────────────
-
-def test_game_description_no_longer_passes_every_format():
-    """
-    GameDescription is "MagicTheGathering" on every MTG event. Reading it as a
-    format filter is how a Modern team trios event reached the Standard pool.
-    """
-    cutoff = datetime(2026, 8, 10)
-    ids, _ = run_api(
-        [{"ID": "437430", "Name": "NRG Series: Magic $10k Team Trios Showdown",
-          "GameDescription": "MagicTheGathering", "Format": "Modern",
-          "Status": "Ended", "StartDate": "2026-08-16", "Players": 66}],
-        cutoff,
-    )
-    assert ids == [], "a Modern event must not enter the Standard pool"
-
-
-def test_matching_format_is_kept():
-    cutoff = datetime(2026, 8, 10)
-    ids, _ = run_api(
-        [{"ID": "6", "Name": "Standard RCQ", "GameDescription": "MagicTheGathering",
-          "Format": "Standard", "Status": "Ended", "StartDate": "2026-08-22", "Players": 40}],
-        cutoff,
-    )
-    assert ids == ["6"]
-
-
-def test_missing_format_field_is_allowed_through_to_the_validator():
-    """melee doesn't always populate Format. Card-level validation catches those."""
-    cutoff = datetime(2026, 8, 10)
-    ids, _ = run_api(
-        [{"ID": "7", "Name": "Unlabelled", "Status": "Ended",
-          "StartDate": "2026-08-22", "Players": 40}],
-        cutoff,
-    )
-    assert ids == ["7"]
-
 
 # ── era anchors ───────────────────────────────────────────────────────────────
 
@@ -177,12 +57,23 @@ def test_ban_and_set_release_within_a_fortnight_merge_to_the_earlier_date(monkey
     assert "Hobbit" in era["label"]
 
 
-def test_reality_fracture_is_the_current_standard_era():
-    """Released on Arena 2026-09-29, with no Standard change at the 2026-10-12 B&R."""
+def test_star_trek_is_the_current_standard_era():
+    """Out on Arena 2026-11-10. The file missed it until 2026-12-23, and the pool ran two sets together."""
     era = mtg_era.resolve_era(fmt="Standard")
-    assert era["start_str"] == "2026-09-29"
+    assert era["start_str"] == "2026-11-10"
     assert era["anchor"] == "set-release"
-    assert "Reality Fracture" in era["label"]
+    assert "Star Trek" in era["label"]
+
+
+def test_a_set_the_shipped_file_misses_still_opens_an_era(tmp_path, monkeypatch):
+    """build-card-pool writes the sets it found to sets_seen.json; the shipped entry wins when both name one."""
+    seen = [{"name": "Star Trek", "code": "TRK", "release_date": "2026-11-13"},
+            {"name": "Placeholder Set", "code": "PLH", "release_date": "2026-12-05"}]  # fmt: skip
+    (tmp_path / "sets_seen.json").write_text(json.dumps({"sets": seen}), encoding="utf-8")
+    monkeypatch.setattr(mtg_era, "DATA_DIR", str(tmp_path))
+    assert mtg_era.resolve_era(fmt="Standard")["start_str"] == "2026-12-05"
+    trek = [s for s in mtg_era.load_sets() if s["name"] == "Star Trek"]
+    assert [s["release_date"] for s in trek] == ["2026-11-10"]
 
 
 def test_the_hobbit_is_on_file():
@@ -595,3 +486,47 @@ def test_card_pool_cache_is_present_and_sane():
     assert len(pool) > 1000
     assert "llanowar elves" in pool
     assert "goryo's vengeance" not in pool, "Modern-only card must not be in the Standard pool"
+
+
+# ── dates and rarities (4.0.0) ────────────────────────────────────────────────
+
+def _event(n=8, cards=("forest", "llanowar elves")):
+    rows, cache = [], {}
+    for i in range(0, n, 2):
+        urls = [f"u{i}", f"u{i + 1}"]
+        cache.update({u: {"mainboard": dict.fromkeys(cards, 4)} for u in urls})
+        rows.append({"player1": f"P{i}", "player1_deck_url": urls[0], "player2": f"P{i + 1}",
+                     "player2_deck_url": urls[1], "round": "1", "result": "", "winner": ""})  # fmt: skip
+    return rows, cache
+
+
+def test_an_event_played_before_the_era_is_out_whatever_its_cards():
+    rows, cache = _event()
+
+    def judge(date):
+        cut = datetime(2026, 11, 10)
+        return ve.validate_event("1", "RCQ", rows, cache, STANDARD_POOL, BANNED, date=date, cutoff=cut)
+
+    assert judge("2026-11-08")["verdict"] == "pre-era" and judge("2026-11-08")["by_date"]
+    assert judge("2026-11-10")["verdict"] == "ok"
+    assert judge(None)["verdict"] == "ok"  # no date known: the cards decide, as before
+
+
+def test_an_event_where_nobody_plays_a_rare_is_a_variant():
+    """Prada's Cup (2026-11): commons and uncommons of one set, 102 pairings, and nothing in its name says so."""
+    rows, cache = _event()
+    rares = {"icetill explorer"}
+    got = ve.validate_event("1", "Some Cup", rows, cache, STANDARD_POOL, BANNED, rares=rares)
+    assert got["verdict"] == "variant" and "commons" in got["reason"]
+    rows, cache = _event(cards=("forest", "icetill explorer"))
+    assert ve.validate_event("1", "Some Cup", rows, cache, STANDARD_POOL, BANNED, rares=rares)["verdict"] == "ok"
+    old_pool = ve.validate_event("1", "Some Cup", rows, cache, STANDARD_POOL, BANNED, rares=set())
+    assert old_pool["verdict"] == "ok"  # a pool file from before 4.0.0 has no rarities
+
+
+def test_planar_in_a_shops_name_is_not_a_variant():
+    """Mont Planar Championship, 2026-11-21: 71 players of ordinary Standard, thrown out for its host's name."""
+    from mtg_data.quality.validate_events import VARIANT_EVENT_RE
+
+    assert not VARIANT_EVENT_RE.search("Mont Planar Championship")
+    assert VARIANT_EVENT_RE.search("Mid-Month Madness #3 - Planar Standard")

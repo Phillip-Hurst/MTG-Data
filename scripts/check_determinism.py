@@ -22,6 +22,7 @@ import hashlib
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Offline commands only: nothing here touches the network.
 RUNS = [
     ["era", "--json"],
+    ["format-view", "--json"],
+    ["card-use", "--json"],
     ["winrate-analysis"],
     ["matchup-matrix"],
     ["card-signal", "--json"],
@@ -71,11 +74,19 @@ def _snapshot(folder):
     return out
 
 
+def _clear(folder):
+    """Delete the copy. OneDrive marks folders read-only, the copy keeps the mark, and Windows won't delete those."""
+    for root, dirs, _files in os.walk(folder):
+        for name in dirs:
+            os.chmod(os.path.join(root, name), stat.S_IRWXU)
+    shutil.rmtree(folder)
+
+
 def run_once(source, args, seed, scratch):
     # Same path for both runs, so a path written into a note can't differ.
     data = os.path.join(scratch, "data")
     if os.path.exists(data):
-        shutil.rmtree(data)
+        _clear(data)
     shutil.copytree(source, data)
     before = _snapshot(data)
     env = dict(os.environ, MTG_DATA_DIR=data, MTG_OUTPUT_DIR=data,
@@ -99,6 +110,7 @@ def main():
 
     differing = 0
     with tempfile.TemporaryDirectory(prefix="mtg-determinism-") as scratch:
+        data = os.path.join(scratch, "data")
         for run in RUNS:
             a = run_once(args.data, run, args.seeds[0], scratch)
             b = run_once(args.data, run, args.seeds[1], scratch)
@@ -112,7 +124,8 @@ def main():
                 problems.append("files differ: " + ", ".join(files[:4]))
             differing += bool(problems)
             label = " ".join(run)
-            print(f"  {'DIFF' if problems else 'same'}  {label:<55} {'; '.join(problems)}")
+            print(f"  {'DIFF' if problems else 'same'}  {label:<55} {'; '.join(problems)}", flush=True)
+        _clear(data)
 
     print(f"\n{len(RUNS)} runs, {differing} differing under seeds {args.seeds[0]} and {args.seeds[1]}.")
     return 1 if differing else 0

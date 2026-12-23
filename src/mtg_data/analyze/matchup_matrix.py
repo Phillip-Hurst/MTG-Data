@@ -1,5 +1,5 @@
 """
-Render a clean matchup matrix and a Jeskai vs 4-Color Control side-by-side comparison.
+Render the melee.gg matchup matrix, and with --compare two decks side by side into the same opponents.
 
 Reads the validated pool through combine_events and names every deck through
 deck_labels, so the matrix speaks the same vocabulary as the meta-share table
@@ -101,34 +101,31 @@ def matrix_table(decks, deck_games, matchup_wins):
         out.append(f"{row[:26] + ' ('+str(rg)+')':<28} | " + " | ".join(cells))
     return "\n".join(out)
 
-def control_comparison(deck_games, matchup_wins):
-    """Side-by-side: Jeskai Control vs Four-Color Control performance into each opponent."""
+def comparison(pair, deck_games, matchup_wins):
+    """Two decks side by side: how each does into every opponent either has met often enough."""
     out = []
-    out.append("\n\n# JESKAI CONTROL vs FOUR-COLOR CONTROL — SIDE-BY-SIDE")
-    out.append("# How each control archetype performs into the same opponent set.")
-    out.append("# Note: W-U-B-R Control is merged into Four-Color Control "
-               "(same archetype, different organizer label).\n")
+    out.append(f"\n\n# {pair[0].upper()} vs {pair[1].upper()}, SIDE BY SIDE")
+    out.append("# How each does into the same opponents.\n")
 
     def decided(a, b):
         return matchup_wins[a].get(b, 0) + matchup_wins[b].get(a, 0)
 
-    controls = ["Jeskai Control", "Four-Color Control"]
-    # All opponents either control deck has 10+ decided games against
+    # All opponents either deck has 10+ decided games against
     opponents = set()
-    for c in controls:
+    for c in pair:
         for opp in deck_games:
             if opp != c and decided(c, opp) >= MIN_MATCHUP_GAMES:
                 opponents.add(opp)
     opponents = sorted(opponents, key=lambda d: -deck_games[d])
 
     # Header
-    header = f"{'Opponent':<26} | " + " | ".join(f"{c[:18]:>20}" for c in controls)
+    header = f"{'Opponent':<26} | " + " | ".join(f"{c[:18]:>20}" for c in pair)
     out.append(header)
     out.append("-" * len(header))
 
     for opp in opponents:
-        row = [f"{opp[:24]} ({deck_games[opp]:>4})"]
-        for c in controls:
+        row = [f"{opp[:20]} ({deck_games[opp]:>4})"]
+        for c in pair:
             n = decided(c, opp)
             w = matchup_wins[c].get(opp, 0)
             if n < MIN_MATCHUP_GAMES:
@@ -141,7 +138,7 @@ def control_comparison(deck_games, matchup_wins):
     # Totals
     out.append("-" * len(header))
     totals = []
-    for c in controls:
+    for c in pair:
         total_n = sum(decided(c, o) for o in deck_games if decided(c, o) >= MIN_MATCHUP_GAMES)
         total_w = sum(matchup_wins[c].get(o, 0) for o in deck_games if decided(c, o) >= MIN_MATCHUP_GAMES)
         if total_n:
@@ -153,16 +150,19 @@ def control_comparison(deck_games, matchup_wins):
     # Overall full record (all opponents)
     out.append("")
     out.append(f"{'OVERALL (all games)':<26} | " + " | ".join(
-        f"{deck_games[c]:>5} games".rjust(20) for c in controls
+        f"{deck_games[c]:>5} games".rjust(20) for c in pair
     ))
 
     return "\n".join(out)
 
 def main():
-    argparse.ArgumentParser(
+    ap = argparse.ArgumentParser(
         prog="mtg matchup-matrix",
         description="Head-to-head matchup matrix over the validated melee.gg "
-                    "pool. Reads MTG_DATA_DIR.").parse_args()
+                    "pool. Reads MTG_DATA_DIR.")
+    ap.add_argument("--compare", nargs=2, metavar=("DECK", "DECK"),
+                    help='two decks side by side, e.g. --compare "Dimir Control" "Azorius Control"')
+    args = ap.parse_args()
     rows, summary = load_pairings()
     if not rows:
         print(f"No melee pairing rows in:\n  {DATA_DIR}")
@@ -173,10 +173,17 @@ def main():
     for line in deck_labels.pairing_report_lines(summary["label_stats"]):
         print(line)
     dg, mw = compute(rows)
+    pair = []
+    for want in args.compare or ():
+        name = next((d for d in dg if d.lower() == want.lower()), None)
+        if name is None:
+            print(f"No matches for {want!r} in the pool. Decks go by the names in the matrix.", file=sys.stderr)
+            return 1
+        pair.append(name)
 
     # 18 most-played decks
     big = [d for d,n in dg.most_common(18)]
-    out_lines = [matrix_table(big, dg, mw), control_comparison(dg, mw)]
+    out_lines = [matrix_table(big, dg, mw)] + ([comparison(pair, dg, mw)] if pair else [])
 
     text = "\n".join(out_lines)
     os.makedirs(os.path.dirname(OUT_TXT), exist_ok=True)

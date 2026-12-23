@@ -19,19 +19,20 @@ Usage
   python mtg.py fetch-mtgtop8-events --format "Duel Commander" --meta 209  # 6 months
   python mtg.py fetch-mtgtop8-events --format "Duel Commander" --since 2026-08-15
 
-Re-running merges by event id, so it accumulates. Standard library only.
+Re-running merges by event id, so it accumulates, and fetches only events that
+aren't on file yet. Standard library only.
 """
 
 import argparse
 import csv
 import html as _html
-import json
 import os
 import re
 import sys
 import time
 from datetime import datetime
 
+from mtg_data.core import store
 from mtg_data.core.paths import resolve_data_dir, resolve_output_dir
 from mtg_data.ingest.build_mtgtop8_baseline import (
     BASE,
@@ -107,6 +108,8 @@ def main():
     ap.add_argument("--until", default=None, help="YYYY-MM-DD; drop events after this")
     ap.add_argument("--no-lists", action="store_true", help="standings only, skip decklists")
     ap.add_argument("--delay", type=float, default=0.7)
+    ap.add_argument("--max-events", type=int, default=0, help="only the newest N events not on file yet")
+    ap.add_argument("--refresh", action="store_true", help="pull events that are already on file again")
     args = ap.parse_args()
 
     code = FORMAT_CODES.get(args.format)
@@ -128,10 +131,22 @@ def main():
 
     data_dir = resolve_data_dir(args.format)
     store_path = os.path.join(data_dir, f"mtgtop8_{slug}_events.json")
-    store = {}
-    if os.path.exists(store_path):
-        with open(store_path, encoding="utf-8") as f:
-            store = {e["e_id"]: e for e in json.load(f)}
+    known = {e["e_id"]: e for e in store.read(store_path, [])}
+
+    if not args.refresh:  # an event's lists don't change once they're up: only fetch what's missing
+        have = {
+            k for k, e in known.items()
+            if e.get("decks") and (args.no_lists or all(d.get("mainboard") for d in e["decks"]))
+        }  # fmt: skip
+        new = [e for e in events if e["e_id"] not in have]
+        if len(new) < len(events):
+            print(f"  {len(events) - len(new)} already on file")
+        if not new:
+            print("Nothing new.")
+            return 0
+        events = new
+    if args.max_events:
+        events = events[: args.max_events]
 
     n_decks = n_lists = 0
     for ev in events:
@@ -155,13 +170,11 @@ def main():
         n_decks += len(decks)
         ev.update({"url": ev_url, "players": players, "decks": decks,
                    "source": "mtgtop8.com", "meta": meta, "format": args.format})
-        store[ev["e_id"]] = ev
+        known[ev["e_id"]] = ev
         print(f"  {ev['date']}  {ev['name'][:48]:48s} players={players}  decks={len(decks)}")
 
-    merged = sorted(store.values(), key=lambda e: e["date"], reverse=True)
-    os.makedirs(data_dir, exist_ok=True)
-    with open(store_path, "w", encoding="utf-8") as f:
-        json.dump(merged, f, indent=2, ensure_ascii=False)
+    merged = sorted(known.values(), key=lambda e: e["date"], reverse=True)
+    store.write(store_path, merged, indent=2)
 
     csv_path = os.path.join(data_dir, f"mtgtop8_{slug}_standings.csv")
     with open(csv_path, "w", encoding="utf-8", newline="") as f:

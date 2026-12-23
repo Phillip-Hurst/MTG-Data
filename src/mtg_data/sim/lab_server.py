@@ -11,7 +11,10 @@ The games themselves are matchup_lab's: same engine, same seeds, chunks saved un
 goes on a background thread; the page polls /api/run for progress. A replay plays one of the run's games
 again with a board state at every step (matchup_lab.replay).
 
-Only 127.0.0.1 is served, and only the files under lab_ui/ and the JSON API below.
+Only 127.0.0.1 is served, and only the files under lab_ui/ and the JSON API below. Being local isn't enough on its own:
+any web page the user has open can send requests to their own machine. So a request has to name this server as its host
+(which stops a hostile domain pointed at 127.0.0.1), and one that changes anything has to come from this server's own
+pages and say it's JSON (which a foreign form can't).
 """
 
 import json
@@ -29,6 +32,11 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from mtg_data import __version__
+from mtg_data.analyze import card_use, format_view
+from mtg_data.analyze.pool import SOURCES
+from mtg_data.core import era
+from mtg_data.core.paths import resolve_data_dir
+from mtg_data.sim import cardpool, formats, strategy
 from mtg_data.sim import matchup_lab as lab
 
 UI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lab_ui")
@@ -39,10 +47,15 @@ POOLS = os.path.join(HOME, "lab_pools")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png"}  # fmt: skip
 SCRYFALL = "https://api.scryfall.com/cards/collection"
+LOCAL = {"127.0.0.1", "localhost"}
+MAX_BODY = 32 * 2**20  # an opponent pool file is the largest thing the page sends
+CSP = ("default-src 'self'; img-src 'self' https://*.scryfall.io https://*.scryfall.com data:; style-src 'self' 'unsafe-inline'; "
+       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")  # fmt: skip
 
 
 BETTER = {"LW", "OW", "LO"}  # as is -> with the variant, for one seed
 WORSE = {"WL", "WO", "OL"}
+
 
 class Lab:
     """Everything the page works on: loaded formats, the run in progress and its results."""
@@ -50,11 +63,14 @@ class Lab:
     def __init__(s):
         s.lock = threading.Lock()
         s.formats = None
-        s.loaded = {}  # (format, pool file) -> FormatData
-        s.loading = {}  # (format, pool file) -> error text, or None while it loads
+        s.loaded = {}  # (format, pool file) -> (when its files last changed, FormatData)
+        s.load_lock = threading.Lock()  # one load at a time: a first load downloads and takes minutes
+        s.busy = 0  # requests being answered now: the server never stops under one
         s.run = None  # the run in progress or last finished: dict, see start()
         s.cards = _read_json(CARD_CACHE, {})
         s.card_lock = threading.Lock()
+        s.views = {}  # (format, window, level) -> (when its files last changed, the page's numbers, the pool behind them)
+        s.view_lock = threading.Lock()
         s.seen = None  # when the page last asked anything: the server goes when no page has for a while
 
     # ------------------------------------------------------------------ formats and lists
@@ -64,14 +80,45 @@ class Lab:
         return s.formats
 
     def format_data(s, fmt, pool=None):
+        """The format's cards and opponents, read again when a scrape has changed the files under them."""
         key = (fmt, pool)
+        with s.load_lock:  # a paste during a load waits for that load instead of downloading again
+            stamp, had = s.loaded.get(key, (None, None))
+            if stamp != _stamp(fmt):
+                had = lab.FormatData(fmt, top=30, pool_file=pool, log=lambda m: None)
+                s.loaded[key] = (_stamp(fmt), had)  # read again: a first load saves card data in the folder
+            return had
+
+    def view(s, fmt, since="era", level="all"):
+        """(the Format page's numbers, the pool behind them), worked out again only when the data has changed."""
+        if formats.profile(fmt) is None:
+            raise lab.LabError(f"unknown format {fmt!r}")
+        since = since or "era"
+        if since not in ("era", "last", "month") and era.parse_date(since) is None:
+            raise lab.LabError(f"no stretch of time called {since!r}")
+        key, stamp = (fmt, since, level if level in SOURCES else "all"), _stamp(fmt)
+        with s.view_lock:
+            if s.views.get(key, (None,))[0] != stamp:
+                folder = resolve_data_dir(fmt)
+                pool = format_view.read(fmt, folder, since, level=key[2])
+                s.views[key] = (stamp, format_view.build(fmt, folder, since, level=key[2], pool=pool), pool)
+            return s.views[key][1:]
+
+    def begin(s):
         with s.lock:
-            if key in s.loaded:
-                return s.loaded[key]
-        fd = lab.FormatData(fmt, top=30, pool_file=pool, log=lambda m: None)
+            s.busy += 1
+            s.seen = time.time()
+
+    def end(s):
         with s.lock:
-            s.loaded[key] = fd
-        return fd
+            s.busy -= 1
+            s.seen = time.time()
+
+    def idle(s, start, limit):
+        """True when nothing has been asked for `limit` seconds, no request is open and no run is going."""
+        if s.busy or (s.run is not None and s.run["status"] == "running"):
+            return False
+        return time.time() - (s.seen or start) > limit
 
     def check(s, fmt, pool, text):
         fd = s.format_data(fmt, pool)
@@ -84,8 +131,12 @@ class Lab:
             key = fd.index.resolve(n)
             f = fd.atomic[key][0] if key in fd.atomic else {}
             cards[key or n] = dict(count=k, types=f.get("types", []), mv=f.get("manaValue", 0))
+        full, ignored = fd.cover(d["ours"], d["cmd"])
         return dict(
             ok=True,
+            full=full,
+            ignored=ignored,
+            plain=cardpool.plain(text),  # a .dek or .dck file, as a list a person can read and edit
             commander=d["cmd"],
             size=d["size"],
             side=d["side"],
@@ -95,19 +146,21 @@ class Lab:
 
     # ------------------------------------------------------------------ runs
     def start(s, req):
-        with s.lock:
-            if s.run and s.run["status"] == "running":
-                raise lab.LabError("a run is already going: stop it first")
         fd = s.format_data(req["format"], req.get("pool"))
         deck = fd.deck(req["deck"])
         variants = fd.variants(deck, [x for x in req.get("swaps", []) if x.strip()])
-        opps = [o for o in req.get("opponents", []) if o in fd.pools] or list(fd.pools)[: int(req.get("top", 10))]
-        policy = req.get("policy", "greedy")
-        styles = {o: p for o, p in (req.get("styles") or {}).items() if o in opps and p != policy}
-        turns = max(4, min(20, int(req.get("turns", 10))))
+        opps = list(req.get("opponents") or []) or list(fd.pools)[: int(req.get("top", 10))]
+        gone = [o for o in opps if o not in fd.pools]
+        if gone:  # a scrape moved the format on while the page was open. Never play other decks than the ones asked for.
+            raise lab.LabError(f"no longer among the opponents: {', '.join(map(str, gone[:3]))}. Reload the page to see who is.")
+        policy = strategy.playstyle(req.get("policy") or strategy.DEFAULT)
+        styles = {o: strategy.playstyle(p) for o, p in (req.get("styles") or {}).items() if o in opps}
+        turns = max(4, min(20, int(req.get("turns", 15))))
         games = max(1, min(100000, int(req.get("games", 1000))))
         workers = max(1, min(os.cpu_count() or 2, int(req.get("workers") or max(1, (os.cpu_count() or 2) - 1))))
-        state = fd.state(deck, variants, opps, policy, turns, policies=styles)
+        state = fd.state(
+            deck, variants, opps, policy, turns, policies=styles, realistic=req.get("realistic", True) is not False
+        )
         run = dict(status="running", done=0, total=len(variants) * len(opps) * games, resumed=None,
                    started=time.time(), finished=None, error=None, state=state, fd=fd, games=games,
                    deck_name=req.get("deck_name") or _deck_name(deck), out=None, report=None,
@@ -130,7 +183,9 @@ class Lab:
             finally:
                 run["finished"] = time.time()
 
-        with s.lock:
+        with s.lock:  # checked and taken in one step: two clicks can't start two runs
+            if s.run and s.run["status"] == "running":
+                raise lab.LabError("a run is already going: stop it first")
             s.run = run
         threading.Thread(target=go, daemon=True).start()
         return s.progress()
@@ -168,7 +223,8 @@ class Lab:
             row = dict(opponent=o, commander=lists[0].get("commander") if lists else None,
                        share=shares[o], policy=st["policies"][o], games=b["games"], win=b[lab.WIN], loss=b[lab.LOSS],
                        open=round(100 - b[lab.WIN] - b[lab.LOSS], 1), margin=_margin(b[lab.WIN], b["games"]),
-                       stats=_stats(b), variants={})  # fmt: skip
+                       stats=_stats(b), variants={}, fit=r["fd"].fit(o), full=r["fd"].played_in_full(o),
+                       face=r["fd"].face(o))  # fmt: skip
             for v in st["order"][1:]:
                 other = outc.get(v, {}).get(o)
                 pr = lab.paired(seq, other) if other else None
@@ -186,9 +242,16 @@ class Lab:
         for v in st["order"]:
             if res.get(v):
                 field[v] = dict(win=lab.field(res[v], shares, lab.WIN), loss=lab.field(res[v], shares, lab.LOSS))
+        sound = {o: b for o, b in base.items() if not (r["fd"].fit(o) or {}).get("off")}
+        trusted = None
+        if sound and len(sound) < len(base):
+            trusted = dict(win=lab.field(sound, shares, lab.WIN), loss=lab.field(sound, shares, lab.LOSS),
+                           decks=len(sound), left_out=len(base) - len(sound))  # fmt: skip
         fdelta = {}
         for v in st["order"][1:]:
             parts = [(shares[r["opponent"]], r["variants"][v]) for r in rows if v in r["variants"]]
+            if not any(w for w, _ in parts):
+                parts = [(1, x) for _, x in parts]
             tot = sum(w for w, _ in parts)
             if tot:
                 d = sum(w * x["delta"] for w, x in parts) / tot
@@ -197,7 +260,11 @@ class Lab:
         return dict(
             deck=r["deck_name"], commander=st["cmd"], format=st["prof"]["name"], games=r["games"], turns=st["turns"],
             complete=out["complete"], played=out["games_played"], resumed=out["resumed"], report=r["report"],
-            variants=st["order"], rows=rows, field=field, field_delta=fdelta, since=st["since"],
+            realistic=st["realistic"], variants=st["order"], rows=rows, field=field, trusted=trusted,
+            caution=lab.forecast_words(r["fd"].fit_file(), st["prof"]["name"]),
+            cover=lab.cover_words(r["fd"], {o: w for o, w in shares.items() if o in base},
+                                  r["fd"].cover(st["variants"]["as is"], st["cmd"])[0]).strip(),
+            field_delta=fdelta, since=st["since"],
             elapsed=round((r["finished"] or time.time()) - r["started"], 1),
         )  # fmt: skip
 
@@ -247,7 +314,6 @@ class Lab:
                 _write_json(CARD_CACHE, s.cards)
         return {n: s.cards[n] for n in names if s.cards.get(n)}
 
-
     def token_info(s, tokens):
         """{key: images} for tokens [{name, p, t, colors}]: a real token printing from Scryfall with that name,
         power, toughness and colour, so the art never shows other numbers than the game's. key 'Bird|2|2|U'."""
@@ -288,6 +354,13 @@ class Lab:
         return out
 
 
+def _stamp(fmt):
+    """When anything this format's pages rest on last changed: its data folder, and the day, which moves the windows."""
+    folder = resolve_data_dir(fmt)
+    files = os.scandir(folder) if os.path.isdir(folder) else ()
+    return max((f.stat().st_mtime for f in files if f.is_file()), default=0), time.strftime("%Y-%m-%d")
+
+
 def _images(c):
     faces = []
     for f in c.get("card_faces") or [c]:
@@ -306,7 +379,7 @@ def _margin(pct, n):
 def _stats(summary):
     keep = ("mulligan %", "land drop 4 by turn 4 %", "threat down by our T3 %", "our commander resolved by T5 %",
             "fundamental turn (first untap with a threat), mean", "untapped with a threat by our T5 %",
-            "their commander countered %")  # fmt: skip
+            "we countered their commander %")  # fmt: skip
     names = {"fundamental turn (first untap with a threat), mean": "first turn untapping with a threat, average"}
     return {names.get(k, k): (round(summary[k], 1) if k.endswith("mean") else summary[k]) for k in keep if k in summary}
 
@@ -321,6 +394,21 @@ def _read_json(path, default):
             return json.load(fh)
     except (OSError, ValueError):
         return default
+
+
+def _settings():
+    """The page's saved settings, with playstyles named before 4.0 brought up to date and unknown ones dropped."""
+    st = _read_json(SETTINGS, {})
+
+    def style(x):
+        try:
+            return strategy.playstyle(x)
+        except ValueError:
+            return None
+
+    st["policy"] = style(st.get("policy")) or strategy.DEFAULT
+    st["styles"] = {o: style(p) for o, p in (st.get("styles") or {}).items() if style(p)}
+    return st
 
 
 def _write_json(path, obj):
@@ -359,6 +447,9 @@ def handler_for(app):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store" if ctype.startswith("application/json") else "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("Referrer-Policy", "no-referrer")
             for k, v in extra:
                 self.send_header(k, v)
             self.end_headers()
@@ -366,16 +457,48 @@ def handler_for(app):
 
         def _body(self):
             n = int(self.headers.get("Content-Length") or 0)
-            return json.loads(self.rfile.read(n) or b"{}") if n else {}
+            if n > MAX_BODY:
+                raise ValueError("that's too much to read at once")
+            req = json.loads(self.rfile.read(n) or b"{}") if n else {}
+            if not isinstance(req, dict):
+                raise ValueError("expected a JSON object")
+            return req
+
+        def _ours(self, changes):
+            """Is this request from this server's own pages? See the module's note."""
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+            if host not in LOCAL:
+                return False
+            origin = self.headers.get("Origin")
+            if origin and (urllib.parse.urlparse(origin).hostname or "") not in LOCAL:
+                return False
+            return not changes or (self.headers.get("Content-Type") or "").startswith("application/json")
 
         def do_GET(self):
+            if not self._ours(changes=False):
+                return self._send(403, {"error": "this server only answers its own pages"})
+            app.begin()
+            try:
+                self._get()
+            finally:
+                app.end()
+
+        def do_POST(self):
+            if not self._ours(changes=True):
+                return self._send(403, {"error": "this server only answers its own pages"})
+            app.begin()
+            try:
+                self._post()
+            finally:
+                app.end()
+
+        def _get(self):
             path = urllib.parse.urlparse(self.path).path
-            app.seen = time.time()
             try:
                 if path == "/api/info":
                     return self._send(200, dict(version=__version__, formats=app.format_list(),
-                                                settings=_read_json(SETTINGS, {}), cores=os.cpu_count() or 2,
-                                                policies=list(lab.POLICIES)))  # fmt: skip
+                                                settings=_settings(), cores=os.cpu_count() or 2,
+                                                positions=strategy.POSITIONS, pacings=strategy.PACINGS))  # fmt: skip
                 if path == "/api/run":
                     return self._send(200, app.progress())
                 if path in ("/", "/index.html"):
@@ -389,23 +512,35 @@ def handler_for(app):
                 traceback.print_exc()
                 return self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
-        def do_POST(self):
+        def _post(self):
             path = urllib.parse.urlparse(self.path).path
-            app.seen = time.time()
             try:
                 req = self._body()
                 if path == "/api/format":
                     fd = app.format_data(req["format"], _pool_path(req.get("pool")))
                     pools = [dict(name=k, share=p["share"], lists=p["count"],
-                                  commander=(p["lists"][0].get("commander") if p["lists"] else None))
+                                  commander=(p["lists"][0].get("commander") if p["lists"] else None),
+                                  pilot=fd.pilot(k), fit=fd.fit(k), full=fd.played_in_full(k),
+                                  face=fd.face(k))
                              for k, p in fd.pools.items()]  # fmt: skip
-                    return self._send(200, dict(format=fd.prof["name"], pools=pools, since=fd.since,
+                    return self._send(200, dict(format=fd.prof["name"], pools=pools, since=fd.since, note=fd.pools_note,
                                                 lists=fd.report.get("lists_read"), min_lists=fd.min_lists,
+                                                shares_of=fd.report.get("shares_of"),
                                                 commander=bool(fd.prof["commander"])))  # fmt: skip
+                if path == "/api/format-view":
+                    return self._send(200, app.view(req["format"], req.get("since"), req.get("level"))[0])
+                if path == "/api/format-deck":
+                    v, pool = app.view(req["format"], req.get("since"), req.get("level"))
+                    return self._send(200, format_view.deck(req["format"], str(req["name"]), v, pool=pool))
+                if path == "/api/format-cards":
+                    _v, pool = app.view(req["format"], req.get("since"), req.get("level"))
+                    return self._send(200, card_use.table(req["format"], pool))
                 if path == "/api/pool":  # an opponent pool file the page read: kept so runs can name it
                     os.makedirs(POOLS, exist_ok=True)
                     name = os.path.basename(req["name"]) or "pool.json"
-                    json.loads(req["text"])  # it has to be JSON
+                    got = json.loads(req["text"])
+                    if not isinstance(got, dict) or not all(isinstance(v, list) for v in got.values()):
+                        raise ValueError("a pool file is {deck name: [lists]}: see the user guide")
                     dest = os.path.join(POOLS, name)
                     with open(dest, "w", encoding="utf-8") as fh:
                         fh.write(req["text"])
@@ -435,6 +570,8 @@ def handler_for(app):
                 return self._send(404, {"error": "not found"})
             except lab.LabError as e:
                 return self._send(400, {"error": str(e), "problems": e.problems})
+            except SystemExit as e:  # store.Unreadable: a data file that's there and won't open. It says which, and what to do
+                return self._send(500, {"error": str(e)})
             except (KeyError, ValueError, TypeError) as e:
                 return self._send(400, {"error": f"bad request: {e}"})
             except Exception as e:
@@ -468,10 +605,11 @@ IDLE_EXIT = 180  # seconds with no page open (the page asks every few seconds) b
 
 
 def _running_lab(port):
-    """The URL of a Matchup Lab already serving on this port, else None."""
+    """The URL of a Matchup Lab of this version already serving on this port, else None. After an update the old one may
+    still be up: it's left to stop by itself, and this one takes the next port."""
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/info", timeout=1.5) as fh:
-            if "MatchupLab" in (fh.headers.get("Server") or ""):
+            if (fh.headers.get("Server") or "").split(" ")[0] == f"MatchupLab/{__version__}":
                 return f"http://127.0.0.1:{port}/"
     except (OSError, ValueError):
         return None
@@ -500,9 +638,7 @@ def serve(port=None, open_browser=True, idle_exit=IDLE_EXIT):
         start = time.time()
         while True:
             time.sleep(10)
-            busy = app.run is not None and app.run["status"] == "running"
-            last = app.seen or start
-            if idle_exit and not busy and time.time() - last > idle_exit:
+            if idle_exit and app.idle(start, idle_exit):
                 httpd.shutdown()
                 return
 

@@ -9,6 +9,8 @@ them belong, labels every deck, and turns what's left into win rates with their
 uncertainty attached. It ships as a Claude plugin with five skills that run the
 pipeline and explain what it found.
 
+![The Format page: every deck's share, its last two weeks, record, 95% range and estimate](docs/img/format-page.png)
+
 ## The problem
 
 Tournament results are public and they are dirty. An event index says Standard and
@@ -41,22 +43,42 @@ reference clearly beats the rest. Otherwise it abstains with a reason, the deck
 goes to a review queue, and a person's ruling survives the next scrape. Until
 someone rules, the organizer's own label stands in, and it's counted separately.
 
-**Win rates carry a 95% range.** The win-rate tracker, the archetype notes and the
-meta snapshot's tier list print a Wilson interval beside each win rate. Ten decided
-games at 60% runs from 31% to 83%.
+**Win rates carry a 95% range.** Ten decided games at 60% runs from 31% to 83%, and
+every table prints that beside the number. The Format page goes further: its ranges
+allow for one pilot playing many rounds, and its estimates pull a small sample toward
+the field, so the top of the table isn't whoever got lucky in 12 matches.
+
+**One pool.** The Format page, `format-view`, `card-use`, Matchup Lab and the simulator
+read one module (`analyze/pool.py`), which decides what each source can support. The older
+reports read the paper half of it, and `card-signal` reads MTGO's lists. A
+melee.gg event has every pairing, so it counts for everything. MTGO prints the top 32: in
+a 32-player event that's the whole field and every record counts, and in a 90-player one
+those records would flatter every deck, so only the top 8 bracket does.
 
 **Validation and snapshots fail closed.** Validation exits non-zero when it can't
 read an event file. A snapshot is refused from a pool that was never validated,
 was validated for another era, or was rescraped since. Each one says why.
 
-**Same data, same output.** `scripts/check_determinism.py` runs 22 offline
+**Same data, same output.** `scripts/check_determinism.py` runs 24 offline
 commands twice on a copy of real data under different hash seeds and compares
 exit codes, output and every file written. Building it turned up three commands
 that broke ties by set order, so the same data printed a different ranking each
-run. All 22 runs match now, under three seed pairs.
+run. All 24 runs match now.
 
-Twenty rules like these are written down in [data quality](docs/data-quality.md),
+Twenty-six rules like these are written down in [data quality](docs/data-quality.md),
 each traced to the code that enforces it and the tests that pin it.
+
+## What's been checked, and what came back
+
+| Claim | Check | Result |
+|---|---|---|
+| A 95% range holds the truth 95% of the time | Made-up formats with known matchups, 200 of them, in five shapes | 95% on matchups in a format like Standard, 94% on a deck against the field. 89% when matchups are far more lopsided than Standard's. |
+| Unnamed MTGO lists get the right deck name | Hide the name of every named list and guess it from the rest | 91% match on Standard's Star Trek lists, 73% with the era before included. The page warns under 85%. |
+| Paper records are counted right | The Format page against the older win-rate report, written separately | The same wins and losses on all 27 decks both list |
+| Same data, same output | 24 commands run twice under different hash seeds | Identical |
+| The simulator plays Standard's cards | The top 22 decks, card by card, weighted by how much each is played | 97% play in full. The rest are named, with what's missing. |
+| The simulator's decks win as often as the real ones | 805 real Standard matches, 1,487 Duel Commander ones | A deck's win rate misses by 11.7 points on average in Standard and 10.0 in Duel Commander. With that many matches, about 5 of those points are luck. |
+| The simulator predicts a matchup | The same matches | No. It picks the right favourite 55% of the time in Standard. The Format page has the real results for that. |
 
 ## Reviewing your own games
 
@@ -90,21 +112,26 @@ machine.
 
 ## Getting started
 
+You need Python 3.10 or newer and git. Nothing has to be installed first.
+
 ```
 git clone https://github.com/Phillip-Hurst/MTG-Data
 cd MTG-Data
-pip install -e ".[dev]"
 python scripts/setup_workspace.py
 ```
 
-Setup checks your Python, offers to install Playwright and Chromium, asks which
-formats to track, builds a folder for each one, and pulls two things per format:
-Scryfall's legal card pool and mtgtop8's current metagame. Then:
+Setup asks which formats to track, builds a folder for each one beside the clone, and
+pulls the legal card pool, the current metagame, the newest tournament lists and the last
+two weeks of MTGO with every player's record. Allow ten minutes a format, a little more
+for one with a deep card pool: Scryfall limits how fast it can be asked, and mtgo.com is
+slow. Setup also offers to install Playwright, which only the melee.gg scrape needs. Then:
 
 | Next step | Command | What it needs |
 |---|---|---|
-| Scrape results | `scrape.bat` or `./scrape.sh` in the format's folder | A browser: melee.gg only answers a visible Chrome window |
-| Ask about the format | the `mtg-tournament-analysis` skill | A scrape, or the mtgtop8 seed for a first read |
+| Open the Format page and Matchup Lab | `Matchup Lab.bat`, or `python mtg.py matchup-lab` | Nothing. MTGO's win rates are there at once; paper's come with a scrape. |
+| Get paper results and matchups | `scrape.bat` or `./scrape.sh` in the format's folder | A browser: melee.gg only answers a visible Chrome window |
+| Check it's all working | `python mtg.py status` | Nothing. Says what's stale or broken, and the command that fixes it. |
+| Ask about the format | the `mtg-tournament-analysis` skill | A scrape, or the mtgtop8 lists for a first read |
 | Review a game | the `vod-review` skill with a log, VOD or screenshots | Nothing. The ledger needs the workspace. |
 | Look up a rule | the `rules-check` skill | Nothing |
 
@@ -122,13 +149,42 @@ To add the skills to Claude:
 The plugin brings the skills; the clone holds your data. Keep both. A plugin update
 replaces the plugin's own folder.
 
+To work on the code, `pip install -e ".[dev]"` adds pytest and ruff.
+
+## The Format page
+
+One page for "what do I need to know before I start testing", served from your own
+machine:
+
+- **Decks**: share by players, and share now. A set's first big event can fill its window:
+  in late December 2026 the most-played deck in Star Trek's paper events was one the World
+  Championship had been full of six weeks earlier, and 0.6% of that fortnight's lists. Then the win
+  rate with its range, an estimate that discounts small samples, top 8s, and the trend by
+  week. Click a deck for its paper and MTGO records, its matchups, the cards every list
+  plays, and one real list to build, ready to copy.
+- **Matchups**: the head-to-head grid, each cell with the matches behind it.
+- **Cards**: what the format plays, main and side, in which decks, and what's rising.
+- **What to play**: set the field you expect and every deck's expected result against
+  it updates.
+- **Test plan**: pick your deck and how many matches you have time for. It splits them by
+  how often you'll meet each deck and how unsettled the matchup is, and downloads the
+  lists to sleeve up and a log sheet.
+- **Events**: what went in, what was left out, and why.
+
+![The Test plan tab: practice matches split across the expected field](docs/img/test-plan.png)
+
+It warns when a scrape stopped working, when results are old, when a file can't be read and
+when a sample is too thin to rank. You can read paper alone, pro and major events alone, or
+MTGO alone. Everything exports to CSV, and `python mtg.py format-view` prints the same
+numbers in a terminal.
+
 ## The five skills
 
 | Skill | What it does |
 |---|---|
 | `mtg-tournament-analysis` | Reads the format: meta share, win rates, matchup matrix, what moved week over week, and card-level signal across the field. |
 | `deck-check` | Puts every deck under the right archetype name and pushes that name into the files the numbers are built from. |
-| `deck-sim` | Plays your own list against the format's top decks, or alone, in any two-player constructed format, and compares swaps and ways of playing it. `Matchup Lab.bat` opens the same games in the browser: pick a format, your list, matchups or the full meta, the games per matchup and variants, then replay any game step by step. |
+| `deck-sim` | Plays your own list against the format's top decks, or alone, in any two-player constructed format, and compares swaps and ways of playing it. `Matchup Lab.bat` opens the same games in the browser, beside the Format page: pick a format, your list, matchups or the full meta, the games per matchup and variants, then replay any game step by step. |
 | `vod-review` | Reviews your own games, interviews you about the decisions it flags, and keeps a play profile of your habits. |
 | `rules-check` | Answers a rules question by quoting the current Comprehensive Rules with the rule number. |
 
@@ -144,6 +200,7 @@ flowchart LR
     classify -- abstains --> human["human ruling"]
     human --> classify
     classify --> analyze["analyze<br/>win rates with a 95% range"]
+    analyze --> page["Format page and<br/>Matchup Lab"]
     analyze --> skills["Claude skills<br/>explain the result"]
     games["your Arena games,<br/>VODs, logs"] --> review["review<br/>ledger and profile"]
     review --> skills
@@ -170,9 +227,11 @@ More in [architecture](docs/architecture.md).
 ## Limitations, briefly
 
 The classifier's 93% agreement was measured on the decks its thresholds were tuned
-on; there's no held-out test set yet. Win-rate ranges assume independent matches,
-which Swiss rounds aren't. Melee results carry no event date. The scrapers break when melee.gg or MTGO
-redesign a page. [The full list](docs/limitations.md).
+on; there's no held-out test set yet. Most single matchups have under 15 matches behind
+them inside one era, and the page shows how little that settles. The simulator is good for
+comparing versions of a list whose cards it plays, and no good for predicting a matchup.
+The scrapers break when melee.gg or MTGO redesign a page; `status` says so when they do.
+[The full list](docs/limitations.md).
 
 ## Credits and legal
 
@@ -186,8 +245,10 @@ into this repo: Forge is GPL-3. The translator in `src/mtg_data/sim/forge.py` is
 this repo's own.
 
 Tournament data is read from melee.gg, MTGO, mtgtop8 and MTGGoldfish for personal,
-non-commercial analysis. It stays on the machine that scraped it. Check each site's
-terms before redistributing anything.
+non-commercial analysis. It stays on the machine that scraped it. melee.gg's terms
+don't allow copying its content without written permission, and its API is for
+organizers, so ask melee before using this for a team, a site or anything paid. Check
+each site's terms before redistributing anything.
 
 Magic: The Gathering is © Wizards of the Coast. This is unofficial Fan Content
 permitted under the

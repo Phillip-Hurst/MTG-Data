@@ -40,6 +40,9 @@ flowchart TD
     end
 
     subgraph analyze ["analyze/"]
+        pool["pool: every result and list, named and filtered once"]
+        fv["format-view, card-use, the Format page"]
+        sim["Matchup Lab, deck-sim, sim-check"]
         wr["winrate-analysis and matchup-matrix"]
         bb["build-baseline"]
         cs["card-signal"]
@@ -61,6 +64,11 @@ flowchart TD
     cl --> dl
     hr --> dl
     ce --> dl
+    dl --> pool
+    ve -- verdicts --> pool
+    fo --> pool
+    pool --> fv
+    pool --> sim
     dl --> wr
     dl --> bb
     fo --> cs
@@ -77,7 +85,8 @@ that ledger into a profile of habits, and quotes the Comprehensive Rules.
 | Ingest | `ingest/` | Per-event CSVs of pairings and standings, MTGO list dumps, a cached card pool, seed references |
 | Quality | `quality/` | A verdict on every event, with a reason; one combined pool rebuilt from the per-event files; a coverage sidecar saying what's in it |
 | Classify | `classify/` | One canonical archetype name per deck, or an abstention with a reason; human rulings kept apart from scraped data |
-| Analyze | `analyze/` | Win rates with a 95% range, matchup matrices, week-over-week snapshots, card-level signal |
+| Analyze | `analyze/` | The shared pool, the Format page's numbers, win rates with a 95% range, matchup matrices, week-over-week snapshots, card use and card-level signal |
+| Simulate | `sim/` | Games between the user's list and the format's decks, the local web app that shows them, and a check of both against real results |
 | Review | `review/` | A play ledger, a play profile, rules quoted by number |
 
 Every stage is a command: `python mtg.py --help` lists them in this order.
@@ -112,6 +121,15 @@ in place, so each validation run filtered the previous run's output. The standin
 file went from 553 rows to 312 to 241 while 27 per-event files sat on disk
 untouched. Now `combine-events` rebuilds it from the per-event files every time,
 and a rebuild of the same input is byte-identical.
+
+**One reader for the pool.** The Format page and Matchup Lab each read the scraped files
+their own way until 4.0.0, and 13 of the 28 Standard decks on the page weren't in the lab
+under any name. `analyze/pool.py` reads, dates, names and filters everything once. It also
+says what each source can support: see DQ-24.
+
+**The web app trusts nobody but itself.** It serves 127.0.0.1 only, and any page in the same
+browser can still send requests there. So it checks the host and origin of every request,
+takes changes as JSON only, and sends a content policy that runs its own scripts alone.
 
 **One writer per file.** Three scripts wrote the combined pool with three
 definitions of it. Three more wrote the archetype references and were wrong in
@@ -150,6 +168,7 @@ that looks canonical.
 | `build-baseline` | `melee_<fmt>_all_standings.csv`, and `deck_labels` for every deck name |
 | `combine-events` | the per-event `melee_<fmt>_<id>_*.csv`, live and quarantined |
 | `deck_labels` | `melee_deck_cache.json`, `archetype_refs.json`, `archetype_overrides.json` |
+| `format-view`, the Format page, `card-use`, Matchup Lab, `deck-sim`, `sim-check` | `analyze/pool.py`: the per-event files with their verdicts, `melee_events_<fmt>.json`, `melee_deck_cache.json`, both kinds of published list, and `mtgo_classifications.json` |
 | `card-signal` | `mtgo_*_latest.json` mainboards and sideboards, plus `card_pool_<fmt>.json` |
 | `play-profile` | `play_log.jsonl`, and it rewrites the play profile notes |
 
@@ -162,14 +181,18 @@ config/                versioned reference data: bans, set releases, archetype
                        names, the play pattern registry
 src/mtg_data/
   cli.py               the command registry
-  core/                paths, format eras, counting rules and intervals
+  core/                paths, format eras, counting rules and intervals, safe file
+                       stores, card names
   ingest/              scrapers and source fetchers
   quality/             validation, the pool writer, reference audit, era archive
   classify/            classifier, references, labels, human corrections
-  analyze/             win rates, matchups, snapshots, card signal
+  analyze/             the shared pool, the Format page, win rates, matchups,
+                       snapshots, card use and signal
+  sim/                 the game engine, its card translator, opponents, and the
+                       local web app (lab_server.py, lab_ui/)
   review/              Arena log parser, play profile, rules lookup
-skills/                the four Claude skills and their reference notes
+skills/                the five Claude skills and their reference notes
 scripts/               workspace setup and the plugin bundle builder
-tests/                 400+ tests, no network
+tests/                 1,000+ tests, no network
 docs/                  this page and its neighbours
 ```

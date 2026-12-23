@@ -8,12 +8,11 @@ Kolaghan's Command never aimed at a creature, and combat ignored first strike.
 ## The rules
 
 1. **The card's oracle text is the spec.** Forge's script is how we read it. Code
-   in `engine.py` may decide only the choices a player makes (which target, which
+   in `sim/` may decide only the choices a player makes (which target, which
    mode, keep or bottom, attack or hold). It never decides what the card does.
 2. **An effect we can't play exactly is named.** The translator records it as
    `approx:<what>` in the card's unsupported list, and the card counts as partial.
-   Food and Clue tokens played as their result now, a repeated effect played once,
-   Esper Sentinel's tax never offered, Teferi's sorcery speed played as "no spells on
+   A repeated effect played once, Esper Sentinel's tax never offered, Teferi's sorcery speed played as "no spells on
    our turn": each is labelled. A silent approximation is a bug.
 3. **A step with no effect is the only thing that may be skipped.** `NOOP_API` holds
    bookkeeping (Cleanup, StoreSVar, Reveal). Attach and ChooseColor were on it through
@@ -27,7 +26,9 @@ Kolaghan's Command never aimed at a creature, and combat ignored first strike.
    engine plays from its own code, why, and the date that code was last checked
    against the oracle text. Until `checked` has a date, coverage reports the card as
    "hand-coded (unchecked)" and it doesn't count as played in full. A test fails if a
-   card is named in the engine and missing from the register.
+   card is named in the engine and missing from the register. The cards coded in
+   `sim/staples.py` and `sim/standard_cards.py` carry the same note beside their code:
+   a `missing` entry there makes the card partial.
 6. **Retire the code when Forge can read the card.** `python mtg.py card-audit` marks
    the hand-coded cards whose Forge script now reads in full. For those, play both,
    compare, delete the special case.

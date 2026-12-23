@@ -26,7 +26,6 @@ Usage:
 import argparse
 import csv
 import glob
-import json
 import os
 import sys
 from collections import Counter
@@ -41,6 +40,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
 
 
 from mtg_data.classify import classifier, refs_store
+from mtg_data.core import cardnames, store
 from mtg_data.core import era as _era
 from mtg_data.core.paths import default_data_dir, default_output_dir
 from mtg_data.core.stats import normalize as _alias
@@ -66,15 +66,11 @@ MIN_DECKS_FOR_REF = 3   # fewer than this and we can't reliably build a ref
 # ─── I/O helpers ──────────────────────────────────────────────────────────────
 
 def load_cache():
-    if not os.path.exists(CACHE_FILE):
-        return {}
-    with open(CACHE_FILE, encoding="utf-8") as f:
-        return json.load(f)
+    return store.read(CACHE_FILE, {})
 
 
 def save_cache(cache):
-    with open(CACHE_FILE, "w", encoding="utf-8") as f:
-        json.dump(cache, f, indent=2, ensure_ascii=False)
+    store.write(CACHE_FILE, cache, indent=2)
 
 
 def load_refs():
@@ -164,6 +160,11 @@ def prioritize_urls(url_map, cache, max_per_arch):
     From url_map, pick URLs not yet in cache, capped at max_per_arch per archetype.
     Archetypes are ordered by their total unique-deck count (most-played first) so
     we bootstrap the common archetypes before the long tail.
+
+    The cap counts lists from the events in the pool now, which is the current era.
+    Until 4.0.0 it counted every list ever cached, so a deck that had its ten from
+    the last set never got one from this one: of 20 Selesnya Landfall lists in Star
+    Trek's first events, none was fetched.
     """
     arch_url_count = Counter(info["archetype"] for info in url_map.values())
 
@@ -179,10 +180,10 @@ def prioritize_urls(url_map, cache, max_per_arch):
     for arch in sorted(arch_uncached, key=lambda a: -arch_url_count[a]):
         slots = arch_uncached[arch]
         if max_per_arch is not None:
-            # How many of this archetype are already in cache?
+            # How many of this archetype's lists from these events are already in cache?
             cached_this_arch = sum(
-                1 for d in cache.values()
-                if d.get("archetype") == arch and not d.get("failed")
+                1 for url, info in url_map.items()
+                if info["archetype"] == arch and url in cache and not cache[url].get("failed")
             )
             remaining = max(0, max_per_arch - cached_this_arch)
             slots = slots[:remaining]
@@ -236,7 +237,7 @@ def scrape_decklist(page, url):
         print("      No .decklist-record found — deck may be private/deleted")
         return None
 
-    cards = page.evaluate(_PARSE_JS)
+    cards = cardnames.deck(page.evaluate(_PARSE_JS))
     main_total = sum(cards["mainboard"].values()) if cards["mainboard"] else 0
     if main_total < 50:
         print(f"      Only {main_total} mainboard cards — skipping (too short to be legal)")
@@ -376,10 +377,15 @@ def deck_belongs(mainboard, pool, banned):
     return legal >= 0.95
 
 
-def build_refs_from_cache(cache, min_decks, fmt="Standard"):
+def build_refs_from_cache(cache, min_decks, fmt="Standard", current=(), era_start=None):
     """
     Group cached (non-failed) decks by archetype, build a ref for each.
     Archetypes with fewer than min_decks usable decks are skipped.
+
+    `current`: the URLs of decks played in the current era. An archetype with
+    min_decks of those is built from them alone and stamped with the era, which
+    is what lets it replace a reference resting on more lists from the last set.
+    Otherwise every legal list on file is used, as before.
 
     Decks from another format or another era are dropped first — a reference
     is what live decks get matched against, so poisoning it is worse than
@@ -390,15 +396,17 @@ def build_refs_from_cache(cache, min_decks, fmt="Standard"):
         print("  NOTE: no card pool on file, so off-format decks can't be filtered "
               "out of the references. Run python mtg.py build-card-pool.")
 
-    arch_decks = {}
+    arch_decks, now = {}, {}
     dropped = 0
-    for data in cache.values():
+    for url, data in cache.items():
         if data.get("failed") or not data.get("mainboard"):
             continue
         if not deck_belongs(data.get("mainboard"), pool, banned):
             dropped += 1
             continue
         arch_decks.setdefault(data["archetype"], []).append(data)
+        if url in current:
+            now.setdefault(data["archetype"], []).append(data)
 
     if dropped:
         print(f"  Dropped {dropped} cached deck(s) from another format or era "
@@ -410,6 +418,8 @@ def build_refs_from_cache(cache, min_decks, fmt="Standard"):
         if len(decks) < min_decks:
             skipped.append((arch, len(decks)))
             continue
+        fresh = era_start is not None and len(now.get(arch, ())) >= min_decks
+        decks = now[arch] if fresh else decks
         ref = build_ref_from_decks(decks)
         if ref:
             refs[arch] = refs_store.make_entry(
@@ -417,8 +427,9 @@ def build_refs_from_cache(cache, min_decks, fmt="Standard"):
                 notes=f"Built from {len(decks)} melee.gg decklist(s)",
                 decks=len(decks),
                 source="melee-cache",
+                era=era_start if fresh else None,
             )
-            print(f"  {arch:40s} {len(ref):3d} core cards from {len(decks):4d} lists")
+            print(f"  {arch:40s} {len(ref):3d} core cards from {len(decks):4d} lists{'' if fresh else ' (any era)'}")
 
     if skipped:
         print(f"\nSkipped {len(skipped)} archetype(s) with < {min_decks} cached decks. "
@@ -669,7 +680,7 @@ def main():
     cached_ok  = sum(1 for d in cache.values() if not d.get("failed"))
     cached_err = sum(1 for d in cache.values() if d.get("failed"))
     print(f"\nCache: {cached_ok} scraped OK, {cached_err} failed, "
-          f"{len(url_map) - len(cache)} URLs not yet seen")
+          f"{sum(u not in cache for u in url_map)} of these events' lists not yet seen")
 
     # ── 3. Dry run ────────────────────────────────────────────────────────────
     if args.dry_run:
@@ -699,7 +710,13 @@ def main():
 
     # ── 5. Build refs ─────────────────────────────────────────────────────────
     print(f"\nBuilding archetype refs (min {args.min_decks} decks required)...")
-    refs = build_refs_from_cache(cache, args.min_decks)
+    # Until 4.0.0 every format's lists were judged by Standard's card pool here.
+    fmt = os.environ.get("MTG_FORMAT", "Standard").strip() or "Standard"
+    try:
+        era_start = _era.resolve_era(fmt=fmt)["start_str"]
+    except Exception:  # era_filter says so; without one, every list counts the same
+        era_start = None
+    refs = build_refs_from_cache(cache, args.min_decks, fmt=fmt, current=url_map, era_start=era_start)
 
     if not refs:
         print("No refs built — run without --rebuild-only or check cache.")

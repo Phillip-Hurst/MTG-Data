@@ -34,6 +34,7 @@ def _fd():
     """A FormatData built from the fixtures instead of the data folder."""
     fd = lab.FormatData.__new__(lab.FormatData)
     fd.prof = formats.profile("Modern")
+    fd.data_dir = "no such folder"
     fd.min_lists = 1
     fd.atomic = ATOMIC
     fd.index = cardpool.Index(ATOMIC)
@@ -73,7 +74,7 @@ def test_it_plays_deck_sims_games(small):
     us = {"cards": deck["ours"], "commander": None, "ident": deck["ident"]}
     lists = fd.pools["Bears"]["lists"]
     rows = [
-        engine.play(us, lists[random.Random(s * 7919 + 17).randrange(2)], fd.prof, s, policy="greedy", turns=10)
+        engine.play(us, lists[random.Random(s * 7919 + 17).randrange(2)], fd.prof, s, policy="greedy", turns=15)
         for s in range(12)
     ]
     assert out["results"]["as is"]["Bears"] == engine.summarise(rows, False)
@@ -128,6 +129,33 @@ def test_deck_problems_and_bad_swaps_say_what_to_fix(small):
         fd.variants(deck, ["Brainstorm -> Opt"])
     with pytest.raises(lab.LabError, match="OUT -> IN"):
         fd.variants(deck, ["Opt for Brainstorm"])
+
+
+def test_a_swap_can_move_several_copies(small):
+    """In a 60-card list one copy moves a number by a fraction of a point, so testing two or four is the normal case."""
+    fd, _deck, _ck = small
+    deck = fd.deck(DECK)
+    push = fd.index.resolve("Fatal Push")
+    have = deck["ours"].count(push)
+    label, two = fd.variants(deck, ["2 Fatal Push -> 2 Tarfire"])[1]
+    assert label == "2 Tarfire for 2 Fatal Push" and two.count(push) == have - 2
+    assert [i for i, c in enumerate(two) if c != deck["ours"][i]] == [
+        i for i, c in enumerate(deck["ours"]) if c == push
+    ][:2]  # the same slots
+    assert fd.variants(deck, ["2 Fatal Push -> Tarfire"])[1][1] == two
+    with pytest.raises(lab.LabError, match="same size"):
+        fd.variants(deck, ["2 Fatal Push -> 1 Tarfire"])
+    with pytest.raises(lab.LabError, match=f"the list has {have}"):
+        fd.variants(deck, [f"{have + 1} Fatal Push -> Tarfire"])
+
+
+def test_a_swap_cant_break_the_copy_limit(small):
+    fd, _deck, _ck = small
+    deck = fd.deck(DECK)
+    four = next(c for c in deck["ours"] if deck["ours"].count(c) == 4 and "Land" not in fd.atomic[c][0]["types"])
+    other = next(c for c in deck["ours"] if c != four and "Land" not in fd.atomic[c][0]["types"])
+    with pytest.raises(lab.LabError, match="5 copies"):
+        fd.variants(deck, [f"{other} -> {four}"])
 
 
 def test_matchups_by_name(small):
@@ -202,7 +230,7 @@ def test_the_web_page_runs_a_matchup_and_replays_a_game_over_http(small, monkeyp
         assert call("/api/deck", {"format": "Modern", "text": DECK})["ok"]
         page = urllib.request.urlopen(base + "/").read().decode()
         assert "Matchup Lab" in page
-        call("/api/run", {"format": "Modern", "deck": DECK, "swaps": ["Opt -> Fatal Push"], "opponents": ["Bears"],
+        call("/api/run", {"format": "Modern", "deck": DECK, "swaps": ["Opt -> Tarfire"], "opponents": ["Bears"],
                           "games": 10, "turns": 6, "workers": 1})
         for _ in range(300):
             r = call("/api/run")
@@ -219,3 +247,77 @@ def test_the_web_page_runs_a_matchup_and_replays_a_game_over_http(small, monkeyp
         assert rp["events"][-1]["kind"] == "end" or rp["events"][-1]["text"]
     finally:
         srv.shutdown()
+
+
+def test_a_list_checked_while_a_format_loads_doesnt_break_either(small):
+    """The engine's card table is one per process, and the page asks from several threads (2026-12-23: loading Standard
+    failed with "bad request: 'Llanowar Elves'")."""
+    fd, deck, _ck = small
+    other = {k: v for k, v in list(fd.atomic.items())[:1]}
+    wrong, stop = [], threading.Event()
+
+    def swap():
+        while not stop.is_set():
+            with lab.using(other, {}):
+                pass
+
+    t = threading.Thread(target=swap)
+    t.start()
+    try:
+        first = fd.cover(deck["ours"], deck["cmd"])
+        for _ in range(60):
+            fd.__dict__.pop("_pilots", None)
+            fd.__dict__.pop("_cover", None)
+            try:
+                fd.pilot("Bears")
+                fd.played_in_full("Bears")
+                if fd.cover(deck["ours"], deck["cmd"]) != first:
+                    wrong.append("another answer")
+            except Exception as e:
+                wrong.append(repr(e))
+    finally:
+        stop.set()
+        t.join(10)
+    assert not wrong, wrong[:3]
+
+
+def test_a_slow_first_load_happens_once_and_keeps_the_server_up(monkeypatch):
+    """Pastes during a load share it, and the idle stop never fires under an open request (2026-12-22: a 180 s
+    first load met a 180 s idle stop, and every paste started another download)."""
+    import time
+
+    from mtg_data.sim import lab_server
+
+    loads, gate = [], threading.Event()
+
+    def slow(fmt, **kw):
+        loads.append(fmt)
+        gate.wait(10)
+        return object()
+
+    monkeypatch.setattr(lab, "FormatData", slow)
+    app = lab_server.Lab()
+    got = []
+
+    def ask():
+        app.begin()
+        try:
+            got.append(app.format_data("Modern"))
+        finally:
+            app.end()
+
+    threads = [threading.Thread(target=ask) for _ in range(5)]
+    for t in threads:
+        t.start()
+    for _ in range(100):
+        if app.busy == 5 and loads:
+            break
+        time.sleep(0.02)
+    app.seen = time.time() - 1000
+    assert not app.idle(0, 180)
+    gate.set()
+    for t in threads:
+        t.join(10)
+    assert loads == ["Modern"] and len(got) == 5 and len(set(map(id, got))) == 1
+    app.seen = time.time() - 1000
+    assert app.idle(0, 180)

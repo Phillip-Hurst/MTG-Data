@@ -50,6 +50,11 @@ def _find_workspace(start_dirs):
     return None
 
 
+def find_workspace():
+    """The mtg_workspace.json in use, or None: up from the current directory, then up from the checkout."""
+    return _find_workspace([os.getcwd(), ROOT_DIR])
+
+
 def _format_meta(fmt, base_dir):
     cand = _find_workspace([os.getcwd(), base_dir])
     if not cand:

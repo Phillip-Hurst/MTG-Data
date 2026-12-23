@@ -38,6 +38,7 @@ import re
 import sys
 from datetime import date
 
+from mtg_data.core import store
 from mtg_data.core.paths import CONFIG_DIR, ROOT_DIR, resolve_data_dir, resolve_output_dir
 
 OVERRIDES_NAME = "archetype_overrides.json"
@@ -86,18 +87,13 @@ def load_overrides(data_dir):
                          "notes. Reapplied after every scrape so a rescrape can't quietly "
                          "undo a decision."),
                 "overrides": {}}
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return {"overrides": {}}
+    data = store.read(path, {})  # rulings a person made by hand: never start over because one read failed
     data.setdefault("overrides", {})
     return data
 
 
 def save_overrides(data_dir, data):
-    with open(overrides_path(data_dir), "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=1, ensure_ascii=False)
+    store.write(overrides_path(data_dir), data)
 
 
 def parse_note(text, source):
@@ -304,8 +300,7 @@ def apply_to_cache(data_dir, overrides, dry_run=False):
             entry["archetype_source"] = "human-override"
             changed += 1
     if changed and not dry_run:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(cache, f, indent=1, ensure_ascii=False)
+        store.write(path, cache)
     return changed, missing
 
 
@@ -398,8 +393,7 @@ def apply_to_classifications(data_dir, overrides, dry_run=False):
                 entry["status"] = "human-override"
                 changed += 1
     if changed and not dry_run:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(cls, f, indent=1, ensure_ascii=False)
+        store.write(path, cls)
     return changed
 
 

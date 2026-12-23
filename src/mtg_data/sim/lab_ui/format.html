@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Format</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="format.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icon.svg" alt="" width="22" height="22"><a href="index.html">Matchup Lab</a><a href="format.html" class="here" aria-current="page">Format</a></div>
+  <div class="fmt"><label for="format">Format</label><select id="format"></select></div>
+  <div class="fmt"><label for="window">Results</label><select id="window"></select></div>
+  <div class="fmt"><label for="level">From</label>
+    <select id="level"><option value="all">Paper and MTGO</option><option value="paper">Paper only</option>
+      <option value="top">Paper, pro and major only</option><option value="mtgo">MTGO only</option></select></div>
+  <button type="button" class="ghost csv" id="csv">Export CSV</button>
+</header>
+
+<main class="fv">
+  <section class="fresh" id="fresh" aria-live="polite"></section>
+  <nav class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="decks" class="on">Decks</button>
+    <button type="button" role="tab" data-tab="matchups">Matchups</button>
+    <button type="button" role="tab" data-tab="cards">Cards</button>
+    <button type="button" role="tab" data-tab="field">What to play</button>
+    <button type="button" role="tab" data-tab="plan">Test plan</button>
+    <button type="button" role="tab" data-tab="events">Events</button>
+  </nav>
+  <div class="tab on" id="tab-decks"></div>
+  <div class="tab" id="tab-matchups"></div>
+  <div class="tab" id="tab-cards"></div>
+  <div class="tab" id="tab-field"></div>
+  <div class="tab" id="tab-plan"></div>
+  <div class="tab" id="tab-events"></div>
+</main>
+<aside class="drawer hidden" id="drawer" aria-label="Deck details"></aside>
+<div class="toast hidden" id="toast" role="alert"></div>
+<script src="format.js"></script>
+</body>
+</html>

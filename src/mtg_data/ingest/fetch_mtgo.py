@@ -4,10 +4,11 @@ fetch_mtgo.py — pull MTGO results from MTGO.com directly, with MTGGoldfish fal
 
 The format defaults to Standard; change it in mtg_config.json or with --format.
 
-Primary source: https://www.mtgo.com/en/mtgo/decklists
-  Scrapes anything tagged with the target format (Challenges, League 5-0 dumps, etc.)
+Primary source: https://www.mtgo.com/decklists, over plain HTTP (fetch_mtgo_json.py)
+  Everything listed under the target format (Challenges, League 5-0 dumps, etc.)
 
-Fallback: MTGGoldfish tournament search (used if MTGO.com returns nothing)
+Fallbacks, in order, each only when the one before returned nothing:
+  the same site in a browser, then the MTGGoldfish tournament search
 
 Outputs (Standard keeps existing names for backward compat):
   mtgo_5-0_latest.json        — most recent 5-0 / league decks
@@ -24,9 +25,10 @@ Usage:
   python mtg.py fetch-mtgo --format Modern  # override format for this run
   python mtg.py fetch-mtgo --dry-run        # show URLs to fetch without writing
   python mtg.py fetch-mtgo --since 2026-04-24  # limit to events after date
+  python mtg.py fetch-mtgo --browser        # skip the plain fetch and open a browser
   python mtg.py fetch-mtgo --goldfish       # force MTGGoldfish fallback only
 
-Deps: playwright (already installed for melee_scraper)
+Deps: none for the plain fetch; playwright for the two fallbacks
 """
 
 import argparse
@@ -37,9 +39,14 @@ import re
 import sys
 from datetime import datetime, timedelta
 
-from playwright.sync_api import TimeoutError as PWTimeout
-from playwright.sync_api import sync_playwright
+try:
+    from playwright.sync_api import TimeoutError as PWTimeout
+    from playwright.sync_api import sync_playwright
+except ImportError:  # only the browser fallbacks need it
+    PWTimeout, sync_playwright = TimeoutError, None
 
+from mtg_data.core import cardnames, store
+from mtg_data.core import events as event_index
 from mtg_data.core.paths import (
     CONFIG_DIR,
     ROOT_DIR,
@@ -48,6 +55,7 @@ from mtg_data.core.paths import (
     resolve_data_dir,
     resolve_output_dir,
 )
+from mtg_data.ingest import fetch_mtgo_json
 from mtg_data.ingest.browser import launch as launch_browser
 
 # Scheduled-task console is cp1252; unicode in prints can crash it.
@@ -90,6 +98,7 @@ def parse_args():
     p.add_argument("--since", default=None, help="YYYY-MM-DD cutoff date")
     p.add_argument("--until", default=None,
                    help="YYYY-MM-DD: skip events after this, to run a long pull in chunks")
+    p.add_argument("--browser", action="store_true", help="Skip the plain HTTP fetch and open a browser")
     p.add_argument("--goldfish", action="store_true", help="Skip MTGO.com and use MTGGoldfish only")
     p.add_argument("--debug-cards", action="store_true",
                    help="Dump raw innerHTML of the first .decklist element to debug_deck.html "
@@ -124,6 +133,7 @@ def _name_to_slug(name):
 
 
 URL_SLUG = "standard"   # set in main(): "duel-commander", "modern", ...
+SITE_ANSWERED = False    # a listing page showed at least one event, of any format
 DAYS_WINDOW = 45         # set in main() from mtgo_days_window in the config
 
 
@@ -161,7 +171,7 @@ def fetch_mtgo_site_events(page, since_date=None):
     return events
 
 
-def _fetch_mtgo_listing(page, listing_url, since_date=None):
+def _fetch_mtgo_listing(page, listing_url, since_date=None, retry=True):
     """
     Scrape mtgo.com/decklists?filter=Standard for Standard events.
 
@@ -206,6 +216,17 @@ def _fetch_mtgo_listing(page, listing_url, since_date=None):
         except PWTimeout:
             pass
         anchors = page.evaluate(eval_script, URL_SLUG)
+
+    # Every listing carries every format's events, so a page with none at all didn't load. That looks the
+    # same as a quiet month unless it is counted (2026-12-23: one timeout, "0 new entries", exit 0).
+    global SITE_ANSWERED
+    any_format = page.evaluate("""() => document.querySelectorAll('a[href*="/decklist/"]').length""")
+    if any_format:
+        SITE_ANSWERED = True
+    elif retry:
+        print("  The listing came back empty; loading it once more")
+        page.wait_for_timeout(5000)
+        return _fetch_mtgo_listing(page, listing_url, since_date, retry=False)
 
     print(f"  {URL_SLUG} anchor tags found: {len(anchors)}")
     for a in anchors[:6]:
@@ -665,21 +686,17 @@ def merge_event_store(filepath, new_events, days_window=None):
     events does NOT wipe previously-stored data. Events older than days_window
     are pruned. Returns the merged list that was written.
     """
-    existing = {}
-    if os.path.exists(filepath):
-        try:
-            with open(filepath, encoding="utf-8") as f:
-                for evt in json.load(f):
-                    if isinstance(evt, dict) and evt.get("url"):
-                        existing[evt["url"]] = evt
-        except Exception as e:
-            print(f"  ! {os.path.basename(filepath)} unreadable ({e}); starting a fresh store.")
+    existing = {evt["url"]: evt for evt in store.read(filepath, []) if isinstance(evt, dict) and evt.get("url")}
 
     # New events override (updated card data etc.)
     for evt in new_events:
         url = evt.get("url", "")
         if url:
             existing[url] = evt
+
+    for evt in existing.values():
+        for d in evt.get("decks", []):
+            cardnames.deck(d)
 
     # Prune events older than days_window
     if days_window is None:
@@ -690,8 +707,7 @@ def merge_event_store(filepath, new_events, days_window=None):
                     if evt.get("date", "9999-12-31") >= cutoff}
 
     merged = sorted(existing.values(), key=lambda e: e.get("date", ""), reverse=True)
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(merged, f, indent=2)
+    store.write(filepath, merged, indent=2)
     kept = len(existing)
     added = len(new_events)
     print(f"  Event store {os.path.basename(filepath)}: {added} new/updated, {kept} total kept")
@@ -806,6 +822,33 @@ def main():
     global URL_SLUG, DAYS_WINDOW
     URL_SLUG = re.sub(r"[^a-z0-9]+", "-", fmt_slug).strip("-")
     DAYS_WINDOW = int(config.get("mtgo_days_window", 45))
+
+    # The plain fetch first: no browser to install, start or time out (the headless one gave up on a slow
+    # mtgo.com on 2026-12-21 and again on 12-23, and the run called it a quiet week).
+    if not (args.goldfish or args.browser or args.debug_cards):
+        argv = ["fetch-mtgo-json", "--format", fmt]
+        argv += [x for flag, v in (("--since", args.since), ("--until", args.until)) if v for x in (flag, v)]
+        if args.dry_run:
+            print("Dry run: would run " + " ".join(argv))
+            return
+        before, sys.argv = sys.argv, argv
+        try:
+            code = fetch_mtgo_json.main()
+        except SystemExit as e:
+            code = e.code
+        finally:
+            sys.argv = before
+        if not code:
+            return
+        if isinstance(code, str):
+            print(code)
+        if URL_SLUG in fetch_mtgo_json.COMMANDER_FORMATS:
+            # The browser fetcher can't read the command zone, so its lists would land in the pool with no commander.
+            sys.exit(1)
+        print("\nThe plain fetch came back with nothing. Trying the same site in a browser.")
+
+    if sync_playwright is None:
+        sys.exit("The browser fallback needs Playwright: pip install playwright, then playwright install chromium.")
 
     # Route data + output to this format's folder (env var, else workspace
     # manifest, else script dir) so a by-hand run sorts correctly.
@@ -969,6 +1012,15 @@ def main():
 
     sources_used = set(e.get("source", "mtgo.com") for e in challenge_data + dump_data)
     print(f"\nDone. {len(all_new_decks)} new deck entries logged. Sources: {', '.join(sources_used)}")
+
+    read = len(challenge_data) + len(dump_data)
+    if read or SITE_ANSWERED:
+        what = f"{read} event{'' if read == 1 else 's'} read" if read else f"no {fmt} events listed"
+        event_index.note_status(DATA_DIR, "mtgo.com", True, what, read)
+    else:
+        event_index.note_status(DATA_DIR, "mtgo.com", False, "neither mtgo.com nor MTGGoldfish listed any events", 0)
+        print("  ! Nothing answered: this run read no events from either site.")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

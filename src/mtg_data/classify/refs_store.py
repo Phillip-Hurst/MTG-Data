@@ -51,11 +51,12 @@ A label absent from the incoming set is always kept. Retiring one is a
 deliberate act: pass `drop=[...]`, or `replace=True` for a full reset, which
 takes a backup first.
 """
-import json
 import os
 import re
 import shutil
 from datetime import date
+
+from mtg_data.core import cardnames, store
 
 SCHEMA_VERSION = 2
 
@@ -213,8 +214,10 @@ def discriminators(decks_a, decks_b, min_share=0.55, max_other=0.08, limit=8):
     return [c for _, c in only_a[:limit]], [c for _, c in only_b[:limit]]
 
 
-def make_entry(mainboard, notes=None, decks=None, source=None, pinned=False, when=None):
-    """Build a well-formed entry. Callers should use this rather than a bare dict."""
+def make_entry(mainboard, notes=None, decks=None, source=None, pinned=False, when=None, era=None):
+    """Build a well-formed entry. Callers should use this rather than a bare dict.
+
+    era: the start date of the era every list behind it was played in, when that's known."""
     e = {"mainboard": mainboard}
     if notes:
         e["notes"] = notes
@@ -222,6 +225,8 @@ def make_entry(mainboard, notes=None, decks=None, source=None, pinned=False, whe
     if source:
         e["source"] = source
     e["updated"] = (when or date.today()).isoformat()
+    if era:
+        e["era"] = era
     if pinned:
         e["pinned"] = True
     return e
@@ -241,16 +246,15 @@ def _normalise(label, entry, source, when):
 
 def load_doc(path):
     """The whole document, with `archetypes` guaranteed present."""
-    doc = {}
-    if os.path.exists(path):
-        try:
-            with open(path, encoding="utf-8") as f:
-                doc = json.load(f)
-        except (OSError, ValueError):
-            doc = {}
+    doc = store.read(path, {})
     if not isinstance(doc, dict):
         doc = {}
-    doc.setdefault("archetypes", {})
+    for entry in doc.setdefault("archetypes", {}).values():
+        if isinstance(entry, dict) and isinstance(entry.get("mainboard"), dict):  # one built before 4.0.0 may need it
+            entry["mainboard"] = cardnames.board(entry["mainboard"])
+            for gate in ("requires", "excludes"):
+                if entry.get(gate):
+                    entry[gate] = [cardnames.paper(c) for c in entry[gate]]
     return doc
 
 
@@ -266,6 +270,11 @@ def merge(existing, incoming, source=None, when=None, drop=()):
     Returns (merged, report). The report lists label names under `added`,
     `updated`, `kept_richer`, `kept_pinned` and `dropped`, so a caller can show
     the dataset growing instead of printing one opaque total.
+
+    A reference built from a later era's lists wins whatever it rests on; within
+    one era, the one with more lists does. Counting lists alone froze every
+    reference at the set it had the most of: in December 2026 the classifier was
+    matching Star Trek decks against October's.
     """
     when = when or date.today()
     merged = {}
@@ -291,9 +300,12 @@ def merge(existing, incoming, source=None, when=None, drop=()):
             report["added"].append(label)
         elif cur.get("pinned"):
             report["kept_pinned"].append(label)
-        elif _infer_decks(cand) >= _infer_decks(cur):
-            if cur.get("pinned"):
-                cand["pinned"] = True
+        elif (cand.get("era") or "", _infer_decks(cand)) >= (cur.get("era") or "", _infer_decks(cur)):
+            # A gate is a person's ruling on what the deck must or can't play. It stays unless the new list breaks
+            # it, which is what a rotation does: a deck held to a card that's gone could never match again.
+            for gate in ("requires", "excludes"):
+                if cur.get(gate) and not cand.get(gate) and eligible(cand["mainboard"], {gate: cur[gate]}):
+                    cand[gate] = cur[gate]
             merged[label] = cand
             report["updated"].append(label)
         else:
@@ -318,8 +330,8 @@ def merge(existing, incoming, source=None, when=None, drop=()):
 def format_report(report, total, decks_total=None):
     """One block of human-readable lines. Empty categories stay quiet."""
     lines = []
-    order = [("added", "added"), ("updated", "updated with more decks"),
-             ("kept_richer", "kept (existing rests on more decks)"),
+    order = [("added", "added"), ("updated", "updated with more decks, or newer ones"),
+             ("kept_richer", "kept (existing rests on more decks, or newer ones)"),
              ("kept_pinned", "kept (pinned)"),
              ("untouched", "untouched (this run rebuilt nothing for them)"),
              ("dropped", "dropped"), ("replaced", "DISCARDED by --replace"),
@@ -379,10 +391,7 @@ def save(path, incoming, *, source=None, replace=False, drop=(), note=None,
     if source:
         doc["_last_write"] = {"source": source, "date": when.isoformat()}
 
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=2, ensure_ascii=False)
-    os.replace(tmp, path)
+    store.write(path, doc, indent=2)
 
     if not quiet:
         behind = sum(_infer_decks(e) for e in merged.values())

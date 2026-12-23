@@ -45,6 +45,8 @@ STAGES = {
          "Pull YouTube transcripts for coverage, deck techs and VODs"),
     ],
     "quality": [
+        ("status", "mtg_data.quality.status",
+         "Is this install working, and is each format's data fresh enough to quote?"),
         ("era", "mtg_data.core.era",
          "Print the current format era: where results stop being comparable"),
         ("validate-events", "mtg_data.quality.validate_events",
@@ -73,6 +75,10 @@ STAGES = {
          "Stamp archetype notes with the era that just ended"),
     ],
     "analyze": [
+        ("format-view", "mtg_data.analyze.format_view",
+         "Share, win rates, matchups and top finishes, with how sure each number is; --csv exports"),
+        ("card-use", "mtg_data.analyze.card_use",
+         "Which cards the format plays, main and side, and which are rising or falling"),
         ("winrate-analysis", "mtg_data.analyze.winrate_analysis",
          "Win rates per archetype over the validated pool"),
         ("matchup-matrix", "mtg_data.analyze.matchup_matrix",
@@ -89,6 +95,8 @@ STAGES = {
          "Play your list against the format's top decks, or goldfish it"),
         ("matchup-lab", "mtg_data.sim.matchup_lab",
          "A window for deck-sim runs: pick format, list, matchups and games; resumable"),
+        ("sim-check", "mtg_data.sim.sim_check",
+         "Play the format's decks against each other and compare with real match results"),
         ("card-audit", "mtg_data.sim.card_audit",
          "Every hand-coded card with its oracle text, and whether its Forge script could replace it"),
         ("card-census", "mtg_data.sim.card_census",

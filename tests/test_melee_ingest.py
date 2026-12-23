@@ -1,4 +1,4 @@
-"""melee.gg ingest: paging, list-row parsing, and event names.
+"""melee.gg ingest: paging, finding events, and event names.
 
 Each test pins a failure found on 2026-10-28, when a run that exited 0 had
 discovered only the last 8 days of events, missed the Hartford Spotlight and
@@ -6,9 +6,15 @@ Arena Championship 13, and quarantined six Hartford RCQs as demo events.
 Fixture ids are fake (9999xx) and names are placeholders where they can be.
 """
 
-from datetime import datetime, timedelta
+import base64
+import json
+from datetime import datetime
 
-from mtg_data.ingest import fetch_melee as fm
+import pytest
+
+from mtg_data.core import events
+from mtg_data.ingest import melee_scraper
+from mtg_data.ingest import melee_search as ms
 from mtg_data.ingest.melee_scraper import pick_event_name
 from mtg_data.ingest.paging import row_key, set_paging
 from mtg_data.quality import validate_events as ve
@@ -44,114 +50,140 @@ def test_body_without_a_window_gets_one():
     assert set_paging("", 0, 50) == "draw=1&start=0&length=50"
 
 
-class _RepeatingPage:
-    """A melee that ignores the paging window: page 1, every time."""
-
-    def __init__(self, rows, total):
-        self.rows, self.total, self.calls = rows, total, 0
-
-    def evaluate(self, _js, _args):
-        self.calls += 1
-        return {"data": list(self.rows), "recordsTotal": self.total}
-
-
-def test_list_paging_stops_on_a_repeated_page(capsys):
-    rows = [{"id": 999900 + i, "name": f"Placeholder {i}"} for i in range(25)]
-    page = _RepeatingPage(rows, total=1192)
-    got = fm._paginate_list_api(page, "https://example.invalid/list", NESTED_BODY)
-    assert len(got) == 25, "the same page must not be counted 48 times"
-    assert page.calls == 1 + fm.LIST_STALE_PAGES
-    assert "Discovery is incomplete" in capsys.readouterr().out
-
-
-class _OneTiedPage:
-    """Page 2 repeats page 1 (an unstable sort), then page 3 is new."""
-
-    def __init__(self):
-        self.pages = [
-            [{"id": 999950 + i} for i in range(25)],
-            [{"id": 999950 + i} for i in range(25)],
-            [{"id": 999980 + i} for i in range(10)],
-        ]
-        self.calls = 0
-
-    def evaluate(self, _js, _args):
-        page = self.pages[min(self.calls, len(self.pages) - 1)]
-        self.calls += 1
-        return {"data": page, "recordsTotal": 60}
-
-
-def test_list_paging_survives_one_repeated_page():
-    got = fm._paginate_list_api(_OneTiedPage(), "https://example.invalid/list", NESTED_BODY)
-    assert len(got) == 35, "one repeated page must not end discovery"
-
-
-class _ShuffledWalks:
-    """Walk 1 sees A, A, B (C hidden by the unstable sort); walk 2 sees A, C, B."""
-
-    def __init__(self):
-        a = [{"id": 999700 + i} for i in range(25)]
-        b = [{"id": 999750 + i} for i in range(25)]
-        c = [{"id": 999800 + i} for i in range(25)]
-        self.sequence = [a, a, b, a, c, b]
-        self.calls = 0
-
-    def evaluate(self, _js, _args):
-        page = self.sequence[min(self.calls, len(self.sequence) - 1)]
-        self.calls += 1
-        return {"data": page, "recordsTotal": 75}
-
-
-def test_list_is_walked_again_until_nothing_new(capsys):
-    got = fm._paginate_list_api(_ShuffledWalks(), "https://example.invalid/list", NESTED_BODY)
-    assert len(got) == 75, "a second pass must recover rows the first walk never saw"
-    assert "NOTE" not in capsys.readouterr().out
-
-
 def test_row_key_uses_whole_row_when_told_to():
     a = {"RoundId": 1, "Rank": 1}
     b = {"RoundId": 1, "Rank": 2}
     assert row_key(a, keys=()) != row_key(b, keys=())
 
 
-# ── list rows ─────────────────────────────────────────────────────────────────
+# ── discovery: the Find Events cards (4.0.0) ──────────────────────────────────
 
-def _camel_row(tid, days_ago, players=50, fmt="Standard", status="Ended"):
-    start = (datetime.now() - timedelta(days=days_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return {"id": tid, "name": f"Placeholder Event {tid}", "startDate": start,
-            "formatString": fmt, "status": status, "enrolledPlayerCount": players}
-
-
-def _extract(rows, cutoff_days=30):
-    cutoff = datetime.now() - timedelta(days=cutoff_days)
-    undated = []
-    found, _ = fm._extract_from_api([{"url": "x", "data": {"data": rows}}],
-                                    None, cutoff, [], set(), undated=undated)
-    return found, undated
+CARD = """Ended
+11/21/2026 4:30 AM EST
+Placeholder Cup
+Placeholder Store
+Free \u2022 1,047 Enrolled Players
+Standard
+Magic: The Gathering
+Tabletop"""
+CUT = datetime(2026, 11, 10)
 
 
-def test_camelcase_rows_are_dated_and_admitted():
-    found, undated = _extract([_camel_row(999901, 3)])
-    assert undated == []
-    assert [f[0] for f in found] == ["999901"]
-    assert found[0][1] == "Placeholder Event 999901"
+def _card(tid=999901, text=CARD, **swap):
+    for a, b in swap.values():
+        text = text.replace(a, b)
+    return ms.parse_card(f"https://melee.gg/Tournament/View/{tid}", text)
 
 
-def test_camelcase_player_count_gates_small_events():
-    found, _ = _extract([_camel_row(999902, 3, players=12)])
-    assert found == []
+def _why(card, fmt="Standard"):
+    return ms.admit(card, CUT, fmt, 30, today="2026-12-23")
 
 
-def test_camelcase_format_gates_other_formats():
-    found, _ = _extract([_camel_row(999903, 3, fmt="Modern")])
-    assert found == []
+def test_a_card_is_read_as_a_visitor_sees_it():
+    c = _card()
+    assert (c["id"], c["name"], c["date"], c["players"]) == ("999901", "Placeholder Cup", "2026-11-21", 1047)
+    assert c["organizer"] == "Placeholder Store" and "Standard" in c["tags"] and _why(c) == ""
 
 
-def test_row_with_no_date_still_fails_closed():
-    row = _camel_row(999904, 3)
-    del row["startDate"]
-    found, undated = _extract([row])
-    assert found == [] and undated == [("999904", "Placeholder Event 999904")]
+def test_an_event_with_no_readable_date_is_left_out_and_named():
+    """The 2026-08-27 failure: undated rows walked past the window check and into the pool."""
+    assert _why(_card(a=("11/21/2026 4:30 AM EST\n", ""))) == "undated"
+    assert _why(_card(a=("11/21/2026", "99/99/2026"))) == "undated"
+
+
+def test_events_outside_the_window_unfinished_small_or_of_another_format_stay_out():
+    assert _why(_card(a=("11/21/2026", "11/09/2026"))) == "before the window"
+    assert _why(_card(a=("11/21/2026", "11/10/2026"))) == ""
+    assert _why(_card(a=("11/21/2026", "12/24/2026"))) == "not finished"
+    assert _why(_card(a=("Ended", "In Progress"))) == "not finished"
+    assert _why(_card(a=("1,047", "12"))) == "too small"
+    assert _why(_card(a=("Standard", "Modern"))) == "another format"  # the game tag alone let a Modern event in once
+    assert _why(_card(a=("\nStandard\nMagic: The Gathering\nTabletop", ""))) == ""  # untagged: the validator judges it
+
+
+def test_the_search_address_carries_its_filters():
+    q = ms.search_url("Duel Commander").split("?q=")[1]
+    got = json.loads(base64.urlsafe_b64decode(q + "=" * (-len(q) % 4)))
+    assert got["formats"] == ["Duel Commander"] and got["filters"] == ["Past"] and got["game"] == "MagicTheGathering"
+
+
+class _SearchPage:
+    """The search page as walk() uses it: pages of cards behind a Show more link."""
+
+    def __init__(self, pages, status=200):
+        self.pages, self.shown, self.status = pages, 1, status
+
+    def goto(self, url, **_kw):
+        return type("R", (), {"status": self.status})()
+
+    def wait_for_selector(self, _sel, timeout=0, state=None):
+        if not self.pages:
+            raise TimeoutError
+
+    def eval_on_selector_all(self, _sel, _js):
+        return [c for p in self.pages[: self.shown] for c in p]
+
+    def wait_for_function(self, _js, arg=None, timeout=0):
+        pass
+
+    def locator(self, sel):
+        page = self
+
+        class L:
+            first = property(lambda s: s)
+
+            def count(s):
+                return sum(map(len, page.pages[: page.shown])) if sel == ms.CARD else int(page.shown < len(page.pages))
+
+            def is_visible(s):
+                return sel != ms.COOKIES  # no notice up
+
+            def click(s):
+                page.shown += 1
+
+        return L()
+
+
+def _pages(dates):
+    url = "https://melee.gg/Tournament/View/{}"
+    return [[(url.format(1000 + i), CARD.replace("11/21/2026", d))] for i, d in enumerate(dates)]
+
+
+def test_the_walk_goes_past_an_old_event_because_the_list_isnt_in_order(monkeypatch):
+    monkeypatch.setattr(ms, "PAUSE", 0)
+    page = _SearchPage(_pages(["12/20/2026", "09/10/2026", "12/13/2026"] + ["10/01/2026"] * 30))
+    seen = ms.walk(page, "Standard", CUT, log=lambda m: None)
+    assert "1002" in seen, "an in-window event behind an old one was missed"
+    assert len(seen) == 3 + ms.PAGES_PAST, "and the walk stops once a run of pages holds nothing newer"
+
+
+def test_a_page_with_no_cards_is_a_broken_scrape_and_says_so():
+    """melee retired its old address in late November 2026: eight runs found 0 events before anyone looked."""
+    with pytest.raises(ms.SearchChanged, match="400"):
+        ms.walk(_SearchPage(_pages(["12/20/2026"]), status=400), "Standard", CUT, log=lambda m: None)
+    with pytest.raises(ms.SearchChanged, match="no event cards"):
+        ms.walk(_SearchPage([]), "Standard", CUT, log=lambda m: None)
+
+
+def test_the_event_index_keeps_what_a_later_run_doesnt_see(tmp_path):
+    events.record(str(tmp_path), "Standard", {"1": {"name": "A", "date": "2026-11-21", "players": 40}})
+    events.record(str(tmp_path), "Standard", {"1": {"name": "A Cup", "date": None}, "2": {"name": "B"}})
+    got = events.load(str(tmp_path), "Standard")
+    assert got["1"] == {"name": "A Cup", "date": "2026-11-21", "players": 40} and "2" in got
+
+
+def test_a_failed_fetch_is_remembered_beside_the_data(tmp_path):
+    events.note_status(str(tmp_path), "melee.gg", True, "3 event(s) found", 3)
+    good = events.load_status(str(tmp_path))["melee.gg"]["last_ok"]
+    events.note_status(str(tmp_path), "melee.gg", False, "melee.gg answered 400")
+    now = events.load_status(str(tmp_path))["melee.gg"]
+    assert not now["ok"] and now["last_ok"] == good and "400" in now["detail"]
+
+
+def test_the_event_page_gives_its_date_and_size():
+    text = "11/21/2026 4:30 AM EST\nPlaceholder Cup\nFormat: Standard | Ended | 47 of 48 Enrolled Players\n"
+    assert melee_scraper.page_facts(text) == {"date": "2026-11-21", "players": 47}
+    assert melee_scraper.page_facts("nothing here") == {}
 
 
 # ── event names ───────────────────────────────────────────────────────────────
@@ -204,3 +236,22 @@ def test_heading_name_is_flagged_not_quarantined():
     rec = ve.validate_event("999908", "How it works", [], {}, None, set())
     assert rec["verdict"] != "off-format"
     assert rec.get("name_is_heading") is True
+
+
+def test_an_event_already_read_to_the_end_is_not_scraped_again(tmp_path):
+    import os
+    from datetime import datetime
+
+    pytest.importorskip("playwright")
+    from mtg_data.ingest.fetch_melee import on_file
+
+    def scraped(tid, when, suffix=""):
+        f = tmp_path / f"melee_standard_{tid}_pairings{suffix}.csv"
+        f.write_text("x", encoding="utf-8")
+        os.utime(f, (datetime.fromisoformat(when).timestamp(),) * 2)
+
+    scraped("1", "2026-12-20T10:00")
+    scraped("2", "2026-12-13T10:00")  # the second day of a two-day event
+    scraped("3", "2026-12-20T10:00", ".quarantined")
+    events = [(t, "Placeholder Open", "2026-12-12") for t in ("1", "2", "3", "4")]
+    assert on_file(str(tmp_path), "Standard", events) == {"1", "3"}

@@ -36,6 +36,7 @@ import sys
 
 from mtg_data.classify import refs_store
 from mtg_data.core import era as mtg_era
+from mtg_data.core import store
 from mtg_data.core.paths import CONFIG_DIR, ROOT_DIR, resolve_data_dir
 from mtg_data.core.stats import normalize
 from mtg_data.ingest import build_card_pool
@@ -260,8 +261,7 @@ def main():
                         backup_name="archetype_refs.pre-alias.json", quiet=True)
         doc = refs_store.load_doc(path)
         doc["_aliases_applied"] = True
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(doc, f, indent=2, ensure_ascii=False)
+        store.write(path, doc, indent=2)
         print("Written. Previous version kept at archetype_refs.pre-alias.json.")
         print("Re-run python mtg.py classify-decks --rerun so live decks pick up the merged names.")
         return 0

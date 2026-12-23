@@ -1,5 +1,5 @@
 """
-3.2.0 framework: hand-coded cards are registered and checked against their text (card-audit), Scry and
+4.0.0 framework: hand-coded cards are registered and checked against their text (card-audit), Scry and
 Surveil are read from Forge's scripts so Preordain and Consider play as written, and a player chooses a
 posture each turn (strategy.py) under a playstyle that can differ per matchup.
 
@@ -155,18 +155,18 @@ def test_a_sweeper_against_the_creature_deck_means_control():
     opp.lib = _cards(*(["Grizzly Bears"] * 20 + ["Counterspell"] * 10))
     opp.board = [_bf("Grizzly Bears"), _bf("Grizzly Bears")]
     assert strategy.posture(g, P, "control") == "control"
-    assert strategy.posture(g, P, "greedy") == "develop"
+    assert strategy.posture(g, P, "aggro") == "race"
     assert strategy.sweeper_kills(P, engine.card_for("Grizzly Bears", "G"))
     opp.lib = _cards(*(["Counterspell"] * 30))  # not the creature deck: no reason to sandbag
     opp.board = []
-    assert strategy.posture(g, P, "control") == "develop"
+    assert strategy.posture(g, P, "control") == "defend"
 
 
-def test_adaptive_survives_first_when_their_board_kills_us_soon():
+def test_midrange_survives_first_when_their_board_kills_us_soon():
     g = _game()
     g.us.life = 4
     g.op.board = [_bf("Grizzly Bears"), _bf("Grizzly Bears")]
-    assert strategy.posture(g, g.us, "adaptive") == "survive"
+    assert strategy.posture(g, g.us, "midrange") == "survive"
 
 
 def test_control_waits_for_the_two_for_one():
@@ -220,9 +220,9 @@ def test_each_matchup_plays_its_own_playstyle_and_reuses_the_rest(monkeypatch, t
     fd = _fd()
     deck = fd.deck(DECK)
     st = fd.state(deck, fd.variants(deck), ["Bears", "Burn"], "greedy", policies={"Bears": "control"})
-    assert st["policies"] == {"Bears": "control", "Burn": "greedy"}
+    assert st["policies"] == {"Bears": "control-tapout", "Burn": "aggro-tapout"}  # names from 3.2 still work
     out = lab.run(st, 8, workers=1, checkpoints=str(tmp_path))
-    assert out["results"]["as is"]["Bears"]["turns in posture develop"] is not None
+    assert out["results"]["as is"]["Burn"]["turns in posture race"] is not None
     st2 = fd.state(deck, fd.variants(deck), ["Bears", "Burn"], "greedy", policies={"Bears": "adaptive"})
     again = lab.run(st2, 8, workers=1, checkpoints=str(tmp_path))
     assert (again["resumed"], again["games_played"]) == (8, 8)  # Burn kept its games; Bears replayed
@@ -249,7 +249,8 @@ def test_whoever_kills_first_is_the_beatdown():
         g.token(P, 3, 3)
     g.token(Q, 1, 1)
     assert strategy.role(g, P) == "beatdown" and strategy.role(g, Q) == "control"
-    assert strategy.posture(g, P, "adaptive") == "race"
+    assert strategy.posture(g, P, "midrange") == "race"
+    assert strategy.posture(g, P, "control") != "race"  # control never takes the beatdown role
 
 
 def test_defending_keeps_a_creature_home_when_attacking_lets_damage_through():
@@ -264,3 +265,99 @@ def test_defending_keeps_a_creature_home_when_attacking_lets_damage_through():
     assert g.needed_home(P, [], P.board[0])  # their 2/2 gets in if ours attacks
     P.posture = "race"
     assert not g.needed_home(P, [], P.board[0])
+
+
+# ---------------------------------------------------------------- 4.0.0: position and pacing
+
+
+def test_playstyles_are_position_and_pacing_and_old_names_map():
+    assert len(strategy.PLAYSTYLES) == 9
+    assert strategy.playstyle("greedy") == strategy.DEFAULT == "aggro-tapout"
+    assert strategy.playstyle("plan") == "aggro-adaptive"
+    assert strategy.label("midrange-cautious") == "Midrange, Cautious"
+    with pytest.raises(ValueError, match="playstyle"):
+        strategy.playstyle("sideways")
+
+
+def _cautious(hand, lands, position="control"):
+    """A cautious game on turn 3 with untapped Islands and Swamps, against a deck of Grizzly Bears."""
+    deck = {"cards": ["Island"] * 60, "commander": None, "ident": "UBRG"}
+    g = engine.Game(deck, dict(deck), formats.profile("Modern"), 0, policy=f"{position}-cautious")
+    P, opp = g.us, g.op
+    P.turn, opp.turn, P.posture = 3, 3, strategy.posture(g, P, position)
+    P.lands = [_land(n, c) for n, c in lands]
+    P.hand = _cards(*hand)
+    opp.lib = _cards(*(["Murktide Regent"] * 30))
+    return g, P, opp
+
+
+U, B = ("Island", "U"), ("Swamp", "B")
+
+
+def test_a_threat_waits_for_an_answer_behind_it_and_then_goes_down_with_one_up():
+    name = "Malcolm, Alluring Scoundrel"
+    g, P, opp = _cautious([name, "Counterspell"], [U, U, B])
+    threat, srcs = P.hand[0], P.sources()
+    cost = len(engine.castable(P, threat, srcs)[0])
+    assert g.keep_answer_up(P, opp, [threat], srcs, False) == []  # three mana: it can't have both
+    P.lands += [_land() for _ in range(cost + 2 - 3)]
+    assert g.keep_answer_up(P, opp, [threat], P.sources(), False) == [threat]
+
+
+def test_a_threat_waits_two_turns_at_most():
+    g, P, opp = _cautious(["Malcolm, Alluring Scoundrel", "Counterspell"], [U, U, B])
+    threat, seen = P.hand[0], []
+    for P.turn in (3, 4, 5):
+        g.keep_answer_up(P, opp, [threat], P.sources(), True)  # main phase 1 and 2 count once
+        seen.append(bool(g.keep_answer_up(P, opp, [threat], P.sources(), False)))
+    assert seen == [False, False, True]
+
+
+def test_instant_removal_is_an_answer_only_when_it_kills_something_they_play():
+    g, P, opp = _cautious(["Fatal Push", "Counterspell"], [U, B])
+    push = P.hand[0]
+    assert push["instant"] and "removal" in push["roles"]
+    opp.lib = _cards(*(["Counterspell"] * 30))
+    assert not g.answers(P, opp, push)  # no creatures: nothing to hold it for
+    g.kill_memo.clear()
+    opp.lib = _cards(*(["Malcolm, Alluring Scoundrel"] * 30))
+    assert g.answers(P, opp, push)
+    assert g.answers(P, opp, P.hand[1])  # a counterspell always is
+
+
+def test_removal_alone_makes_a_threat_wait():
+    g, P, opp = _cautious(["Malcolm, Alluring Scoundrel", "Fatal Push"], [U, B])
+    opp.lib = _cards(*(["Malcolm, Alluring Scoundrel"] * 30))
+    threat = P.hand[0]
+    assert engine.castable(P, threat, P.sources())
+    assert g.keep_answer_up(P, opp, [threat], P.sources(), False) == []
+    P.hand = [threat]  # nothing to hold: tap out
+    assert g.keep_answer_up(P, opp, [threat], P.sources(), False) == [threat]
+
+
+def test_the_swamp_pays_the_generic_cost_when_counterspell_needs_the_islands():
+    g, P, opp = _cautious(["Malcolm, Alluring Scoundrel", "Counterspell"], [U, U, B, U])  # {1}{U}, then {U}{U}
+    threat = P.hand[0]
+    assert g.keep_answer_up(P, opp, [threat], P.sources(), False) == [threat]
+    left, ok = g.cast(P, threat, P.sources(), opp, prefer=g.saver(P, opp, threat, P.sources()))
+    assert ok and g.mana_only(P, P.hand[0], left) is not None
+    g, P, opp = _cautious(["Malcolm, Alluring Scoundrel", "Counterspell"], [U, U, B, B])  # one blue short
+    assert g.keep_answer_up(P, opp, [P.hand[0]], P.sources(), False) == []
+
+
+def test_a_racing_deck_taps_out_until_its_threat_is_down():
+    g, P, opp = _cautious(["Malcolm, Alluring Scoundrel", "Counterspell"], [U, U, B], position="aggro")
+    threat = P.hand[0]
+    assert g.keep_answer_up(P, opp, [threat], P.sources(), False) == [threat]
+    P.board = [_bf("Murktide Regent")]
+    assert g.keep_answer_up(P, opp, [threat], P.sources(), False) == []
+
+
+def test_the_page_brings_saved_playstyles_up_to_date(monkeypatch, tmp_path):
+    from mtg_data.sim import lab_server
+
+    f = tmp_path / "s.json"
+    f.write_text(json.dumps({"policy": "adaptive", "styles": {"Bears": "hold", "Burn": "gone"}}), encoding="utf-8")
+    monkeypatch.setattr(lab_server, "SETTINGS", str(f))
+    st = lab_server._settings()
+    assert st["policy"] == "midrange-cautious" and st["styles"] == {"Bears": "aggro-cautious"}

@@ -20,7 +20,7 @@ import collections
 import os
 import re
 
-from mtg_data.sim import card_audit, engine
+from mtg_data.sim import card_audit, engine, staples
 
 LOW_COVERAGE = 60  # % of an opponent's nonland copies played in full; below this the matchup is flagged
 
@@ -84,7 +84,7 @@ def card_status(name, atomic, ident="WUBRG"):
     if c.get("forge"):
         missing = list(dict.fromkeys(c["forge_unsupported"]))
         if not missing:
-            return "read", []
+            return ("hand-coded" if c["face"] in staples.CARDS else "read"), []
         if c.get("forge_played"):  # some block is played (Flying and Delve count)
             return "partial", ["not played: " + ", ".join(missing)]
         return "ignored", [_kind(c), "not played: " + ", ".join(missing)]

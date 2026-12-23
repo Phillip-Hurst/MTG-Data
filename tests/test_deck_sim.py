@@ -88,6 +88,20 @@ def test_illegal_decks_are_named_not_simulated():
     assert any("outside the commander's colour identity" in p for p in probs)
 
 
+def test_deck_files_from_mtgo_forge_and_xmage_are_read():
+    """The page's file picker offered .dek and .dck and could read neither."""
+    dek = """<?xml version="1.0"?><Deck>
+      <Cards CatID="1" Quantity="4" Sideboard="false" Name="Opt" Annotation="0" />
+      <Cards CatID="2" Quantity="56" Sideboard="false" Name="Island" />
+      <Cards CatID="3" Quantity="2" Sideboard="true" Name="Jace&apos;s Defeat" /></Deck>"""
+    forge = "[metadata]\nName=1 deck\n[Main]\n4 Opt|XLN|1\n56 Island\n[Sideboard]\n2 Jace's Defeat|HOU\n"
+    xmage = "NAME:x\n4 [XLN:65] Opt\n56 [XLN:265] Island\nSB: 2 [HOU:38] Jace's Defeat\n"
+    for text in (dek, forge, xmage):
+        got = cardpool.parse_decklist(text)
+        assert got["main"] == {"Opt": 4, "Island": 56} and got["side"] == {"Jace's Defeat": 2}, text[:20]
+        assert cardpool.parse_decklist(cardpool.plain(text))["main"] == got["main"]
+
+
 def test_basic_lands_have_no_copy_limit():
     std = formats.profile("Standard")
     assert not [p for p in cardpool.check_deck({"Island": 56, "Opt": 4}, [], std, INDEX) if "copies" in p]
@@ -102,7 +116,7 @@ HAND_TABLE = {  # from the Kefka manabase, checked by hand on 2026-12-18
     "Mystic Sanctuary": ("U", "sanctuary"),
     "Underground Sea": ("BU", "untapped"),
     "Command Tower": ("BRU", "untapped"),
-    "Great Hall of the Biblioplex": ("H", "untapped"),
+    "Great Hall of the Biblioplex": ("HBRU", "untapped"),  # those colours for instants and sorceries only
 }
 
 
@@ -217,7 +231,7 @@ def test_pools_group_by_commander_and_report_what_they_skip(tmp_path):
         formats.profile("Duel Commander"), str(tmp_path), INDEX, since="2026-11-30", top=10, min_lists=3
     )
     assert list(pools) == ["Tifa Lockhart"] and pools["Tifa Lockhart"]["count"] == 4
-    assert rep["skipped"]["before the era"] == 1
+    assert rep["lists_read"] == 4  # the November list is before the era
     assert sum(v for k, v in rep["skipped"].items() if "commander" in k) == 2
 
 
@@ -1046,7 +1060,7 @@ def test_collective_brutality_escalates_with_a_spare_land():
     g = _game()
     P = g.us
     P.turn, P.lands, P.life = 6, [_land("B") for _ in range(6)], 10
-    _hand(g, P, "Island", "Counterspell")
+    _hand(g, P, "Swamp", "Counterspell")
     g.op.board = [_bf("Grizzly Bears")]
     _hand(g, g.op, "Lightning Bolt", "Grizzly Bears")
     g.resolve(P, engine.card_for("Collective Brutality", "B"), g.op)
@@ -1078,7 +1092,7 @@ def test_coverage_names_what_the_engine_plays_and_what_it_ignores():
         "Drannith Magistrate": "read",
         "Consult the Star Charts": "hand-coded",  # checked by card-audit on 2026-12-22
         "Cryptic Command": "partial",  # TapAll isn't played
-        "Murktide Regent": "partial",  # "an instant or sorcery leaves your graveyard" isn't
+        "Murktide Regent": "hand-coded",  # its graveyard trigger is in signatures.py (4.0.0)
         "Vivi Ornitier": "read",  # the cast trigger, and mana equal to its power on our turn
         "Counterspell": "partial",  # no Forge script in this fixture: the oracle tagger reads it
         "Intuition": "ignored",  # no script, and nothing the tagger reads
@@ -1115,7 +1129,7 @@ def test_coverage_flag_reports_without_playing_and_flags_low_pools(tmp_path, mon
     with gzip.open(tmp_path / cardpool.CACHE_NAME, "wt", encoding="utf-8") as fh:
         json.dump({"data": ATOMIC}, fh)
     deck = tmp_path / "list.txt"
-    deck.write_text("52 Island\n4 Brainstorm\n4 Murktide Regent\n", encoding="utf-8")
+    deck.write_text("52 Island\n4 Brainstorm\n4 Cryptic Command\n", encoding="utf-8")
     hate = ["Island"] * 40 + ["Intuition"] * 4 + ["Black Lotus"] * 4 + ["Grizzly Bears"] * 4
     pool = {"Hatebears": [{"id": str(i), "cards": hate, "commander": None} for i in range(3)]}
     (tmp_path / "pool.json").write_text(json.dumps(pool), encoding="utf-8")
@@ -1163,9 +1177,9 @@ def test_forge_scripts_translate_into_triggers_and_effects():
     assert _rules("Boggart Trawler")[0] == {"etb": [("gy_exile",)]}
     sky, c = _rules("Skyclave Apparition")
     assert sky["etb"][0][0] == "removal" and sky["etb"][0][1]["kind"] == "exile"
-    assert "trig:ChangesZone" in c["forge_unsupported"]  # the leaves trigger isn't played
+    assert not c["forge_unsupported"]  # its token as it leaves is staples.py's
     assert _rules("Vendilion Clique")[0] == {"etb": [("take_bottom",)]}
-    assert _rules("Tersa Lightshatter")[0] == {"etb": [("self_discard_draw", 2)]}
+    assert _rules("Tersa Lightshatter")[0]["etb"] == [("self_discard_draw", 2)]
     spirit = ("token", 1, 1, 1, ("Flying",), ("Spirit", ("W",)))  # a white Spirit that flies
     assert _rules("Doomed Traveler")[0] == {"dies": [spirit]}
     assert _rules("Gau, Feral Youth")[0] == {"attack": [("counters", 1)]}
@@ -1476,7 +1490,10 @@ def test_ephemerate_blinks_a_creature_out_of_removal_and_retriggers_it():
     k = g.fight(g.us, engine.card_for("Lightning Bolt", "R"), False, 6, target=sky)
     assert k is None  # Bolt resolves, but finds nothing: Skyclave was blinked
     assert any(b["card"]["face"] == "Skyclave Apparition" for b in g.op.board)
-    assert len(g.us.board) == 1  # Skyclave's enters trigger fired again
+    assert sum(b["card"]["face"] == "Grizzly Bears" for b in g.us.board) == 1  # its enters trigger fired again
+    assert [(b["p"], b["t"]) for b in g.us.board if b["token"]] == [
+        (2, 2)
+    ]  # and it left: an Illusion for the first Bears
 
 
 def test_recruiter_and_esper_sentinel():
@@ -1543,10 +1560,11 @@ def test_fatal_push_reaches_four_with_revolt():
     assert g.removal_target(g.us, g.op, push) is g.op.board[0]
 
 
-def test_coverage_counts_a_card_partial_when_one_of_two_triggers_plays():
+def test_coverage_counts_a_card_read_once_its_second_trigger_plays():
     from mtg_data.sim import coverage
 
-    assert coverage.card_status("Skyclave Apparition", ATOMIC)[0] == "partial"
+    assert coverage.card_status("Skyclave Apparition", ATOMIC)[0] == "hand-coded"  # both halves, since 4.0.0
+    assert coverage.card_status("Murktide Regent", ATOMIC)[0] == "hand-coded"
 
 
 # ---------------------------------------------------------------- 3.0.0: planeswalkers and activated abilities
@@ -1560,7 +1578,7 @@ def test_planeswalkers_read_their_loyalty_abilities_and_starting_loyalty():
     assert lil["loyalty"][1]["atoms"][0][1]["kind"] == "edict"
     assert lil["loyalty"][2]["ult"] and "pw:TwoPiles" in c["forge_unsupported"]
     oko, _ = _rules("Oko, Thief of Crowns")
-    assert oko["loyalty"][0]["atoms"] == [("gain", 3)]  # a Food, played as the life it becomes
+    assert oko["loyalty"][0]["atoms"] == [("food", 1)]
     assert oko["loyalty"][1]["atoms"][0][:3] == ("vanilla", 3, 3)
 
 
@@ -1720,7 +1738,7 @@ def test_a_blinked_token_is_gone_not_reborn_as_a_card():
     assert tok not in g.op.board and not any(b["card"]["face"] == "token" and not b["token"] for b in g.op.board)
 
 
-# ---------------------------------------------------------------- 3.2.0: combat by the damage rules
+# ---------------------------------------------------------------- 4.0.0: combat by the damage rules
 
 
 def _c(p, t, *kws):
@@ -1756,7 +1774,7 @@ def test_attacking_taps_unless_vigilance_and_defenders_dont_attack():
     assert g.op.life == life - 4
 
 
-# ---------------------------------------------------------------- 3.2.0: retired hand-code, read from Forge
+# ---------------------------------------------------------------- 4.0.0: retired hand-code, read from Forge
 
 
 def test_remand_and_memory_lapse_send_the_spell_where_their_text_says():
@@ -1848,7 +1866,7 @@ def test_facing_lethal_the_defender_chump_blocks():
     assert Q.life == 3 and Q.stats["chump_blocks"] == 1 and not Q.board  # one 5/5 chumped, the other hits
 
 
-# ---------------------------------------------------------------- 3.2.0: hand-coded cards checked against their text
+# ---------------------------------------------------------------- 4.0.0: hand-coded cards checked against their text
 
 
 def test_sheoldred_gains_on_our_draws_and_drains_theirs():
@@ -1926,7 +1944,7 @@ def test_a_planeswalker_waits_for_main_phase_2_unless_its_ability_changes_combat
     assert jace["loyalty"] == 4
 
 
-# ---------------------------------------------------------------- 3.2.0: rules and the log, from reading replays
+# ---------------------------------------------------------------- 4.0.0: rules and the log, from reading replays
 
 
 def _forge(text):
@@ -1936,11 +1954,14 @@ def _forge(text):
 
 
 def test_a_dig_keeps_its_filter_and_sends_the_rest_where_the_card_says():
-    t = _forge("""Name:Test Binder
+    t = _forge(
+        """Name:Test Binder
 ManaCost:1 R W B
 Types:Legendary Planeswalker Test
 A:AB$ Dig | Cost$ SubCounter<3/LOYALTY> | Planeswalker$ True | DigNum$ 4 | ChangeNum$ Any | DIG_REST""".replace(
-        "DIG_REST", "ChangeValid$ Card.Legendary | DestinationZone2$ Graveyard"))
+            "DIG_REST", "ChangeValid$ Card.Legendary | DestinationZone2$ Graveyard"
+        )
+    )
     atom = t.rules["loyalty"][0]["atoms"][0]
     assert atom[0] == "dig" and atom[1] == 4 and atom[2] == 4 and atom[4] == "gy"
     assert atom[3].match({"types": ("Creature",), "sup": ("Legendary",)}) and not atom[3].match({"types": ("Land",)})
@@ -1971,13 +1992,16 @@ SVar:DBLose:DB$ LoseLife | Defined$ Targeted | LifeAmount$ 3""")
 
 
 def test_a_search_onto_the_battlefield_reads_x_and_puts_the_card_in_play():
-    t = _forge("""Name:Test Zenith
+    t = _forge(
+        """Name:Test Zenith
 ManaCost:X G
 Types:Sorcery
 A:SP$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature.cmcLEX | SHUFFLE
 SVar:X:Count$xPaid
 SVar:DBShuffle:DB$ ChangeZone | Origin$ Stack | Destination$ Library | Shuffle$ True | Defined$ Parent""".replace(
-        "SHUFFLE", "ChangeNum$ 1 | SubAbility$ DBShuffle"))
+            "SHUFFLE", "ChangeNum$ 1 | SubAbility$ DBShuffle"
+        )
+    )
     assert t.fields.get("x_spell") and t.fields.get("self_dest") == "library"
     atom = t.rules["spell"][0]
     assert atom[0] == "tutor" and atom[1] == "battlefield"
@@ -2001,8 +2025,17 @@ SVar:TrigDraw:AB$ Draw | Cost$ Sac<1/Creature.Other/another creature>""")
     hand = len(g.us.hand)
     g.run_atoms(g.us, g.op, atoms)
     assert len(g.us.hand) == hand  # nothing to sacrifice: no card
-    g.us.board.append(dict(card=dict(face="Saproling", creature=True, types=("Creature",), mv=0, p=1, tough=1),
-                           p=1, t=1, kw=set(), token=True, cmd=False, sick=False))
+    g.us.board.append(
+        dict(
+            card=dict(face="Saproling", creature=True, types=("Creature",), mv=0, p=1, tough=1),
+            p=1,
+            t=1,
+            kw=set(),
+            token=True,
+            cmd=False,
+            sick=False,
+        )
+    )
     g.run_atoms(g.us, g.op, atoms)
     assert len(g.us.hand) == hand + 1 and not g.us.board
 
@@ -2015,8 +2048,9 @@ def test_the_game_ends_the_moment_a_life_total_reaches_zero():
 
 
 def test_life_paid_to_cast_joins_the_cast_line_and_tokens_dying_together_share_one():
-    g = engine.Game({"cards": ["Island"] * 60, "commander": None, "ident": "UB"}, None, formats.profile("Standard"), 0,
-                    record=True)
+    g = engine.Game(
+        {"cards": ["Island"] * 60, "commander": None, "ident": "UB"}, None, formats.profile("Standard"), 0, record=True
+    )
     g.us.life -= 4
     g.tell(g.us, "casts", "Snuff Out", kind="cast")
     texts = [e["text"] for e in g.events]

@@ -24,9 +24,11 @@ Verdicts
 --------
   ok            passes both tests
   off-format    too few decks are legal in the target format
-  pre-era       too many decks run cards banned at the window start
+  pre-era       played before the window start, or too many decks run cards
+                banned at it
   variant       a variant format on the same card pool (Artisan, Pauper,
-                Brawl) — the cards pass, the metagame isn't this one
+                Brawl, or an event where nobody plays a rare) — the cards
+                pass, the metagame isn't this one
   seat          mixed-format event, but a clean single-format seat exists
                 inside it and per-player results are published, so that
                 seat's matches are kept and the rest dropped
@@ -64,7 +66,9 @@ import shutil
 import sys
 from datetime import datetime
 
+from mtg_data.core import cardnames, store
 from mtg_data.core import era as mtg_era
+from mtg_data.core import events as event_index
 from mtg_data.core.paths import CONFIG_DIR, ROOT_DIR, resolve_data_dir
 from mtg_data.ingest import build_card_pool
 from mtg_data.quality import combine_events
@@ -83,6 +87,9 @@ EVENT_BANNED_THRESHOLD = 0.10
 MIN_DECKS_TO_JUDGE = 5
 # A salvageable seat needs at least this many clean decks to be worth keeping.
 MIN_SEAT_DECKS = 8
+# Commons and uncommons only: at most this share of the event's decks play a rare. Every real deck plays rares, if only
+# its lands.
+RARE_DECK_FLOOR = 0.10
 
 EVENT_CSV_RE = re.compile(r"^melee_(?:[a-z0-9-]+_)?(\d+)_(pairings|standings)\.csv$", re.IGNORECASE)
 
@@ -114,8 +121,9 @@ HEADING_NAME_RE = re.compile(
 # uncommons field is not the Standard metagame. After the 2026-08-27 cleanup,
 # "Welcome to the Standard Artisan Cup" was the single largest surviving event
 # at 16% of the pool, which would have skewed every share in the snapshot.
+# "Planar" alone is not one: the Mont Planar Championship (2026-11-21, 71 players) is ordinary Standard.
 VARIANT_EVENT_RE = re.compile(
-    r"\bartisan\b|\bpauper\b|\bpeasant\b|\bsingleton\b|\bbrawl\b|\bplanar\b|"
+    r"\bartisan\b|\bpauper\b|\bpeasant\b|\bsingleton\b|\bbrawl\b|\bplanar standard\b|"
     r"\bbudget\b|\bblock\b|\bpandemonium\b|\bpre-?release\b",
     re.IGNORECASE,
 )
@@ -170,7 +178,7 @@ def deck_names(entry):
         names = list(mb.keys())
     else:
         names = list(mb)
-    return {str(n).strip().lower() for n in names if str(n).strip()}
+    return {cardnames.paper(str(n).strip()).lower() for n in names if str(n).strip()}
 
 
 def judge_deck(cards, pool, banned):
@@ -209,9 +217,12 @@ def has_individual_results(pairings_rows):
                for r in pairings_rows)
 
 
-def validate_event(tid, name, pairings_rows, cache, pool, banned):
+def validate_event(tid, name, pairings_rows, cache, pool, banned, date=None, cutoff=None, rares=None):
+    """One event's verdict. date: when it was played, from the event index. rares: names printed at rare or mythic in
+    this pool; None or empty when the pool file predates 4.0.0, and the test is skipped."""
     players = event_players(pairings_rows)
     legal, illegal, banned_players, unknown = [], [], [], []
+    with_rares = 0
     samples = {}
     for player, url in players.items():
         entry = cache.get(url)
@@ -230,6 +241,7 @@ def validate_event(tid, name, pairings_rows, cache, pool, banned):
             # unverified while the console said it had fallen back to the ban
             # test. Count the deck as format-legal so the ban test runs.
             is_legal = True
+        with_rares += bool(rares) and any(c.lower() in rares for c in cards)
         if runs_banned:
             banned_players.append(player)
         (legal if is_legal else illegal).append(player)
@@ -262,6 +274,21 @@ def validate_event(tid, name, pairings_rows, cache, pool, banned):
         rec["verdict"] = "variant"
         rec["reason"] = ("variant format built on the same card pool (Artisan, Pauper, "
                          "Brawl and friends) — legal cards, but not this format's metagame")
+        return rec
+
+    if date:
+        rec["date"] = date
+    if date and cutoff and date < cutoff.strftime("%Y-%m-%d"):
+        # The cards can't always tell: a deck with nothing banned in it and nothing new in it is legal on both sides.
+        rec["verdict"] = "pre-era"
+        rec["by_date"] = True
+        rec["reason"] = f"played {date}, before the era opened on {cutoff.strftime('%Y-%m-%d')}"
+        return rec
+
+    if rares and judged >= MIN_DECKS_TO_JUDGE and with_rares <= RARE_DECK_FLOOR * judged:
+        rec["verdict"] = "variant"
+        rec["reason"] = (f"{judged - with_rares} of {judged} decks play no rare or mythic: a commons-and-uncommons "
+                         "event, whatever its name says")
         return rec
 
     if judged < MIN_DECKS_TO_JUDGE:
@@ -558,8 +585,7 @@ def _write_json(path, data, dry_run):
     bak = path + ".bak"
     if not os.path.isfile(bak) and os.path.isfile(path):
         shutil.copy2(path, bak)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=1, ensure_ascii=False)
+    store.write(path, data)
 
 
 def _event_runs_banned(entry, banned):
@@ -784,6 +810,11 @@ def main():
 
     cache = load_deck_cache(data_dir)
     print(f"  Decklist cache: {len(cache)} lists")
+    index = event_index.load(data_dir, fmt)
+    rares = {n for n, a in build_card_pool.load_attributes(fmt, data_dir).items() if a.get("rare")}
+    if not rares:
+        print("  This card pool has no rarities, so commons-only events can't be told apart. "
+              "Run: python mtg.py build-card-pool --max-age-days 0")
 
     events = discover_events(data_dir, fmt)
     if not events:
@@ -796,7 +827,8 @@ def main():
     verdicts = []
     for tid, rows in sorted(events.items()):
         name = rows[0].get("tournament_name", "") if rows else ""
-        rec = validate_event(tid, name, rows, cache, pool, banned)
+        rec = validate_event(tid, name, rows, cache, pool, banned, date=index.get(tid, {}).get("date"),
+                             cutoff=cutoff, rares=rares)
         if tid in allow and rec["verdict"] in ("off-format", "pre-era", "variant"):
             rec["overridden"] = rec["verdict"]
             rec["verdict"] = "ok"

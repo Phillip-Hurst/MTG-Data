@@ -1,9 +1,10 @@
 {
-  "note": "Add each new Standard set here when it releases. mtg_fetch.py uses the most recent release_date as the tournament search window start. Run: python mtg_fetch.py --fetch-sets to auto-update from WotC.",
+  "note": "Standard sets and the day each came out (on Arena, a few days before paper). The newest one opens the current era. build-card-pool notices a set this file is missing and adds it for the format it fetches; list it here too, with the Arena date.",
   "sets": [
     {"name": "Secrets of Strixhaven", "code": "SOT", "release_date": "2026-04-24"},
     {"name": "Marvel Super Heroes", "code": "MSH", "release_date": "2026-06-26"},
     {"name": "The Hobbit", "code": "HOB", "release_date": "2026-08-14"},
-    {"name": "Reality Fracture", "code": "FRA", "release_date": "2026-09-29"}
+    {"name": "Reality Fracture", "code": "FRA", "release_date": "2026-09-29"},
+    {"name": "Star Trek", "code": "TRK", "release_date": "2026-11-10"}
   ]
 }

@@ -1,19 +1,15 @@
 {
   "_note": "Every card engine.py plays from its own code instead of its Forge script. 'checked' is the date the code was read against the card's oracle text and matched it; null until then, and coverage doesn't count an unchecked card as played in full. python mtg.py card-audit lists them with their text. A test fails if engine.py names a card that isn't here, or this names one engine.py doesn't.",
   "not_cards": [
+    "Bargain",
     "Flash",
     "Lhurgoyf",
     "Lifelink",
+    "Sacrifice",
+    "Vigilance",
     "X"
   ],
   "cards": {
-    "Animate Dead": {
-      "why": "Reanimates the best creature card from either graveyard at -1/-0.",
-      "checked": "2026-12-22",
-      "missing": [
-        "the Aura as a permanent (removing it doesn't sacrifice the creature)"
-      ]
-    },
     "Aragorn, King of Gondor": {
       "why": "Monarch on entering; attacks: creatures can't block while its controller is the monarch, else the biggest blocker can't (added 2026-12-22).",
       "checked": "2026-12-22",
@@ -25,17 +21,15 @@
       "missing": []
     },
     "Barrowgoyf": {
-      "why": "Power and toughness from card types in all graveyards.",
+      "why": "Power and toughness from card types in all graveyards; mills its damage and takes a creature (staples.py).",
       "checked": "2026-12-22",
-      "missing": [
-        "combat-damage mill and return a creature card"
-      ]
+      "missing": []
     },
     "Brazen Borrower": {
-      "why": "Flash flier that blocks only fliers. Fixed 2026-12-22: it cost {1}{U} on the opponent's turn and came in as the creature, which no rule allows.",
+      "why": "Flash flier that blocks only fliers. Petty Theft is Staples.adventure: the card stays in hand, castable, where the rules have it in exile.",
       "checked": "2026-12-22",
       "missing": [
-        "Petty Theft, the adventure (bounce an opponent's nonland permanent, cast Borrower later from exile)"
+        "on an adventure it can be discarded"
       ]
     },
     "Chaos Defiler": {
@@ -73,11 +67,9 @@
       "missing": []
     },
     "Deceit": {
-      "why": "Evoke creature with two enters triggers, each needing {U}{U} or {B}{B} spent. Evoked, its two hybrid pips pay for one, so it bounces or takes a card, whichever is worth more (added 2026-12-22).",
-      "checked": "2026-12-22",
-      "missing": [
-        "hard-cast assumes both UU and BB were spent"
-      ]
+      "why": "Evoke creature with two enters triggers, each needing {U}{U} or {B}{B} spent. Evoked, its two hybrid pips pay for one, so it bounces or takes a card, whichever is worth more. Hard-cast, it does both when the lands can pay both pairs, and the better one when they can't (2026-12-23).",
+      "checked": "2026-12-23",
+      "missing": []
     },
     "Detective's Phoenix": {
       "why": "Bestow from the graveyard with evidence 6: +2/+2, flying, haste on a creature.",
@@ -102,13 +94,9 @@
       "missing": []
     },
     "Fable of the Mirror-Breaker": {
-      "why": "Saga (kw:Chapter isn't read): chapter I's Goblin.",
+      "why": "Saga: chapter I's Goblin here, its Treasures, the loot and Reflection of Kiki-Jiki in staples.py.",
       "checked": "2026-12-22",
-      "missing": [
-        "the Goblin's Treasure on attack",
-        "chapter II loot",
-        "chapter III Reflection of Kiki-Jiki"
-      ]
+      "missing": []
     },
     "Faerie Mastermind": {
       "why": "Draws when the opponent draws their second card each turn.",
@@ -123,11 +111,9 @@
       "missing": []
     },
     "Flashback": {
-      "why": "Gives a counter or removal spell in the graveyard flashback, when one answers a threat.",
-      "checked": "2026-12-22",
-      "missing": [
-        "flashback for other instants and sorceries"
-      ]
+      "why": "Gives an instant or sorcery in the graveyard flashback: a counterspell or removal when one answers a threat, or any other spell when its cards or effect are worth the mana (the second part added 2026-12-23).",
+      "checked": "2026-12-23",
+      "missing": []
     },
     "Fury": {
       "why": "Evoke creature whose enters trigger is removal: the evoke and pitch decisions read its removal. Checked: double strike, 4 damage divided among creatures and planeswalkers (kills as many as 4 covers), evoke by exiling a red card.",
@@ -152,12 +138,9 @@
       "checked": "2026-12-22"
     },
     "Kefka, Court Mage": {
-      "why": "Enters-or-attacks discard and draw by card types (api:SetState isn't read).",
-      "checked": "2026-12-22",
-      "missing": [
-        "{8}: each opponent sacrifices, transform",
-        "Kefka, Ruler of Ruin's back face"
-      ]
+      "why": "Enters-or-attacks discard and draw by card types; {8}: the sacrifice, and Kefka, Ruler of Ruin's draws (signatures.py; api:SetState isn't read).",
+      "checked": "2026-12-23",
+      "missing": []
     },
     "Kiora, the Rising Tide": {
       "why": "Enters: draw two, discard two.",
@@ -174,19 +157,16 @@
       ]
     },
     "March of Otherworldly Light": {
-      "why": "Exiles an artifact, creature or enchantment.",
+      "why": "Exiles an artifact, creature or enchantment; X is its mana value and is paid.",
       "checked": "2026-12-22",
       "missing": [
-        "X is fixed at 3",
         "exiling white cards to cut the cost"
       ]
     },
     "Nethergoyf": {
-      "why": "Power and toughness from card types in our graveyard.",
-      "checked": "2026-12-22",
-      "missing": [
-        "escape"
-      ]
+      "why": "Power and toughness from card types in our graveyard; escape, exiling the cheapest cards with four card types (signatures.py).",
+      "checked": "2026-12-23",
+      "missing": []
     },
     "Norman Osborn": {
       "why": "Unblockable, connive on combat damage, sorcery-speed transform for {1}{U}{B}{R}.",
@@ -211,12 +191,9 @@
       ]
     },
     "Psychic Frog": {
-      "why": "Combat-damage draw (Forge's ab:Pump isn't read).",
-      "checked": "2026-12-22",
-      "missing": [
-        "discard a card: +1/+1 counter",
-        "exile three cards from the graveyard: flying"
-      ]
+      "why": "Combat-damage draw; discards for lethal, to win a fight, to survive damage and instead of cleanup; exiles three cards to fly (signatures.py; ab:Pump isn't read).",
+      "checked": "2026-12-23",
+      "missing": []
     },
     "Pyroblast": {
       "why": "Counter or destroy, blue only: its 'if it's blue' clauses read as a colour restriction, which plays the same.",
@@ -261,10 +238,10 @@
       ]
     },
     "Snapcaster Mage": {
-      "why": "Named so the tagger doesn't misread the flashback grant.",
+      "why": "Named so the tagger doesn't misread the flashback grant; staples.py casts the card as it enters.",
       "checked": "2026-12-22",
       "missing": [
-        "gives an instant or sorcery in the graveyard flashback"
+        "flashback later in the turn"
       ]
     },
     "Subtlety": {
@@ -280,11 +257,9 @@
       ]
     },
     "The Soul Stone": {
-      "why": "Mana rock (ab:AlterAttribute isn't read).",
-      "checked": "2026-12-22",
-      "missing": [
-        "harness ({6}{B}, exile a creature) and its upkeep reanimation"
-      ]
+      "why": "Mana rock; harness and its upkeep reanimation (signatures.py; ab:AlterAttribute isn't read).",
+      "checked": "2026-12-23",
+      "missing": []
     },
     "The Wondrous Wasp": {
       "why": "Enters: taps a creature, which loses all abilities while the Wasp stays (pinned by tests).",
@@ -311,18 +286,16 @@
         "escape, and so its attack trigger"
       ]
     },
+    "Urza's Saga": {
+      "why": "A land with chapters: II makes Constructs, III finds an artifact of cost 0 or 1 (mechanics.py). Its script reads as a fetch land otherwise.",
+      "checked": "2026-12-22",
+      "missing": []
+    },
     "Vivi's Persistence": {
       "why": "A 0/1 that pings on our noncreature spells; returns for {2} when our commander enters or attacks.",
       "checked": "2026-12-22",
       "missing": [
         "cast only at the opponent's end step"
-      ]
-    },
-    "Winternight Stories": {
-      "why": "Draw three, then discard two or one creature card, whichever costs less (the choice added 2026-12-22).",
-      "checked": "2026-12-22",
-      "missing": [
-        "harmonize"
       ]
     },
     "Wrath of the Skies": {

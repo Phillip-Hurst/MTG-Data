@@ -8,12 +8,15 @@ identity and per-format legality in one download.
 """
 
 import gzip
+import html
 import json
 import os
 import re
 import time
 import unicodedata
 import urllib.request
+
+from mtg_data.core import cardnames
 
 ATOMIC_URL = "https://mtgjson.com/api/v5/AtomicCards.json.gz"
 CACHE_NAME = "mtgjson_AtomicCards.json.gz"
@@ -79,7 +82,7 @@ class Index:
                     self.by_norm.setdefault(norm(f["faceName"]), key)
 
     def resolve(self, name):
-        n = norm(name)
+        n = norm(cardnames.paper(name.strip()))
         return self.by_norm.get(n) or self.by_norm.get(n.split(" // ")[0]) or self.by_norm.get(n.split("/")[0].strip())
 
     def subset(self, keys):
@@ -101,9 +104,31 @@ _HEADERS = {
 }
 
 
+def plain(text):
+    """An MTGO .dek file (XML), or a Forge or XMage .dck one, as the plain text every other export is."""
+    main, side = [], []
+    if "<Cards " in text:
+        for tag in re.findall(r"<Cards\s([^>]*)", text):
+            got = {k.lower(): html.unescape(v) for k, v in re.findall(r'(\w+)="([^"]*)"', tag)}
+            if got.get("name") and got.get("quantity", "").isdigit():
+                where = side if got.get("sideboard", "").lower() == "true" else main
+                where.append(f"{got['quantity']} {got['name']}")
+        return "\n".join([*main, "", "Sideboard", *side])
+    printed = re.findall(r"^\s*(SB:)?\s*(\d+)\s+\[\w+:\w+\]\s*(.+?)\s*$", text, re.M)  # XMage: "SB: 2 [XLN:65] Opt"
+    if printed:
+        for sb, n, name in printed:
+            (side if sb else main).append(f"{n} {name}")
+        return "\n".join([*main, "", "Sideboard", *side])
+    if re.search(r"^\[(main|sideboard|commander)\]\s*$", text, re.I | re.M):
+        text = re.sub(r"^\[metadata\]\s*$.*?(?=^\[|\Z)", "", text, flags=re.I | re.M | re.S)
+        text = re.sub(r"^\[(\w+)\]\s*$", r"\n\1", text, flags=re.M)
+        return re.sub(r"\|.*$", "", text, flags=re.M)  # "4 Opt|XLN|1": the set and the printing
+    return text
+
+
 def parse_decklist(text):
     """
-    Parse a Moxfield, MTGO or Arena text export.
+    Parse a Moxfield, MTGO or Arena text export, an MTGO .dek file or a Forge .dck one.
 
     Returns {'main': {name: n}, 'side': {...}, 'commander': [names], 'blocks': [...]}.
     Moxfield's plain export puts the commander after a blank line at the end
@@ -112,7 +137,7 @@ def parse_decklist(text):
     out = {"main": {}, "side": {}, "commander": [], "blocks": []}
     section = "main"
     block = []
-    for raw in text.splitlines():
+    for raw in plain(text).splitlines():
         line = raw.strip()
         head = line.rstrip(":").lower()
         if not line:
@@ -206,6 +231,52 @@ def check_deck(main, commanders, prof, index):
             if legal not in ("Legal", "Restricted"):
                 problems.append(f"commander {c} is {legal or 'not legal'} in {prof['name']}")
     return problems
+
+
+def swap_cards(ours, line, prof, index, ident=None):
+    """(label, cards) for one variant of a list. A line is 'OUT -> IN', or several joined with ';'. A number swaps that
+    many copies: '2 Spell Pierce -> 2 Spell Snare', or '2 Spell Pierce -> Spell Snare'. Each card goes into the slot of
+    the one it replaces, so every variant sees the same shuffles. ValueError says what's wrong with the line."""
+    v, labels, brought = list(ours), [], set()
+    for sw in (p.strip() for p in line.split(";")):
+        if not sw:
+            continue
+        if "->" not in sw:
+            raise ValueError(f"a swap needs 'OUT -> IN', got {sw!r}")
+        (n_out, out_n), (n_in, in_n) = (_counted(x.strip(), index) for x in sw.split("->", 1))
+        if n_out and n_in and n_out != n_in:
+            raise ValueError(f"{sw!r} takes out {n_out} and puts in {n_in}; the list has to stay the same size")
+        n = n_out or n_in or 1
+        ok, ik = index.resolve(out_n), index.resolve(in_n)
+        if ok not in v:
+            raise ValueError(f"can't swap out {out_n!r}: it isn't in the list")
+        if v.count(ok) < n:
+            raise ValueError(f"can't swap out {n} {out_n}: the list has {v.count(ok)}")
+        if not ik:
+            raise ValueError(f"can't swap in {in_n!r}: no card by that name")
+        f = index.atomic[ik][0]
+        legal = (f.get("legalities") or {}).get(prof["legality"])
+        if legal not in ("Legal", "Restricted"):
+            raise ValueError(f"{in_n} is {legal or 'not legal'} in {prof['name']}")
+        if prof["commander"] and ident and not set(f.get("colorIdentity", [])) <= set(ident):
+            raise ValueError(f"{in_n} is outside the commander's colour identity")
+        for _ in range(n):
+            v[v.index(ok)] = ik
+        brought.add((ik, in_n, 1 if legal == "Restricted" else prof["max_copies"]))
+        labels.append(f"{n} {in_n} for {n} {out_n}" if n > 1 else f"{in_n} for {out_n}")
+    for ik, name, limit in brought:  # once the whole variant is made: one swap can make room for another
+        text = index.atomic[ik][0].get("text") or ""
+        if v.count(ik) > limit and name not in BASICS and "A deck can have any number of cards named" not in text:
+            raise ValueError(f"that makes {v.count(ik)} copies of {name}; the limit is {limit}")
+    return " + ".join(labels), v
+
+
+def _counted(text, index):
+    """('2 Spell Pierce') -> (2, 'Spell Pierce'). A name that starts with a number stays whole."""
+    m = re.match(r"(\d+)x?\s+(.+)", text)
+    if m and not index.resolve(text):
+        return int(m.group(1)), m.group(2)
+    return 0, text
 
 
 def colour_identity(main, commanders, index):

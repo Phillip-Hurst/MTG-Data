@@ -74,13 +74,14 @@ import shutil
 import sys
 from datetime import datetime
 
+from mtg_data.core import store
 from mtg_data.core.paths import CONFIG_DIR, ROOT_DIR, resolve_data_dir
 
 # Verdicts that take an event out of the pool. Everything else is kept:
 # "ok" passes both tests, "unverified" has too few cached decklists to judge
 # and is kept flagged, and "seat" keeps only the clean seat inside a
 # mixed-format event.
-DROP_VERDICTS = frozenset({"off-format", "pre-era", "variant"})
+DROP_VERDICTS = frozenset({"off-format", "pre-era", "variant", "quarantined"})
 
 PAIRING_FIELDS = [
     "tournament_id", "tournament_name", "round", "table_num",
@@ -154,20 +155,23 @@ def load_verdicts(data_dir, fmt):
 
     Returns (verdicts, path_or_None). A missing quarantine file is not an
     error: a fresh scrape has none yet. It is reported, and every event then
-    counts as unjudged.
+    counts as unjudged. One that's there and won't open raises
+    store.Unreadable: read as missing, it let every quarantined event back in.
     """
     path = quarantine_path(data_dir, fmt)
-    try:
-        with open(path, encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return {}, None
+    data = store.read(path, None)
     verdicts = {}
-    for rec in data.get("events", []):
+    for rec in (data or {}).get("events", []):
         tid = str(rec.get("tournament_id") or "").strip()
         if tid:
             verdicts[tid] = rec
-    return verdicts, path
+    # A file already renamed was ruled out once. With its verdict gone it stays out until the validator looks again.
+    for kind in FIELDS:
+        for tid, _path, quarantined in _event_files(data_dir, fmt, kind):
+            if quarantined and tid not in verdicts:
+                verdicts[tid] = {"tournament_id": tid, "verdict": "quarantined",
+                                 "reason": "renamed by an earlier validation whose verdict is gone"}
+    return verdicts, None if data is None else path
 
 
 def _keep_row(row, kind, verdict_rec):
@@ -218,7 +222,7 @@ def rebuild(data_dir, fmt, kind, verdicts=None, dry_run=False, quiet=False,
         try:
             with open(path, newline="", encoding="utf-8") as f:
                 rows = list(csv.DictReader(f))
-        except OSError as e:
+        except (OSError, ValueError, csv.Error) as e:
             # An unreadable file is not a clean file. OneDrive cloud-only
             # placeholders land here, and returning [] would quietly shrink
             # the pool by a whole event.

@@ -20,6 +20,8 @@ function h(tag, attrs = {}, ...kids) {
   return el;
 }
 const fmtN = n => Number(n).toLocaleString("en-US");
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const styleName = s => s.split("-").map(cap).join(", ");  // "midrange-cautious" -> "Midrange, Cautious"
 const pct = (x, d = 1) => (x === null || x === undefined ? "–" : `${Number(x).toFixed(d)}%`);
 const short = name => (name || "").split(" // ")[0];
 const shortest = name => short(name).split(",")[0];
@@ -38,6 +40,9 @@ async function api(path, body) {
   return data;
 }
 
+// fetch() throws a TypeError when nothing answers: say what that means here
+const lost = e => (e instanceof TypeError ? "The lab server has stopped. Start it again with Matchup Lab.bat, then reload this page." : e.message);
+
 let toastTimer = null;
 function toast(msg, ok = false, ms = 6000) {
   const t = $("#toast");
@@ -51,7 +56,7 @@ function toast(msg, ok = false, ms = 6000) {
 const S = {
   info: null, format: null, pool: null, poolName: null, pools: [], formatInfo: null,
   deck: { text: "", check: null, name: null },
-  variants: [], games: 1000, policy: "greedy", turns: 10, workers: 3,
+  variants: [], games: 1000, policy: "aggro-tapout", realistic: true, turns: 15, workers: 3,
   mode: "meta", top: 10, ticked: new Set(), styles: {},
   run: null, results: null, openRow: null,
   replay: null, step: 0, playing: null,
@@ -198,8 +203,10 @@ async function boot() {
   $("#version").textContent = `mtg-data ${S.info.version}`;
   const st = S.info.settings || {};
   S.games = st.games || 1000;
-  S.policy = st.policy || "greedy";
-  S.turns = st.turns || 10;
+  S.policy = st.policy || "aggro-tapout";
+  S.realistic = st.realistic !== false;
+  $("#opp-style").value = S.realistic ? "real" : "simple";
+  S.turns = (st.v >= 4 && st.turns) || 15;  // 10 was the default before 4.0, and left 2 control games in 5 unfinished
   S.top = st.top || 10;
   S.workers = Math.max(1, Math.min(S.info.cores, st.workers || Math.max(1, S.info.cores - 1)));
   S.styles = st.styles || {};
@@ -207,10 +214,12 @@ async function boot() {
   S.deck.text = st.deck || "";
   S.deck.name = st.deck_name || null;
   S.poolName = st.pool || null;
+  S.ticked = new Set(st.ticked || []);
+  if (S.ticked.size) { S.mode = "pick"; $('input[name="mode"][value="pick"]').checked = true; }
 
-  const pol = $("#policy");
-  for (const p of S.info.policies) pol.append(h("option", { value: p }, p));
-  pol.value = S.policy;
+  for (const [id, set] of [["#position", S.info.positions], ["#pacing", S.info.pacings]])
+    for (const k of Object.keys(set)) $(id).append(h("option", { value: k, title: set[k] }, cap(k)));
+  paintStyle();
   $("#turns").value = S.turns;
   $("#workers").value = S.workers;
   $("#workers").max = S.info.cores;
@@ -226,35 +235,64 @@ async function boot() {
     return;
   }
   for (const f of S.info.formats) sel.append(h("option", { value: f }, f));
-  sel.value = S.info.formats.includes(st.format) ? st.format : S.info.formats[0];
+  const ask = new URLSearchParams(location.search);  // from the Format page: ?format=Standard&vs=Dimir Midrange
+  sel.value = [ask.get("format"), st.format, S.info.formats[0]].find(f => S.info.formats.includes(f));
   if (S.poolName) showPool();
+  setInterval(() => { if (!S.run || S.run.status !== "running") fetch("/api/run").catch(() => {}); }, 20000);  // keeps the server up, during the first load too
   await loadFormat();
+  if (ask.get("vs")) tickFrom(ask.get("vs"));
   pollRun(true);
-  setInterval(() => { if (!S.run || S.run.status !== "running") fetch("/api/run").catch(() => {}); }, 20000);  // keeps the server up
+}
+
+// One matchup, picked on the Format page. The two pages can name a deck a little differently, so spelling is ignored.
+function tickFrom(name) {
+  const flat = x => short(x).toLowerCase().replace(/[^a-z0-9]/g, ""), p = S.pools.find(q => flat(q.name) === flat(name));
+  if (!p) return toast(`There aren't ${S.formatInfo?.min_lists || 3} full lists of ${short(name)} on file yet, so it can't be played against.`);
+  S.mode = "pick"; S.ticked = new Set([p.name]);
+  $('input[name="mode"][value="pick"]').checked = true;
+  tab("matchups");
+  renderOpps();
 }
 
 function save() {
   api("/api/settings", {
-    format: S.format, games: S.games, policy: S.policy, turns: S.turns, top: S.top, workers: S.workers,
-    styles: S.styles, variants: S.variants, deck: $("#deck-text").value, deck_name: S.deck.name, pool: S.poolName,
+    v: 4, format: S.format, games: S.games, policy: S.policy, realistic: S.realistic, turns: S.turns, top: S.top,
+    workers: S.workers, styles: S.styles, variants: S.variants, deck: $("#deck-text").value, deck_name: S.deck.name, pool: S.poolName,
+    ticked: S.mode === "pick" ? [...S.ticked] : [],
   }).catch(() => {});
 }
 
+// A first load can outlast the browser's own wait for an answer; the server is still working, so ask again.
+async function askFormat() {
+  for (let tries = 0; ; tries++) {
+    try { return await api("/api/format", { format: S.format, pool: S.poolName }); }
+    catch (e) {
+      if (!(e instanceof TypeError) || tries >= 3) throw e;
+      await api("/api/info");
+    }
+  }
+}
+
 async function loadFormat() {
+  const mine = loadFormat.n = (loadFormat.n || 0) + 1;  // a slow load the user has moved on from must not paint over the next one
   S.format = $("#format").value;
-  $("#fmt-status").textContent = `Loading ${S.format}: card data, Forge scripts and opponents' lists…`;
+  $("#fmt-status").textContent = `Loading ${S.format}: card data, Forge scripts and opponents' lists. The first load downloads them and can take several minutes…`;
   $("#opps tbody").innerHTML = "";
   try {
-    const d = await api("/api/format", { format: S.format, pool: S.poolName });
+    const d = await askFormat();
+    if (mine !== loadFormat.n) return;
     S.formatInfo = d;
     S.pools = d.pools;
+    $("#fmt-status").title = d.shares_of ? `Shares are of ${d.shares_of}, as on the Format page.` : "";
     $("#fmt-status").textContent = `${d.pools.length} decks with ${d.min_lists}+ lists` +
-      (d.lists ? ` · ${fmtN(d.lists)} lists read` : "") + (d.since ? ` since ${d.since}` : "");
+      (d.lists ? ` · ${fmtN(d.lists)} lists read` : "") + (d.since ? ` since ${d.since}` : "") + (d.note ? `. ${d.note}` : "");
   } catch (e) {
+    if (mine !== loadFormat.n) return;
     S.pools = [];
-    $("#fmt-status").textContent = e.message;
+    $("#fmt-status").textContent = lost(e);
   }
   for (const k of [...S.ticked]) if (!S.pools.some(p => p.name === k)) S.ticked.delete(k);
+  if (S.mode === "pick" && !S.ticked.size) { S.mode = "meta"; $('input[name="mode"][value="meta"]').checked = true; }
   renderOpps();
   if ($("#deck-text").value.trim()) checkDeck();
   save();
@@ -273,14 +311,20 @@ async function checkDeck() {
     paintCommander();
     return;
   }
+  if (!S.deck.check) {
+    $("#cmd-name").textContent = "Checking your list…";
+    $("#cmd-meta").textContent = "Waits for the format to finish loading";
+  }
   try {
     const r = await api("/api/deck", { format: S.format, pool: S.poolName, text });
     S.deck.check = r;
     if (r.ok) {
+      if (r.plain !== text && $("#deck-text").value === text) { $("#deck-text").value = S.deck.text = r.plain; save(); }
       const n = r.size - (r.commander ? 1 : 0);
       st.className = "deck-status ok";
       st.textContent = `Legal${r.commander ? `: ${short(r.commander)} + ${n} cards` : `: ${n} cards`}` +
-        (r.side ? ` · ${r.side} sideboard cards ignored (game 1)` : "");
+        (r.side ? ` · ${r.side} sideboard cards ignored (game 1)` : "") + (r.full < 60 ? ` · ${r.full}% of its cards play in full` : "");
+      st.title = r.ignored?.length ? `Played as a plain body or a blank: ${r.ignored.join(", ")}` : "";
       if (r.commander && (!S.deck.name || S.deck.name === "pasted list")) S.deck.name = shortest(r.commander);
       fillDeckCards(r);
     } else {
@@ -288,8 +332,9 @@ async function checkDeck() {
       st.textContent = r.error + (r.problems || []).slice(0, 8).map(p => `\n• ${p}`).join("");
     }
   } catch (e) {
+    S.deck.check = null;
     st.className = "deck-status bad";
-    st.textContent = e.message;
+    st.textContent = lost(e);
   }
   paintCommander();
   save();
@@ -392,7 +437,7 @@ function renderVariants() {
   box.innerHTML = "";
   S.variants.forEach((v, i) => {
     const swaps = v.map((sw, j) => h("div", { class: "swap" },
-      h("input", { type: "text", list: "deck-cards", placeholder: "Card out", value: sw.out, title: sw.out, oninput: e => { sw.out = e.target.value; e.target.title = e.target.value; save(); } }),
+      h("input", { type: "text", list: "deck-cards", placeholder: "Card out", value: sw.out, title: sw.out || "Two copies? Type 2 Spell Pierce", oninput: e => { sw.out = e.target.value; e.target.title = e.target.value; save(); } }),
       h("span", { class: "arrow" }, "→"),
       h("input", { type: "text", placeholder: "Card in", value: sw.in, title: sw.in, oninput: e => { sw.in = e.target.value; e.target.title = e.target.value; save(); } }),
       h("button", { type: "button", class: "x", title: "Remove this swap", onclick: () => {
@@ -416,11 +461,35 @@ function paintGames() {
   $$("#games-seg button").forEach(b => b.classList.toggle("on", Number(b.dataset.v) === S.games));
 }
 $$("#games-seg button").forEach(b => b.addEventListener("click", () => { S.games = Number(b.dataset.v); paintGames(); save(); }));
-$("#policy").addEventListener("change", e => { S.policy = e.target.value; renderOpps(); save(); });
-$("#turns").addEventListener("change", e => { S.turns = Math.max(4, Math.min(20, Number(e.target.value) || 10)); e.target.value = S.turns; save(); });
+for (const id of ["#position", "#pacing"]) $(id).addEventListener("change", () => {
+  S.policy = `${$("#position").value}-${$("#pacing").value}`;
+  paintStyle(); renderOpps(); save();
+});
+$("#opp-style").addEventListener("change", e => { S.realistic = e.target.value === "real"; renderOpps(); save(); });
+function paintStyle() {
+  const [pos, pace] = S.policy.split("-");
+  $("#position").value = pos;
+  $("#pacing").value = pace;
+  $("#style-hint").textContent = `${S.info.positions[pos]} ${S.info.pacings[pace]}`;
+}
+$("#turns").addEventListener("change", e => { S.turns = Math.max(4, Math.min(20, Number(e.target.value) || 15)); e.target.value = S.turns; save(); });
 $("#workers").addEventListener("change", e => { S.workers = Math.max(1, Math.min(S.info.cores, Number(e.target.value) || 1)); e.target.value = S.workers; save(); });
 
 // ------------------------------------------------------------------------------------------ matchups
+// how this deck's win rate in the simulator compares with real results; shown only when it's well off
+function fitText(f) {
+  return `Wins ${Math.round(100 * f.sim)}% of matches here, ${Math.round(100 * f.real)}% of ${f.matches} real ones`;
+}
+function fitEl(f) {
+  if (!f || !f.off) return null;
+  return h("div", { class: `decksub fit ${f.off}`, title: "From sim-check: the simulator against real tournament results over the same pairings" },
+    `${f.off === "strong" ? "Too strong here" : "Too weak here"}. ${fitText(f)}`);
+}
+// how much of this deck the engine really plays; said only when it's little
+function fullEl(full) {
+  if (full === undefined || full === null || full >= 60) return null;
+  return h("div", { class: "decksub fit", title: "The rest are played as plain bodies, or do only part of what they say" }, `${full}% of its cards play in full`);
+}
 function chosenOpps() {
   if (S.mode === "pick") return S.pools.filter(p => S.ticked.has(p.name)).map(p => p.name);
   return S.pools.slice(0, S.top).map(p => p.name);
@@ -435,19 +504,23 @@ function renderOpps() {
     const sel = h("select", { class: style ? "" : "default", onchange: e => {
       if (e.target.value === "") delete S.styles[p.name]; else S.styles[p.name] = e.target.value;
       renderOpps(); save();
-    } }, h("option", { value: "" }, `${S.policy} (default)`), ...S.info.policies.filter(x => x !== S.policy).map(x => h("option", { value: x }, x)));
+    } }, h("option", { value: "" }, `${styleName(S.policy)} (default)`),
+      ...Object.keys(S.info.positions).map(pos => h("optgroup", { label: cap(pos) },
+        Object.keys(S.info.pacings).map(pace => `${pos}-${pace}`).filter(x => x !== S.policy).map(x => h("option", { value: x }, styleName(x))))));
     sel.value = style && style !== S.policy ? style : "";
     const ck = h("input", { type: "checkbox", onchange: e => {
       if (e.target.checked) S.ticked.add(p.name); else S.ticked.delete(p.name);
       if (S.ticked.size) { S.mode = "pick"; $$("input[name=mode]").forEach(r => (r.checked = r.value === "pick")); }
-      renderOpps();
+      renderOpps(); save();
     } });
     ck.checked = S.ticked.has(p.name);
     tb.append(h("tr", { class: chosen.has(p.name) ? "" : "off" },
       h("td", { class: "ck" }, ck),
-      h("td", {}, h("div", { class: "deckcell" }, artChip(p.commander || p.name),
+      h("td", {}, h("div", { class: "deckcell" }, artChip(p.face || p.name),
         h("div", { style: { minWidth: 0 } }, h("div", { class: "deckname" }, short(p.name)),
-          p.commander && short(p.commander) !== short(p.name) ? h("div", { class: "decksub" }, short(p.commander)) : null))),
+          p.commander && short(p.commander) !== short(p.name) ? h("div", { class: "decksub" }, short(p.commander)) : null,
+          p.pilot ? h("div", { class: "decksub" }, S.realistic ? p.pilot : "Taps out every turn") : null,
+          fullEl(p.full), fitEl(p.fit)))),
       h("td", { class: "num" }, h("span", { class: "sharebar" }, h("i", { style: { width: `${Math.round(70 * p.share / max)}px` } }), pct(p.share))),
       h("td", { class: "num" }, p.lists),
       h("td", {}, sel)));
@@ -457,7 +530,7 @@ function renderOpps() {
 }
 $$("input[name=mode]").forEach(r => r.addEventListener("change", e => { S.mode = e.target.value; renderOpps(); }));
 $("#top").addEventListener("change", e => { S.top = Math.max(1, Math.min(30, Number(e.target.value) || 10)); e.target.value = S.top; S.mode = "meta"; $$("input[name=mode]").forEach(r => (r.checked = r.value === "meta")); renderOpps(); save(); });
-$("#tick-none").addEventListener("click", () => { S.ticked.clear(); S.mode = "meta"; $$("input[name=mode]").forEach(r => (r.checked = r.value === "meta")); renderOpps(); });
+$("#tick-none").addEventListener("click", () => { S.ticked.clear(); S.mode = "meta"; $$("input[name=mode]").forEach(r => (r.checked = r.value === "meta")); renderOpps(); save(); });
 
 // ------------------------------------------------------------------------------------------ tabs
 function tab(name) {
@@ -487,7 +560,7 @@ async function startRun() {
   try {
     S.run = await api("/api/run", {
       format: S.format, pool: S.poolName, deck: $("#deck-text").value, deck_name: S.deck.name, swaps: swapLines(),
-      opponents: opps, styles: S.styles, policy: S.policy, games: S.games, turns: S.turns, workers: S.workers,
+      opponents: opps, styles: S.styles, policy: S.policy, realistic: S.realistic, games: S.games, turns: S.turns, workers: S.workers,
     });
   } catch (e) {
     toast(e.message + (e.problems || []).slice(0, 6).map(p => `\n• ${p}`).join(""));
@@ -545,6 +618,7 @@ function deltaEl(d, m, big = false) {
     `${d > 0 ? "+" : d < 0 ? "−" : "±"}${Math.abs(d).toFixed(1)}`, h("small", {}, `±${m.toFixed(1)}`));
 }
 function verdict(d, m) {
+  if (d === 0 && m === 0) return h("span", { class: "verdict flat", title: "Every game came out the same: the engine plays these cards alike, or never needed them" }, "No game changed");
   if (Math.abs(d) <= m) return h("span", { class: "verdict flat" }, "Within the noise");
   return d > 0 ? h("span", { class: "verdict up" }, "Better, beyond the noise") : h("span", { class: "verdict down" }, "Worse, beyond the noise");
 }
@@ -567,10 +641,12 @@ function renderResults() {
   const vs = R.variants.slice(1);
   const base = R.field["as is"] || {};
   const cards = [h("div", { class: "card" },
-    h("div", { class: "k", title: "Every matchup played, each weighted by its share of the format" }, `Field · as is · ${R.rows.length} decks, by share`),
+    h("div", { class: "k", title: "Every matchup played, each weighted by its share of the format" }, `Field · as is · ${R.rows.length} ${R.rows.length === 1 ? "deck" : "decks"}, by share`),
     h("div", { class: "v" }, pct(base.win), h("small", {}, "we win")),
     h("div", { class: "d" }, `${pct(base.loss)} they win · ${pct(100 - base.win - base.loss)} still going at turn ${R.turns}`),
-    wlo(base.win, base.loss))];
+    wlo(base.win, base.loss),
+    R.trusted ? h("div", { class: "d", title: "Decks whose match win rate here is 12 or more points from real results" },
+      `${pct(R.trusted.win)} without the ${R.trusted.left_out} ${R.trusted.left_out === 1 ? "deck" : "decks"} the simulator plays too strong or too weak`) : null)];
   vs.forEach((v, i) => {
     const fd = R.field_delta[v];
     const f = R.field[v] || {};
@@ -581,6 +657,7 @@ function renderResults() {
       h("div", { class: "d" }, `${pct(f.win)} win · ${pct(f.loss)} loss`),
       fd ? verdict(fd.delta, fd.margin) : null));
   });
+  if (R.cover) box.append(h("p", { class: "rough" }, R.cover));
   box.append(h("div", { class: "summary" }, cards));
 
   box.append(h("div", { class: "legend" },
@@ -596,8 +673,8 @@ function renderResults() {
   const rows = [...R.rows].sort((a, b) => b.share - a.share);
   for (const r of rows) {
     const tr = h("tr", { class: "clickable" + (S.openRow === r.opponent ? " sel" : ""), onclick: () => { S.openRow = S.openRow === r.opponent ? null : r.opponent; renderResults(); } },
-      h("td", {}, h("div", { class: "deckcell" }, artChip(r.commander || r.opponent),
-        h("div", { style: { minWidth: 0 } }, h("div", { class: "deckname" }, short(r.opponent)), h("div", { class: "decksub" }, r.policy)))),
+      h("td", {}, h("div", { class: "deckcell" }, artChip(r.face || r.opponent),
+        h("div", { style: { minWidth: 0 } }, h("div", { class: "deckname" }, short(r.opponent)), h("div", { class: "decksub" }, styleName(r.policy)), fullEl(r.full), fitEl(r.fit)))),
       h("td", { class: "num" }, pct(r.share)), h("td", { class: "num" }, fmtN(r.games)),
       h("td", {}, bar3(r.win, r.loss)),
       h("td", { class: "num" }, pct(r.win)), h("td", { class: "num", style: { color: "var(--faint)" } }, `${r.margin.toFixed(1)}`),
@@ -608,7 +685,7 @@ function renderResults() {
   box.append(h("table", { class: "grid res" }, h("thead", {}, head), tb));
   box.append(h("div", { class: "res-foot" },
     h("span", {}, `${fmtN(R.games)} games a matchup, ${R.turns} turns, ${R.format}${R.since ? `, opponents' lists since ${R.since}` : ""}. ` +
-      `${R.complete ? "" : "Stopped early: the numbers cover the games played. "}Game 1 only, and opposing combos aren't modelled: compare variants rather than reading a win rate as a prediction.`),
+      `${R.complete ? "" : "Stopped early: the numbers cover the games played. "}Game 1 only. Compare variants and playstyles rather than reading a win rate as a prediction.${R.caution || ""}`),
     h("button", { type: "button", onclick: () => api("/api/open", { what: "report" }).catch(e => toast(e.message)) }, "Open report"),
     h("button", { type: "button", onclick: () => api("/api/open", { what: "folder" }).catch(e => toast(e.message)) }, "Open folder")));
   paintCards(box);
@@ -704,7 +781,7 @@ function renderReplay() {
   box.append(h("div", { class: "rp-head" },
     h("span", { class: "result-pill " + R.res }, R.res === "W" ? "WIN" : R.res === "L" ? "LOSS" : "NOT FINISHED"),
     h("span", { class: "title" }, `vs ${short(R.opponent)}`),
-    h("span", { class: "meta" }, `Game ${R.seed + 1} · ${R.on_play ? "you're on the play" : "you're on the draw"} · ${R.policy} · ${R.variant === "as is" ? "your list as is" : R.variant}`),
+    h("span", { class: "meta" }, `Game ${R.seed + 1} · ${R.on_play ? "you're on the play" : "you're on the draw"} · ${styleName(R.policy)} · ${R.variant === "as is" ? "your list as is" : R.variant}`),
     h("div", { class: "pick" }, vSel, oSel, h("span", { class: "meta" }, "Game"), seedIn,
       h("button", { type: "button", title: "Previous game", onclick: () => { seedIn.value = Math.max(1, R.seed); go(); } }, "‹"),
       h("button", { type: "button", title: "Next game", onclick: () => { seedIn.value = Math.min(games, R.seed + 2); go(); } }, "›"))));
@@ -806,7 +883,7 @@ function sideEl(P, prevP, who, R, active) {
   const lifeCls = prevP && P.life < prevP.life ? "hit" : prevP && P.life > prevP.life ? "up" : "";
   const name = isUs ? (R.our_commander ? `You · ${shortest(R.our_commander)}` : "You") : `Opponent · ${R.oppName}`;
   const tags = [active ? h("span", { class: "tag active" }, "ACTIVE") : null, P.monarch ? h("span", { class: "tag crown" }, "MONARCH") : null,
-    isUs && P.posture && P.posture !== "develop" ? h("span", { class: "tag", title: "the posture the playstyle chose this turn" }, P.posture.toUpperCase()) : null];
+    isUs && P.posture && !S.replay.policy.startsWith("aggro") ? h("span", { class: "tag", title: "the posture the playstyle chose this turn" }, P.posture.toUpperCase()) : null];
   const cmdName = P.commander ? P.commander.name : null;
   const whoEl = h("div", { class: "who" },
     cmdName ? artChip(cmdName, "avatar") : null,

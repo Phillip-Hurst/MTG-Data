@@ -20,6 +20,8 @@ hyphens: `card_signal.py` is `card-signal`.
 | You want to know | Skill | Because |
 |---|---|---|
 | What's winning, what moved, what's the matchup matrix | `mtg-tournament-analysis` | It reads the field. It never names a deck. |
+| The numbers for that, at a glance | `mtg-tournament-analysis` | `format-view` prints them, `--csv` exports, and the Format page in Matchup Lab shows them. Its ranges and estimates allow for sample size |
+| Is the data fresh, did a scrape break | any skill | `python mtg.py status`: what's stale or broken, and the command that fixes it |
 | Which cards are quietly performing | `mtg-tournament-analysis` | `card-signal`, five lenses: rogue, deviation, trend, adoption, unnamed |
 | What the field is boarding, week by week | `mtg-tournament-analysis` | `card-signal --lens adoption`. Reads sideboards, which nothing did before 2026-09-08 |
 | This deck is under the wrong name | `deck-check` | It's the only thing that writes a label into the files the numbers read |
@@ -51,8 +53,9 @@ down.
 melee.gg ──> fetch-melee ──> melee_<fmt>_<id>_pairings.csv   <- source of truth
                               melee_<fmt>_<id>_standings.csv
                               melee_deck_cache.json
+                              melee_events_<fmt>.json      <- each event's date, size, name
 MTGO     ──> fetch-mtgo       ──> mtgo_<tag>challenge_latest.json
-         ──> fetch-mtgo-json       mtgo_<tag>5-0_latest.json   (tag empty for Standard)
+             (plain HTTP)         mtgo_<tag>5-0_latest.json   (tag empty for Standard)
 mtgtop8  ──> build-mtgtop8-baseline ──> archetype_refs.json
                                         baselines/meta_baseline_mtgtop8_<fmt>.json
          ──> fetch-mtgtop8-events   ──> mtgtop8_<fmt>_events.json, _standings.csv
@@ -70,6 +73,11 @@ duelcommander.org ──> check-dc-banlist  compares config/bans.json, --audit c
     winrate-analysis  ├─> combine_events.load_pool(..., resolve_names=True)
     update-archetypes┘    one pool, one vocabulary
     card-signal       ──> the MTGO dumps, main and side
+    format-view      ─┐
+    card-use          ├─> analyze/pool.py: melee.gg events with their verdicts, MTGO records,
+    matchup-lab       │   every published list, one name per deck and per card
+    deck-sim          │
+    sim-check        ─┘
 ```
 
 **The combined CSVs are derived. Rebuild them; never edit them.**
@@ -103,6 +111,7 @@ by. That is a `melee_scraper.py` gap, not a naming one.
 | `deck_labels` | `melee_deck_cache.json`, `archetype_refs.json`, `archetype_overrides.json` |
 | `build-refs-from-melee` | `melee_deck_cache.json` |
 | MTGO shares | `mtgo_classifications.json` |
+| `format-view`, the Format page, `card-use`, Matchup Lab, `deck-sim`, `sim-check` | `analyze/pool.py`, which reads the per-event files with their verdicts, `melee_events_<fmt>.json` for dates, `melee_deck_cache.json`, both kinds of published list, and `mtgo_classifications.json` |
 | `card-signal` | `mtgo_*_latest.json` mainboards **and** sideboards, plus `card_pool_<fmt>.json` for colour and type |
 | `play-profile` | `play_log.jsonl`, split on `format`, and it rewrites `[C] Play Profile.md` |
 
@@ -124,9 +133,9 @@ stretch over which results are comparable, and it ends on a set release or a ban
 ban is the dangerous one: filenames don't change, archetype names don't change, and a
 62% win rate against a deck that can't be registered still reads like a fact.
 
-**3. Check the pool before quoting a number.** `event_quarantine_<fmt>.json` must
-exist, match the current era, and postdate the last scrape. If it doesn't, say so and
-point at `python mtg.py validate-events` instead of reporting the number.
+**3. Check the pool before quoting a number.** `python mtg.py status` says whether it
+was validated for this era and when each source last answered. If anything is BROKEN,
+say so and run the command it names instead of reporting the number.
 
 **4. Card legality is necessary and not sufficient.** An Artisan side event passes
 every card test and is not the format you're analyzing. So does a Modern team-trios

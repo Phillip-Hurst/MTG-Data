@@ -43,6 +43,7 @@ from collections import Counter, namedtuple
 
 from mtg_data.classify import classifier, refs_store
 from mtg_data.core.stats import normalize as _alias
+from mtg_data.core.stats import only_colours
 
 # Organizer text that names no deck. Same list build_baseline has always used,
 # kept here so the drop happens once, at resolution, rather than in each caller.
@@ -116,6 +117,16 @@ class Resolver:
             self._verdicts[url] = classifier.classify(mainboard, self.refs)
         return self._verdicts[url]
 
+    def _outdated(self, found, given):
+        """A reference from an earlier era can't take a deck from the name its player gave it when that name has a
+        reference from a later one. On 2026-12-23 a 15-card "Jund Aggro" from the last set was claiming Star Trek's
+        Jund Sacrifice decks: any list explains a short enough reference."""
+        entry = self.refs.get(found) or {}
+        if entry.get("pinned") or not given or _alias(found) == given:
+            return False
+        eras = [e.get("era") or "" for name, e in self.refs.items() if _alias(name) == given]
+        return max(eras, default="") > (entry.get("era") or "")
+
     def resolve(self, deck_url, deck_name=""):
         """
         Label(name, source, detail), or Label(None, drop_reason, detail).
@@ -143,7 +154,11 @@ class Resolver:
             return Label(None, "no_decklist", typed)
 
         verdict = self._classify(url, mainboard)
-        if verdict.status == "confident" and verdict.archetype:
+        given = _alias((entry or {}).get("archetype") or typed)
+        # A reference called by its colours says less than a player naming a deck: Orzhov Lifegain was becoming Abzan.
+        found = verdict.archetype if verdict.status == "confident" else None
+        vaguer = found and only_colours(found) and not only_colours(given) and given.lower() not in JUNK_DECKS
+        if found and not vaguer and not self._outdated(found, given):
             self.counts["classifier"] += 1
             return Label(_alias(verdict.archetype), "classifier",
                          f"cov {verdict.coverage:.2f}")
@@ -152,7 +167,7 @@ class Resolver:
         # to name the shell. The row stays in the sample under the organizer's
         # name, flagged, because Phill's rule is about missing decklists rather
         # than about unnamed decks.
-        fallback = _alias((entry or {}).get("archetype") or typed)
+        fallback = given
         if fallback.lower() in JUNK_DECKS:
             self.counts["junk_name"] += 1
             return Label(None, "junk_name", fallback)

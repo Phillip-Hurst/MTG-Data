@@ -22,6 +22,7 @@ because melee and MTGO disagree on how they print "Roaring Furnace // Steaming
 Sauna".
 """
 import argparse
+import gzip
 import json
 import os
 import time
@@ -33,8 +34,11 @@ from datetime import datetime, timezone
 from mtg_data.core.paths import CONFIG_DIR, ROOT_DIR, resolve_data_dir
 
 SCRYFALL_SEARCH = "https://api.scryfall.com/cards/search"
+SCRYFALL_SETS = "https://api.scryfall.com/sets"
+# A set counts as part of the format once this many cards of the pool were last printed in it.
+SET_MIN_CARDS = 60
 USER_AGENT = "mtg-tournament-analysis/1.6 (github.com/Phillip-Hurst/MTG-Data)"
-REQUEST_GAP_S = 0.25  # Scryfall asks for 50-100ms; a shared IP needs more headroom
+REQUEST_GAP_S = 0.55  # Scryfall allows two searches a second and locks an address out for 30 seconds past that
 
 
 def _find_config(name):
@@ -80,12 +84,14 @@ def _get_json(url, attempts=5):
     req = urllib.request.Request(url, headers={
         "User-Agent": USER_AGENT,
         "Accept": "application/json",
+        "Accept-Encoding": "gzip",  # a page is 1 MB plain, and Pioneer is 88 of them
     })
     delay = 1.0
     for attempt in range(1, attempts + 1):
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
-                return json.load(resp)
+                body = resp.read()
+            return json.loads(gzip.decompress(body) if body[:2] == b"\x1f\x8b" else body)
         except urllib.error.HTTPError as e:
             retryable = e.code == 429 or 500 <= e.code < 600
             if not retryable or attempt == attempts:
@@ -122,6 +128,9 @@ def _attributes(card):
         "colors": sorted(front.get("colors") or card.get("colors") or []),
         "color_identity": sorted(card.get("color_identity") or []),
         "type_line": card.get("type_line") or front.get("type_line") or "",
+        # Rare or mythic: validate_events reads an event where nobody plays one as commons-and-uncommons only.
+        "rare": card.get("rarity") in ("rare", "mythic"),
+        "set": card.get("set") or "",
     }
 
 
@@ -173,11 +182,31 @@ def fetch_pool(fmt):
                     face = face.strip().lower()
                     names.add(face)
                     attrs.setdefault(face, props)
-        print(f"  page {pages}: {len(names)} names so far")
+        if pages % 10 == 0 or not data.get("next_page"):
+            print(f"  {pages} of {-(-data.get('total_cards', 0) // 175)} pages: {len(names):,} names", flush=True)
         url = data.get("next_page")
         if url:
             time.sleep(REQUEST_GAP_S)
     return sorted(names), attrs
+
+
+def released_sets(attrs, fmt, today=None):
+    """[{name, code, release_date}] for the main sets that are out and in this pool, oldest first.
+
+    era.py reads these next to config/set_releases.json, so a new set opens a new era when it comes out. The shipped
+    file is edited by hand, and for six weeks after Star Trek's release (2026-11-10) nobody did.
+    """
+    today = today or datetime.now().strftime("%Y-%m-%d")
+    count = {}
+    for a in attrs.values():
+        count[a.get("set")] = count.get(a.get("set"), 0) + 1
+    out = [
+        {"name": s["name"], "code": s["code"].upper(), "release_date": s["released_at"]}
+        for s in _get_json(SCRYFALL_SETS).get("data", [])
+        if s.get("set_type") in ("expansion", "core") and not s.get("digital")
+        and (s.get("released_at") or "9999") <= today and count.get(s["code"], 0) >= SET_MIN_CARDS
+    ]  # fmt: skip
+    return sorted(out, key=lambda s: s["release_date"])
 
 
 def is_stale(path, max_age_days):
@@ -219,6 +248,13 @@ def build(fmt, data_dir, max_age_days=14, quiet=False):
     os.makedirs(data_dir, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=1)
+    try:
+        sets = released_sets(attrs, fmt)
+    except (OSError, ValueError, KeyError) as e:
+        print(f"  ! couldn't read Scryfall's set list ({e}): a new set won't open a new era until it can.")
+    else:
+        with open(os.path.join(data_dir, "sets_seen.json"), "w", encoding="utf-8") as f:
+            json.dump({"fetched": payload["fetched"], "sets": sets}, f, indent=1)
     if not quiet:
         print(f"Wrote {len(names)} legal card names to {path}")
     return path

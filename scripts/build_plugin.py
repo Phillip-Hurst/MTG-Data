@@ -59,7 +59,8 @@ SHIPPED_DIRS = ("skills", "src", "config", "scripts", "docs", ".claude-plugin")
 # archetype_names.json is the vocabulary every deck label resolves onto.
 KEEP_JSON = {"set_releases.json", "mtg_config.json", "bans.json",
              "archetype_names.json", "play_patterns.json",
-             "archetype_vocabulary.json", "hand_coded.json"}
+             "archetype_vocabulary.json", "hand_coded.json", "mtgo_card_names.json",
+             "real_results_duel-commander.json", "sim_fit_duel-commander.json"}
 
 # scripts/ holds tooling. Only the workspace setup is any use to an end user.
 KEEP_SCRIPTS = {"setup_workspace.py", "setup.bat"}
@@ -95,6 +96,9 @@ REQUIRED = {
     "rules lookup": lambda p: p == Path("src/mtg_data/review/rules_lookup.py"),
     "play profile": lambda p: p == Path("src/mtg_data/review/play_profile.py"),
     "play pattern registry": lambda p: p == Path("config/play_patterns.json"),
+    "MTGO card names": lambda p: p == Path("config/mtgo_card_names.json"),
+    "set releases": lambda p: p == Path("config/set_releases.json"),
+    "ban lists": lambda p: p == Path("config/bans.json"),
     "archetype names": lambda p: p == Path("config/archetype_names.json"),
     # deck-check's lookup 1. fetch-vocabulary refreshes it and did ship on its
     # own, which is the worst of both: the refresher present, the seed gone.
@@ -127,8 +131,8 @@ def should_ship(rel: Path) -> bool:
         # the Matchup Lab page is served from src/mtg_data/sim/lab_ui
         return rel.suffix == ".py" or ("lab_ui" in rel.parts and rel.suffix in (".html", ".css", ".js", ".svg"))
     if top == "docs":
-        # The README links into docs/, so the bundle carries it.
-        return len(rel.parts) == 2 and rel.suffix == ".md"
+        # The README links into docs/, and shows the pictures in docs/img, so the bundle carries both.
+        return (len(rel.parts) == 2 and rel.suffix == ".md") or (rel.parts[1] == "img" and rel.suffix == ".png")
     # skills/: everything, reference notes included, except one person's
     # archetype working notes. The folder's README ships so a fresh install
     # knows what belongs there.

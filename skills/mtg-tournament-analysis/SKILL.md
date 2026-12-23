@@ -72,6 +72,26 @@ with the user's data:
    Don't scrape into the plugin's own folder: an update replaces it.
 
 ---
+## Start with these two
+
+```bash
+python mtg.py status                                 # what's stale or broken, and what fixes it
+python mtg.py format-view --format Standard          # shares, records, ranges, estimates, top 8s
+python mtg.py format-view --since last --json        # this era and the one before, with the matchup grid
+python mtg.py card-use --format Standard --sort rising   # cards being picked up, main and side, and where
+```
+
+Run `status` before quoting anything. A line marked BROKEN means the pool can't be quoted: run the command it names, or say so.
+
+`format-view` is the first answer to "what's winning". Quote the **estimate** and the **range**, never the raw win rate alone. The range allows for one pilot playing many rounds, and the estimate is pulled toward the field by how little is behind it. When two decks' ranges overlap, say this data can't separate them. Repeat its warnings when they bear on the question: an old newest event, a thin window, lists named by likeness.
+
+**Now** is the share of the last two weeks, with its move on the weeks before. **Share** is of every player in the window, and a set's first big event can dominate it for weeks: in late December 2026 Boros Pixie was 5% of Star Trek's players and 0.6% of the last fortnight's lists. Answer "what's being played" from **now**, and say so when the two disagree.
+
+**Paper and MTGO.** Records count both. `--level paper`, `top` or `mtgo` reads one. MTGO records come only from events whose whole field is published, include mirrors, and rest on deck names given by likeness (the output says how often that's right). When a deck's paper and MTGO records disagree, say which one you're quoting.
+
+The user can see the same thing in Matchup Lab's Format page (`python mtg.py matchup-lab`). `matchup-matrix`, `winrate-analysis` and `update-archetypes` still write the notes.
+
+---
 ## Card-level signal
 
 Step 3.5 below covers how to *write* about a card once you've found it. `card-signal` is how you find it. Run it before writing the "Cards to watch" section — that section should come out of this, not out of impressions.
@@ -228,7 +248,7 @@ What you can supplement with a live fetch in a Cowork session: mtgtop8 (server-r
 **melee.gg** — Primary source for decklists and round-by-round matchup records. **Requires the local Playwright scraper.** melee.gg is JavaScript-rendered and OAuth-gated; a plain fetch returns a shell. All melee data comes from `fetch-melee` (discovery + scheduling) and `melee-scraper` (per-tournament round data), which drive a real browser on the user's machine. The output lands in the format's `scrapes/` folder as `melee_<format>_all_pairings.csv` and `melee_<format>_all_standings.csv`.
 - Individual decklists at `https://melee.gg/Decklist/View/{uuid}` render as static HTML and can be fetched live if you have a specific UUID.
 
-**MTGO** — Two types of data, both from the local `fetch-mtgo` scraper. MTGO decklist pages are JavaScript-rendered; a plain fetch returns a loading shell, not cards. **Requires the local Playwright scraper.**
+**MTGO** — Two types of data, both from the local `fetch-mtgo`, which reads the data mtgo.com embeds in each page over plain HTTP. A web-page reader sees a loading shell, not cards, so don't read those pages live.
 
 *Challenges* — Competitive weekend events. Standard runs a Challenge 32 (32-player cap) and Challenge 64 (64-player cap) most weekends. Full Top 32 decklists and standings land in the local scrape output.
 - URL pattern (for reference only — not live-fetchable): `https://www.mtgo.com/decklist/standard-challenge-64-YYYY-MM-DD`

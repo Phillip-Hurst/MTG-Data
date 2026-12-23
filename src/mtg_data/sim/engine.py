@@ -9,21 +9,26 @@ policy against another; they do not predict match results.
 """
 
 import collections
+import functools
 import itertools
 import random
 import re
 import statistics
 import types
 
+from mtg_data.sim import attacks, combos, mechanics, signatures, standard, standard_cards, staples, strategy, tricks
 from mtg_data.sim import forge as forgemod
-from mtg_data.sim import strategy
 
 DB = {}  # card name -> MTGJSON atomic faces; set with set_db()
+
+
+LOADED = [None, None]  # the db and the scripts in use, as they were passed in
 
 
 def set_db(db):
     DB.clear()
     DB.update(db)
+    LOADED[0] = db
 
 
 BASIC = {"Plains": "W", "Island": "U", "Swamp": "B", "Mountain": "R", "Forest": "G"}
@@ -42,18 +47,112 @@ def assign(pips, cols):
     return False
 
 
+HALF = "CL"  # Delighted Halfling: colourless, or any colour for a legendary spell (castable)
 VIVI = "V"  # mana from Vivi Ornitier's ability: blue or red, this main phase only
+TREASURE = "WUBRG%*"  # mana a Treasure token makes: the token is sacrificed when it's spent (Standard.sync_treasure)
+IS, CREATURE = True, "creature"  # what a payment is for, where a source cares: can_pay's inst_sorc
 
 
 def src_cols(s, inst_sorc):
-    if s == "H":
-        return "UBR" if inst_sorc else "C"
+    """The colours a source can make. "*" marks mana that is used once (a Treasure, Lotus Petal), "~" mana that
+    empties this turn (a ritual), "-" a land that costs 1 life when its mana pays for a colour (Adarkar Wastes), and
+    "=" one that always costs 1 (Mana Confluence)."""
+    s = s.partition(":")[0].rstrip("*~-=%")  # what follows ":" is the creature type a Cavern named (tribe_ok)
+    if s == HALF:
+        return "C"
+    if s[:1] == "H":  # colours for instants and sorceries, colourless for the rest (Great Hall of the Biblioplex)
+        return (s[1:] or "UBR") if inst_sorc is IS else "C"
+    if s[:1] == "K":  # colours for creature spells (Cavern of Souls)
+        return s[1:] if inst_sorc == CREATURE else "C"
+    if s[-1:] == "!":  # only for instants and sorceries (Tablet of Discovery): usable() keeps it from the rest
+        return s[:-1]
     if s == VIVI:
         return "UR"
     return s
 
 
-def can_pay(sources, generic, pips, inst_sorc, life=20, life_floor=5):
+def usable(sources, inst_sorc):
+    """Which sources may pay at all: mana for instants and sorceries only pays for nothing else."""
+    if inst_sorc is IS or not any(x[-1:] == "!" for x in sources):
+        return None
+    return tuple(i for i, x in enumerate(sources) if x[-1:] != "!")
+
+
+@functools.lru_cache(maxsize=65536)
+def _picks(sources, tot):
+    """The ways to pick tot of the sources, one for each set of colours (two Islands are the same pick), in the
+    order itertools.combinations would first reach them."""
+    groups = {}
+    for i, x in enumerate(sources):
+        groups.setdefault(x, []).append(i)
+    picks = [()]
+    for idx in groups.values():
+        picks = [p + tuple(idx[:k]) for p in picks for k in range(min(len(idx), tot - len(p)) + 1)]
+    return sorted(tuple(sorted(p)) for p in picks if len(p) == tot)
+
+
+def land_life(sources, combo, use, inst_sorc):
+    """The least life the lands in combo cost when they pay for the pips in use."""
+    n = sum(sources[i][-1:] == "=" for i in combo)
+    ping = [i for i in combo if sources[i][-1:] == "-"]
+    if not ping:
+        return n
+    cols = [src_cols(sources[i], inst_sorc) for i in combo]
+    for k in range(len(ping)):  # k of them pay for a colour, the rest for generic mana
+        for hurt in itertools.combinations(ping, k):
+            if assign(use, ["C" if i in ping and i not in hurt else c for i, c in zip(combo, cols, strict=True)]):
+                return n + k
+    return n + len(ping)
+
+
+def left_colours(sources, combo):
+    return len(set("".join(s for i, s in enumerate(sources) if i not in combo)) - set("C-="))
+
+
+@functools.lru_cache(maxsize=262144)
+def _can_pay(sources, generic, pips, inst_sorc, can_lose, cap=4):
+    """cap: the most life the lands may cost."""
+    hurts = any(s[-1:] in ("-", "=") for s in sources)
+    phy = [p for p in pips if p.endswith("/P")]
+    hard = [p for p in pips if not p.endswith("/P")]
+    n = len(sources)
+    for nlife in range(0, len(phy) + 1):
+        if nlife and not can_lose:
+            break
+        use = hard + [p.split("/")[0] for p in phy[nlife:]]
+        tot = generic + len(use)
+        if tot > n:
+            continue
+        best = None
+        for combo in _picks(sources, tot):
+            if assign(use, [src_cols(sources[i], inst_sorc) for i in combo]):
+                sc = left_colours(sources, combo)
+                pain = land_life(sources, combo, use, inst_sorc) if hurts else 0
+                if pain > cap:
+                    continue
+                sc -= pain * (1.2 if can_lose else 3)
+                if best is None or sc > best[0]:
+                    best = (sc, combo, pain)
+                if sc >= 3:
+                    break
+        if best:
+            return best[1], nlife * 2 + best[2]
+    return None
+
+
+def can_pay(sources, generic, pips, inst_sorc, life=20, life_floor=5, prefer=None):
+    """(indexes of the sources that pay, life paid), or None. The payment leaves the most colours untapped;
+    with prefer (a test on what's left), one that passes it comes first."""
+    sources, pips = tuple(sources), tuple(pips)
+    cap = max(0, min(4, life - 1))
+    inst_sorc = inst_sorc if inst_sorc == CREATURE else bool(inst_sorc)
+    ok = usable(sources, inst_sorc)
+    if ok is not None:
+        r = can_pay([sources[i] for i in ok], generic, pips, inst_sorc, life, life_floor, prefer)
+        return (tuple(ok[i] for i in r[0]), r[1]) if r else None
+    if prefer is None:
+        return _can_pay(sources, generic, pips, inst_sorc, life > life_floor, cap)
+    hurts = any(s[-1:] in ("-", "=") for s in sources)
     phy = [p for p in pips if p.endswith("/P")]
     hard = [p for p in pips if not p.endswith("/P")]
     n = len(sources)
@@ -65,16 +164,19 @@ def can_pay(sources, generic, pips, inst_sorc, life=20, life_floor=5):
         if tot > n:
             continue
         best = None
-        for combo in itertools.combinations(range(n), tot):
+        for combo in _picks(sources, tot):
             if assign(use, [src_cols(sources[i], inst_sorc) for i in combo]):
-                rest = "".join(sources[i] for i in range(n) if i not in combo)
-                sc = len(set(rest) - {"C"})
-                if best is None or sc > best[0]:
-                    best = (sc, combo)
-                if sc >= 3:
+                pain = land_life(sources, combo, use, inst_sorc) if hurts else 0
+                if pain > cap:
+                    continue
+                if prefer(spend(sources, combo)):
+                    best = (99, combo, pain)
                     break
+                sc = left_colours(sources, combo) - pain
+                if best is None or sc > best[0]:
+                    best = (sc, combo, pain)
         if best:
-            return best[1], nlife * 2
+            return best[1], nlife * 2 + best[2]
     return None
 
 
@@ -82,11 +184,18 @@ def spend(sources, combo):
     return [s for i, s in enumerate(sources) if i not in combo]
 
 
+def kind_of(c):
+    """What paying for spell c counts as, for sources that care."""
+    return IS if c["inst_sorc"] else CREATURE if c["creature"] else False
+
+
 def parse_cost(mc):
     g, pips = 0, []
     for s in re.findall(r"\{([^}]+)\}", mc or ""):
         if s.isdigit():
             g += int(s)
+        elif s == "S":
+            g += 1  # snow mana, from the snow-covered lands of the lists that play it
         elif s in ("X", "Y"):
             pass
         else:
@@ -99,16 +208,33 @@ def clean(text):  # drop reminder text
     return re.sub(r"\([^)]*\)", "", text or "")
 
 
+LAND_KW = {
+    "Flying",
+    "Trample",
+    "Haste",
+    "Vigilance",
+    "Menace",
+    "Lifelink",
+    "Deathtouch",
+    "First strike",
+    "Double strike",
+}
+
+
 def land_info(f, ident):
     t = clean(f.get("text", ""))
     cols = set()
     for sub in f.get("subtypes", []):
         if sub in BASIC:
             cols.add(BASIC[sub])
-    restricted_any = False
-    for clause in re.findall(r"Add ([^.]*)", t):
+    restricted_any = creature_any = False
+    free = [ln for ln in t.split("\n") if not re.match(r"[^:]*(?:Sacrifice a|\{1\}[^:]*: Add (?:one|\{\w\}\.))", ln)]
+    for clause in re.findall(r"Add ([^.]*)", "\n".join(free)):  # Lazotep Quarry's colours cost a creature
         if "any color" in clause or "any type" in clause:
-            if "Spend this mana only" in t:
+            only = re.search(r"Spend this mana only (?:to cast|on) ([^.]*)", t)
+            if only and "creature" in only.group(1) and "instant" not in only.group(1):
+                creature_any = True
+            elif only and "instant" in only.group(1):
                 restricted_any = True
             else:
                 cols |= set(ident)
@@ -116,14 +242,68 @@ def land_info(f, ident):
     info = dict(
         c="".join(sorted(cols)) or "C", t=tuple(s for s in f.get("subtypes", []) if s in BASIC), e="untapped", n=1
     )
-    if restricted_any:
-        info["c"] = "H" if set(ident) <= set("UBR") else "".join(sorted(set(ident)))
-    m = re.search(r"Search your library for an? ([^.]*?) card[^.]*put it onto the battlefield( tapped)?", t)
+    if "choose a basic land type" in t and "is the chosen type" in t:
+        info["c"], info["chooses"] = "".join(sorted(ident)) or "C", True  # Multiversal Passage: Game.choose_basic
+    m = re.search(r"Add \{(\w)\}\.\s*\{T\}: Add \{\w\}\. Activate only if you control an? (\w+) or an? (\w+)\.", t)
     if m:
+        info["verge"] = (m.group(1), (m.group(2), m.group(3)))  # Floodfarm Verge: one colour until there's a type to go with it
+    if restricted_any:
+        info["c"] = "H" + "".join(sorted(set(ident)))
+    if creature_any:
+        info["c"] = "K" + "".join(sorted(set(ident)))  # Cavern of Souls
+        info["names_type"] = "chosen type" in t
+    m = re.search(r"Add \{([WUBRG])\}\. Spend this mana only to cast a creature spell", t)
+    if m:
+        info["c"] = "K" + m.group(1)  # Rockface Village
+    if re.search(r"Add \{C\}\{C\}", t) and "When you play another land, sacrifice this land" in t:
+        info["n"], info["add"], info["traitor"] = 2, ("C", "C"), True  # City of Traitors
+    for basic, col in BASIC.items():
+        if f"Each land is a {basic} in addition" in t:
+            info["c"], info["t"], info["blanket"] = col, (basic,), (basic, col)  # Urborg, Yavimaya
+    if re.search(
+        r"\{T\}, Pay 1 life: Add|deals 1 damage to you|becomes tapped, it deals 1 damage to you|\{T\}: Add [^.]*\. You lose 1 life",
+        t,
+    ):
+        info["hurts"] = "-" if re.search(r"\{T\}: Add \{C\}\.", t) else "="  # a painland's colourless mana is free
+    if re.search(r"^\{T\}: Add \{C\}\{C\}\.(?! (?:Spend|Activate))", t, re.M):
+        info["add"] = ("C", "C")
+        if "deals 2 damage to you" in t:
+            info["add"] = ("C=", "C=")  # Ancient Tomb
+    if "surveil 1" in t and "enters, surveil" in t:
+        info["surveil"] = True
+    if "enters, scry 1" in t:
+        info["scry"] = True
+    if "enters untapped, choose one" in t:  # Quark's Bar and its cycle
+        m = re.search(r"deals (\d) damage to each opponent|gain (\d) life", t)
+        info["perk"] = ("burn", int(m.group(1))) if m and m.group(1) else ("gain", int(m.group(2))) if m else ("surveil", 1)
+    if "Add {C}{C}. Activate only if you control five or more lands" in t:
+        info["temple"] = True  # Temple of the False God
+    if "luck counter" in t:
+        info["caverns"] = True  # Gemstone Caverns
+    if (f.get("faceName") or f.get("name")) == "Urza's Saga":
+        info["saga"] = True
+    m = re.search(
+        r"((?:\{[^}]+\})+): (?:Until end of turn, )?this land becomes an? (\d+)/(\d+) [^.]*?creature(?: with ([^.\"]*))?",
+        t,
+        re.I,
+    )
+    if m and "T" not in m.group(1):
+        kws = {w.strip().capitalize() for w in re.split(r",| and |until end of turn", m.group(4) or "") if w.strip()}
+        info["manland"] = (m.group(1), int(m.group(2)), int(m.group(3)), tuple(sorted(kws & LAND_KW)))
+    m = re.search(r"[Ss]earch your library for (?:an? )(basic [^.]*?) card, put it onto the battlefield( tapped)?", t)
+    m = m or re.search(r"Search your library for an? ([^.]*?) card[^.]*put it onto the battlefield( tapped)?", t)
+    dear = m and re.search(r"\{[2-9]\}[^\n]*$", t[: m.start()])  # Urza's Cave: {3} to use, so it's played for its mana
+    # Urza's Saga finds an artifact: not a fetch land either
+    if m and not dear and re.search(r"\bbasic\b|\bland\b|" + "|".join(BASIC), m.group(1)):
         words = m.group(1)
-        info["fetch"] = tuple(b for b in BASIC if b in words) if "basic" not in words else tuple(BASIC)
+        info["fetch"] = tuple(b for b in BASIC if b in words) or tuple(BASIC)
         info["basic_only"] = "basic" in words
         info["fetch_tapped"] = bool(m.group(2))
+        if "if you control four or more lands, untap that land" in t:
+            info["fetch_wakes"] = 4  # Fabled Passage
+        if "behold an Elf. If you do, untap that land" in t:
+            info["fetch_wakes"] = "Elf"  # Elven Passage
+        info["fetch_life"] = 1 if "Pay 1 life" in t else -1 if "you gain 1 life" in t else 0  # Evolving Wilds: free
         return info
     if re.search(r"Add \{\w\}\{\w\}", t) and "return a land you control" in t:
         info["n"] = 2
@@ -186,12 +366,32 @@ def build_card(name, ident):
     )
     if "Land" in f["types"]:
         c["land"] = [land_info(x, ident) for x in land_faces]  # pathways have two options
+        m = re.search(r"^Cycling ((?:\{\w+\})+)", clean(f.get("text", "")), re.M)
+        if m:
+            c["cycling"] = (0, parse_cost(m.group(1)))  # Forgotten Cave
+        face = forge_face(name, c["face"]) if any(x.get("manland") for x in c["land"]) else None
+        if face is not None:  # Restless Reef: "whenever this land attacks"
+            attack = forgemod.translate(face, dict(c, text="", inst_sorc=False, creature=False, pw=False)).rules.get("attack")
+            if attack:
+                AUTO[c["face"]] = {"attack": attack}
         return c
     if land_faces and f.get("layout") == "modal_dfc":
         c["mdfc"] = land_info(land_faces[0], ident)
     t = clean(f.get("text", ""))
     c["text"] = t
     c["g"], c["pips"] = parse_cost(f.get("manaCost", ""))
+    if not f.get("manaCost"):
+        c["no_cost"] = True  # CR 202.1b: a card with no mana cost can't be cast by paying it
+        m = re.search(r"As long as you've discarded a card this turn, you may pay (\{[^.]+\}) to cast this spell", t)
+        if m:
+            c["discard_cost"] = parse_cost(m.group(1))  # Asmoranomardicadaistinaculdacar
+    if "As an additional cost to cast this spell, pay X life" in t:
+        c["x_life"] = True  # Fire Covenant, Vicious Rivalry
+    m = re.search(r"As an additional cost to cast this spell, exile (\w+) cards from your graveyard", t)
+    if m and m.group(1) in WORDN:
+        c["gy_cost"] = WORDN[m.group(1)]  # Abhorrent Oculus
+    if "you may discard a land card instead" in t:
+        c["mox_diamond"] = True
     c["instant"] = "Instant" in f["types"] or "Flash" in c["kw"]
     c["inst_sorc"] = "Instant" in f["types"] or "Sorcery" in f["types"]
     c["creature"] = "Creature" in f["types"]
@@ -423,7 +623,9 @@ def build_card(name, ident):
     if m and m.group(1) in WORDN:
         c["look"] = (WORDN[m.group(1)], WORDN[m.group(2)])
         c["roles"].add("draw")
-    if "{T}: Add" in t and not c["creature"] or (c["creature"] and re.search(r"\{T\}: Add", t)):
+    # Arcum's Astrolabe puts in what it takes out, and Paradise Mantle gives the ability to a creature
+    taps = re.findall(r"(?m)^(?:[\w' ]+ \u2014 )?(?:\{(\d+)\}, )?\{T\}: Add ([^.]*)", t)
+    if any(max(1, made.count("{")) > int(cost or 0) for cost, made in taps):
         cols = set(re.findall(r"\{([WUBRGC])\}", " ".join(re.findall(r"Add ([^.]*)", t))))
         if "any color" in t:
             cols |= set(ident)
@@ -452,8 +654,17 @@ def build_card(name, ident):
     )
     if m:
         c["reduce"] = (m.group(1), m.group(2))
-    if "Affinity for artifacts" in c["kw"]:
-        c["reduce"] = ("1", "for each artifact you control")
+    m = re.search(r"^Affinity for (\w+?)s?\b", t, re.M)  # the card data says only "Affinity"
+    if m:
+        c["reduce"] = ("1", f"for each {m.group(1)} you control")
+    if c["types"] == ("Enchantment",) and "leaves the battlefield, that creature's controller sacrifices it" in t:
+        m = re.search(r"Enchanted creature gets ([+-]\d+)/([+-]\d+)", t)
+        c["tether"] = (int(m.group(1)), int(m.group(2))) if m else (0, 0)  # Animate Dead, Necromancy
+    if re.search(r"When [^.]* enters, attach it to target creature you control", t):
+        c["self_attach"] = True
+    m = re.search(r"Equipped creature [^.]*protection from ([^.]*)", t)
+    if m:
+        c["pro_equip"] = frozenset(v for k, v in forgemod.COLOR.items() if k.lower() in m.group(1))
     if "sacrifice it unless it escaped" in t:
         c["sac_unless_escaped"] = True
     if c["face"] == "Collective Brutality":
@@ -462,10 +673,37 @@ def build_card(name, ident):
         c["brutality"] = True
     if c["creature"] or c["pw"] or (not c["roles"] and not c["inst_sorc"]):
         c["roles"].add("threat")
-    if (c["face"] not in SPECIAL or c["face"] in FORGE_SPECIAL) and not ({c["face"], name} & named_in_engine()):
+    if (c["face"] not in SPECIAL or c["face"] in FORGE_SPECIAL) and not (
+        {c["face"], name} & named_in_engine() - NOT_CARDS
+    ):
         face = forge_face(name, c["face"])
         if face is not None:
             apply_forge(c, face)
+    c.update(mechanics.PLANS.get(c["face"], {}))
+    if c.get("tether") and c.get("forge"):  # Mechanics.tether plays the Aura half
+        done = {"api:Animate", "api:Attach", "api:DelayedTrigger", "trig:ChangesZone", "static:Continuous"}
+        c["forge_unsupported"] = tuple(x for x in c["forge_unsupported"] if x not in done)
+    if c["face"] in combos.CLAIMS and c.get("forge"):  # what the combo code plays, beyond the script's own blocks
+        c["forge_unsupported"] = combos.CLAIMS[c["face"]]
+    if c["face"] in staples.CARDS:
+        staples.set_up(c, AUTO.setdefault(c["face"], {}))
+    if "{X}" in (f.get("manaCost") or "") and c["creature"] and not c.get("x_creature"):
+        c["x_etb"] = True
+    if c.get("forge"):
+        blind = {
+            x
+            for flt in forgemod.filters_in((AUTO.get(c["face"], {}), c.get("removal"), c.get("counter")))
+            for x in flt.unreadable()
+        }
+        c["forge_unsupported"] = tuple(c["forge_unsupported"]) + tuple("filter:" + x for x in sorted(blind))
+    if f.get("layout") == "adventure" and len(faces) > 1:
+        other_half(name, faces[1])
+        half = c["adventure_face"] = build_card(faces[1]["faceName"], ident)
+        if "removal" in half["roles"] and not c.get("adventure_atoms"):
+            c["adventure"] = half
+    if f.get("layout") == "prepare" and len(faces) > 1:  # Strixhaven: a creature that casts a copy of its spell
+        other_half(name, faces[1])
+        c["prepare"] = build_card(faces[1]["faceName"], ident)
     return c
 
 
@@ -492,7 +730,7 @@ OVR = {
     "Reprieve": dict(counter={}, roles={"counter"}),
     "Extinction Event": dict(roles={"sweeper"}),
     "Galvanic Discharge": dict(removal=dict(kind="damage", n=3), roles={"removal"}),
-    "March of Otherworldly Light": dict(removal=dict(kind="exile", mvmax=3), roles={"removal"}),
+    "March of Otherworldly Light": dict(removal=dict(kind="exile"), roles={"removal"}, x_mv=True),
     "Wrath of the Skies": dict(roles={"sweeper"}),
     "Dreams of Steel and Oil": dict(
         discard="choose", discard_filter="ac", discard_exile=True, gy_exile="ac", roles={"discard"}
@@ -504,12 +742,23 @@ OVR = {
 def kw_has(b, k):
     """Does board entry (or card) b have keyword k? Case-blind: MTGJSON writes "First strike", Forge
     "First Strike"."""
-    k = k.lower()
-    return any(x.lower() == k for x in b["kw"])
+    return any(x in b["kw"] for x in _spellings(k))
+
+
+@functools.lru_cache(maxsize=256)
+def _spellings(k):
+    return tuple({k, k.lower(), k.capitalize(), k.title()})
 
 
 def protected_from(b, src):
-    """Does printed protection on board entry b stop source card src (controlled by b's opponent)?"""
+    """Does protection on board entry b, printed or from an Aura, stop source card src (controlled by b's
+    opponent)?"""
+    worn_by = b.get("equips")
+    if worn_by and any(set(src.get("colors") or ()) & e["card"].get("pro_equip", frozenset()) for e in worn_by):
+        return True  # Sword of Fire and Ice
+    worn = b.get("aura_pro")
+    if worn and ("creatures" in worn and src.get("creature") or set(src.get("colors") or ()) & worn):
+        return True
     pro = (b.get("card") or {}).get("pro_static")
     if not pro or b.get("blank"):
         return False
@@ -580,11 +829,25 @@ def threat_value(c, cmd=False):
     return v
 
 
+def board_worth(b):
+    """What a permanent on the battlefield is worth now: a token its body, a card its threat_value and what it has grown by
+    since it entered (counters, Auras, Equipment)."""
+    c = b["card"]
+    if b.get("token") and c["creature"]:
+        return b["p"] + 0.5 * b["t"] + bool(b["kw"] & {"Flying", "Deathtouch", "Hexproof"}) + min(3.0, auto_value(c))
+    v = threat_value(c, b.get("cmd"))
+    if c["creature"] and c.get("p") is not None and c.get("tough") is not None:
+        v += max(-2.0, b["p"] - c["p"] + 0.5 * (b["t"] - c["tough"]))
+    return v
+
+
 # ---------------------------------------------------------------- overrides (hand-checked)
 SPECIAL = {
     "Uro, Titan of Nature's Wrath": dict(etb_draw=1, etb_life=3, etb_land=True, sac_unless_escaped=True),
     "Aragorn, King of Gondor": dict(monarch=True),
-    "Slimefoot and Squee": dict(etb_token=(1, 1, (), "Saproling", ("G",)), attack_token=(1, 1, (), "Saproling", ("G",))),
+    "Slimefoot and Squee": dict(
+        etb_token=(1, 1, (), "Saproling", ("G",)), attack_token=(1, 1, (), "Saproling", ("G",))
+    ),
     "Cloud, Midgar Mercenary": dict(etb_tutor_sub="Equipment"),  # enters: search for an Equipment card
     "Terra, Magical Adept": dict(etb_mill=5, mill_take="Enchantment"),  # mill five, an enchantment to hand
     "Atraxa, Grand Unifier": dict(atraxa=True),  # enters: reveal ten, one card of each card type to hand
@@ -621,6 +884,8 @@ SPECIAL = {
 }
 
 
+NOT_CARDS = {"Flash", "Lifelink", "Sacrifice", "Vigilance"}  # words here, and cards too: those cards aren't hand-coded
+
 # Card abilities from Forge's scripts (forge.py), by face, for cards the engine doesn't name.
 AUTO = {}
 FORGE = {}  # card name -> Forge faces, set by set_forge()
@@ -631,15 +896,27 @@ TAGGER_EFFECTS = (
 )  # fmt: skip
 
 
-def set_forge(scripts):
-    """Use these Forge scripts ({name: faces}) for every card built from now on."""
+def set_forge(scripts, types=None):
+    """Use these Forge scripts ({name: faces}) for every card built from now on. types: every creature type, when
+    scripts holds only the cards of one run."""
     FORGE.clear()
     FORGE.update(scripts or {})
+    forgemod.set_types(forgemod.creature_types(scripts) if types is None else types)
     for f in FORGE_SPECIAL:
         SPECIAL.pop(f, None)
     FORGE_SPECIAL.clear()
     AUTO.clear()
     _CACHE.clear()
+    LOADED[1] = scripts
+
+
+def other_half(name, face):
+    """Make the second face of card name (an adventure, a prepared spell) a card of its own, with its part of the script."""
+    n = face["faceName"]
+    DB.setdefault(n, [dict(face, name=n, layout="normal")])
+    script = next((f for f in FORGE.get(name) or FORGE.get(name.split(" // ")[0]) or () if f["name"] == n), None)
+    if script is not None:
+        FORGE.setdefault(n, [script])
 
 
 def forge_face(name, face_name):
@@ -674,7 +951,14 @@ def apply_forge(c, face):
             c["roles"].add("modal")
     if c.get("removal") and c["inst_sorc"]:
         c["roles"].add("removal")
-    if kinds & {"draw", "dig", "tutor", "scry_like", "regrow"}:
+    first = (rules.get("etb") or [("",)])[0]
+    if c["creature"] and c["instant"] and c.get("pitch") and first[0] == "removal" and not c.get("removal"):
+        c["removal"] = first[1]  # Solitude: the removal window casts it, at instant speed
+        c["roles"].add("removal")
+        rules["etb"] = rules["etb"][1:]
+    if "pump" in kinds and c["inst_sorc"] and not modes and "counters_all" not in kinds:
+        c["roles"].add("pump")  # cast by go_for_lethal, never as an end-step play
+    if kinds & {"draw", "dig", "tutor", "scry_like", "regrow", "entomb", "impulse"}:
         c["roles"].add("draw")
     if kinds & {"take_flt", "their_discard", "their_discard_random", "take_exile"}:
         c["roles"].add("discard")
@@ -691,8 +975,12 @@ def apply_forge(c, face):
         c["roles"].discard("threat")
     elif not c["roles"]:
         c["roles"].add("threat")
-    if c["instant"] and rules.get("spell") and not (c["roles"] & {"counter", "removal", "sweeper", "silence"}):
-        c["eot"] = True  # cast at their end step with mana left over
+    if (
+        c["instant"]
+        and rules.get("spell")
+        and not (c["roles"] & {"counter", "removal", "sweeper", "silence", "pump", "protect"})
+    ):
+        c["eot"] = not c.get("sac_cost")  # cast at their end step with mana left over
     for k in ("equip", "equip_token", "protector", "delve_counters"):
         if rules.get(k):
             c[k] = True
@@ -701,10 +989,29 @@ def apply_forge(c, face):
     if tr.special:
         SPECIAL[c["face"]] = tr.special
         FORGE_SPECIAL.add(c["face"])
+    if tr.special.get("ramp"):
+        c["ramp"] = tr.special["ramp"]
+        c["roles"].add("ramp")
+    elif c.get("ramp") and (c.get("one_shot") or c.get("hand_mana") or c.get("ritual")):
+        c.pop("ramp")  # mana once, not every turn
+        c["roles"].discard("ramp")
+    if c.get("one_shot"):
+        c["roles"] = (c["roles"] - {"threat"} if not c["creature"] else c["roles"]) | {"ramp"}
+    if c.get("ritual"):
+        c["roles"] = {"ritual"}
+    if any(a[0] == "fleeting" for a in rules.get("spell", ())):
+        c["fleeting"] = True  # cast on our own turn, before combat
+        c.pop("eot", None)
+    if rules.get("uncreature") and "Aura" in (c.get("sub") or ()):
+        flt = forgemod.Filter("Creature")  # Swift Reconfiguration: a removal spell on their creature
+        c["removal"] = dict(kind="uncreature", flt=flt)
+        c["roles"].add("removal")
     c["forge"] = True
     c["forge_blocks"] = tuple(tr.blocks)
     c["forge_unsupported"] = tuple(tr.unsupported)
     c["forge_played"] = tr.played
+
+
 _NAMED = None
 
 
@@ -716,17 +1023,35 @@ def named_in_engine():
 
         with open(__file__, encoding="utf-8") as fh:
             _NAMED = frozenset(
-                n.value for n in ast.walk(ast.parse(fh.read())) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                n.value
+                for n in ast.walk(ast.parse(fh.read()))
+                if isinstance(n, ast.Constant) and isinstance(n.value, str)
             )
     return _NAMED
 
 
+# What a permanent's repeating abilities are worth on top of its body, in threat_value units: the ones that win games by
+# themselves count for more than the ones that trigger now and then
+ENGINE_WHEN = {"landfall": 2.0, "combat": 2.0, "upkeep": 1.5, "end": 1.2, "attack": 1.0, "hit": 1.0, "attack_any": 1.0,
+               "any_hit": 1.5, "life_gain": 1.5, "sacrificed": 1.0, "cast": 1.0, "cast_is": 1.0, "creature_in": 1.0}  # fmt: skip
+ENGINE_CAP = 5.0
+
+
 def auto_value(c):
-    """What derived triggers add to a card's worth: about a point an effect, at most 3."""
+    """What derived triggers add to a card's worth: about a point an effect, more for the ones that repeat."""
     au = AUTO.get(c["face"])
     if not au:
         return 0.0
-    return min(3.0, float(sum(len(v) for k, v in au.items() if isinstance(v, list))))
+    v = 0.0
+    for k, atoms in au.items():
+        if not isinstance(atoms, list):
+            continue
+        if k in ENGINE_WHEN:
+            grows = any(a[0] in ("counters_all", "token", "double_counters") for a in atoms)
+            v += ENGINE_WHEN[k] * min(2, len(atoms)) * (1.5 if grows else 1.0)
+        else:
+            v += min(3, len(atoms))
+    return min(ENGINE_CAP, v)
 
 
 def spell_value(c, from_cmd=False):
@@ -736,7 +1061,7 @@ def spell_value(c, from_cmd=False):
     return 4 if c["roles"] & {"discard", "removal"} else 2.5
 
 
-# Turn planner constants (policy "plan"). Heuristics, not measurements: hold_weight is the knob to sweep.
+# Turn planner constants (pacing "adaptive"). Heuristics, not measurements: hold_weight is the knob to sweep.
 PLAN_TOP = 6  # spells considered each main phase, by priority
 PLAN_MAX_CASTS = 3  # most spells in one plan
 PLAN_CMD_P = 0.9  # chance an affordable commander gets cast next turn
@@ -779,8 +1104,19 @@ def _names(items):
 
 def _how(mode):
     """How a spell was cast, for the log: '' for its mana cost."""
-    return {"pitch": " (pitching a card)", "evoke": " (evoked)", "daze": " (returning an Island)", "alt": " (paying 4 life)",
-            "impending": " (impending)", "flashback": " (flashback)", "cleave": " (cleaved)"}.get(mode, "")
+    return {
+        "pitch": " (pitching a card)",
+        "evoke": " (evoked)",
+        "daze": " (returning an Island)",
+        "alt": " (paying 4 life)",
+        "gift": " (for free: the other player gains 3 life)",
+        "halls": " (discarding a card to Dream Halls)",
+        "impending": " (impending)",
+        "prototype": " (prototype)",
+        "warp": " (warp)",
+        "flashback": " (flashback)",
+        "cleave": " (cleaved)",
+    }.get(mode, "")
 
 
 def _face(b):
@@ -790,7 +1126,11 @@ def _face(b):
     while "_orig" in p:
         p = p["_orig"]
     if p is not c and p.get("face") != c.get("face") and c.get("face") not in ("Green Goblin",):
-        return f"{p.get('face')} (with {c.get('face')}'s text)" if "Deadpool" in (c.get("face") or "") or "Deadpool" in (p.get("face") or "") else c.get("face")
+        return (
+            f"{p.get('face')} (with {c.get('face')}'s text)"
+            if "Deadpool" in (c.get("face") or "") or "Deadpool" in (p.get("face") or "")
+            else c.get("face")
+        )
     return c.get("face")
 
 
@@ -809,13 +1149,63 @@ DEFERRED = {"combat", "damage", "life", "pay", "land"}  # lines told just before
 
 
 # atoms that change a combat about to happen: a planeswalker using one goes in main phase 1
-COMBAT_ATOMS = {"removal", "tap", "ping", "burn", "vanilla", "pump", "stun", "sweep", "sweep_dmg", "damage", "fight"}
+PANIC = 5.0  # Attacks.pain of an attack past which the blocks are worked out afresh, not patched
+
+COMBAT_ATOMS = {
+    "pump_all",
+    "removal",
+    "tap",
+    "ping",
+    "burn",
+    "vanilla",
+    "pump",
+    "stun",
+    "sweep",
+    "sweep_dmg",
+    "damage",
+    "fight",
+    "stun_two",
+    "grow_all",
+}
+
+
+def sorcery_like(c):
+    """A permanent with flash that's cast in our own main phase all the same: an Aura for our creature, a planeswalker."""
+    return "Aura" in (c.get("sub") or ()) and not c.get("removal") or c["pw"]
+
 
 class GameOver(Exception):
     """A player's life hit 0: the game ends there (CR 704.5a), mid-turn, not at the end of it."""
 
 
+class Zone(list):
+    """A hand, library, graveyard or exile. remove() takes out that very card: two copies of a basic land compare
+    equal, and list.remove would take the first of them and leave the card in two zones."""
+
+    def __contains__(self, card):
+        return any(x is card for x in self)  # this copy, not one with the same text
+
+    def remove(self, card):
+        for i, x in enumerate(self):
+            if x is card:
+                del self[i]
+                return
+        list.remove(self, card)
+
+
+def _zone(name):
+    def get(s):
+        return s.__dict__[name]
+
+    def put(s, cards):
+        s.__dict__[name] = cards if type(cards) is Zone else Zone(cards)
+
+    return property(get, put)
+
+
 class Player:
+    hand, lib, gy, exile = (_zone("_" + z) for z in ("hand", "lib", "gy", "exile"))
+
     @property
     def life(s):
         return s._life
@@ -825,13 +1215,22 @@ class Player:
         old = getattr(s, "_life", v)
         s._life = v
         g = getattr(s, "game", None)
+        if g is not None and v > old and g.live and g.no_gain():
+            s._life = v = old
         if g is not None and v < old:
             s.lost_life_turn = g.turn_id  # Kaito's 0: "an opponent who lost life this turn"
+            s.lost = (g.turn_id, old - v + (s.lost[1] if s.lost[0] == g.turn_id else 0))
         if g is not None and v != old and (g.trace or g.record):
             g.life_moved(s, v - old)
+        if g is not None and v > old:
+            s.gained = (g.turn_id, v - old + (s.gained[1] if s.gained[0] == g.turn_id else 0))
         if v <= 0 and g is not None and g.live:
             g.live = False
             raise GameOver(s.name)
+        if g is not None and v < old and g.ruler is not None:
+            g.life_lost(s, old - v)
+        if g is not None and v > old and g.live:
+            g.life_gained(s)
 
     def __init__(s, name, cards, commander, ident, rng, life=20, floor=5, tax=2):
         s.name = name
@@ -840,6 +1239,7 @@ class Player:
         s.floor = floor
         s.tax = tax
         s.lib = cards[:]
+        s.had_library = bool(cards)  # a goldfish has none, and doesn't lose for it
         s.hand = []
         s.gy = []
         s.exile = []
@@ -847,6 +1247,32 @@ class Player:
         s.rocks = []  # (colours, ready_turn)
         s.rock_cards = []  # the cards those rocks are, for the replay
         s.board = []  # creatures/permanents: dict(card, p, t, sick, kw, token, cmd)
+        s.gained = (0, 0)  # (turn_id, life gained that turn): Ocelot Pride
+        s.energy = 0
+        s.foods = 0  # Food tokens
+        s.lost = s.sacs = s.died = (0, 0)  # (turn_id, how much life, permanents sacrificed, creatures dead that turn)
+        s.crime_turn = None  # turn_id of this player's last crime
+        s.surge = None  # turn_id creatures entering get a counter and haste (The Naked Time)
+        s.story = False  # an enduring story (storied): three artifacts, legendaries or Sagas, once
+        s.free_equip = None  # turn_id of the free equip that goes with it
+        s.flash_cmd = None  # turn_id this player kept mana to flash its commander in on the other turn
+        s.draw_next = 0  # cards to draw at the next upkeep: Mishra's Bauble
+        s.initiative = False
+        s.dungeon = 0  # the next room of the Undercity (mechanics.DUNGEON)
+        s.one_shot = []  # mana kept from turn to turn that is used once: Treasures, a Lotus Petal
+        s.land_drops = (0, 0)  # (turn_id, lands played that turn)
+        s.suspended = []  # [turn it's cast, card]
+        s.discard_turn = None  # turn_id of this player's last discard
+        s.ninjas = 0  # Kaito's emblems
+        s.storm = False  # Ral's emblem
+        s.paradigm = False  # Improvisation Capstone has resolved
+        s.void = []  # this player's cards Dauthi Voidwalker exiled
+        s.gy_spells = []  # the instants and sorceries put into the graveyard, to tell when one leaves (Murktide Regent)
+        s.harnessed = None  # The Soul Stone, once harnessed
+        s.tomb = 0  # rooms of the Tomb of Annihilation entered (Acererak)
+        s.taxed = None  # the turn_id on which this player's spells cost {1} more
+        s.orb_left = 0  # land mana left untapped last turn, for Winter Orb
+        s.combo_waits = set()  # turns a combo was held for a better moment
         s.cmd = commander
         s.cmd_zone = commander is not None
         s.cmd_casts = 0
@@ -855,7 +1281,12 @@ class Player:
         s.untapped = []
         s.monarch = False
         s.stats = collections.Counter()
-        s.posture = "develop"  # strategy.posture, chosen each turn
+        s.posture = "race"  # strategy.posture, chosen each turn
+        s.waits = set()  # turns a cautious player held a castable threat back (keep_answer_up)
+        s.told_hold = None
+        s.want_fetch = None  # turn_id a fetch land is worth more than any other: two landfalls
+        s.open_waits = set()  # turns a patient pilot held its key spell for open counter mana (Game.pilot)
+        s.told_wait = None
         s.turn_draws = 0
         s.casts_turn = (0, 0)  # (turn_id, spells cast that turn), for "one spell each turn"
         s.noncre_turn = None  # turn_id of this player's last noncreature spell (Esper Sentinel)
@@ -866,12 +1297,18 @@ class Player:
         """Draw k. step: the draw-step draw, which Orcish Bowmasters doesn't punish."""
         before = s.turn_draws
         drawn = 0
+        g = getattr(s, "game", None)
+        if k > 0 and len(s.hand) <= 1:  # Quantum Riddler: with one or fewer cards in hand, one more
+            k += sum(AUTO.get(b["card"]["face"], {}).get("draw_extra", 0) for b in s.board)
         for _ in range(k):
             if s.lib:
                 s.hand.append(s.lib.pop(0))
                 s.turn_draws += 1
                 drawn += 1
-        g = getattr(s, "game", None)
+            elif s.had_library and g is not None and g.live:  # CR 704.5b
+                g.tell(s, "draws from an empty library and", g.v(s, "loses"), "the game", kind="end")
+                g.expect(s, -s.life)
+                s.life = 0
         if drawn and g is not None and (g.trace or g.record):
             names = _names([c["face"] for c in s.hand[-drawn:]])
             why = "for the turn" if step else (f"({g._src})" if g._src else "")
@@ -883,6 +1320,8 @@ class Player:
         foe = opp if opp is not None else getattr(s, "foe", None)
         if not drawn:
             return
+        if g is not None:
+            g.drew(s, foe, drawn, before)
         # Sheoldred: its controller gains 2 for each card they draw; an opponent loses 2 for each card they draw
         for perm in s.board:
             d = (SPECIAL.get(perm["card"]["face"], {}).get("drain_on_draw") or 0) * drawn
@@ -904,32 +1343,126 @@ class Player:
                 for _ in range(drawn - (1 if step else 0)):
                     s.game.bowmasters(foe, s)
 
-    def sources(s):
+    def held(s):
+        """The cards really in hand: the hand list also carries what P may cast from exile (warp, plot, "this turn")."""
+        return [c for c in s.hand if c is not s.cmd and not c.get("warped") and c.get("until_eot") is None
+                and c.get("plotted") is None]  # fmt: skip
+
+    def land_mana(s):
+        """What each untapped land makes: a colour string for each mana."""
         out = []
+        rules = {a[0] for a, _b, _X in statics(s)} if s.board or getattr(s, "foe", None) else set()
+        foe = getattr(s, "foe", None)
+        extra = {
+            l["info"]["blanket"][1] for X in (s, foe) if X is not None for l in X.lands if l["info"].get("blanket")
+        }
+        types = None
         for l in s.lands:
-            if l["ready"] <= s.turn:
-                if l["info"].get("n", 1) == 2:
-                    out += ["U", "B"] if l["info"]["c"] == "BU" else list(l["info"]["c"][:2])
+            if l["ready"] <= s.turn and l.get("earth") is None:  # an earthbent land makes its mana as a creature
+                info = l["info"]
+                if info.get("verge"):
+                    types = s.land_types() if types is None else types
+                    if not any(x in types for x in info["verge"][1]):
+                        out.append(info["verge"][0])
+                        continue
+                if "moon" in rules and "Basic" not in l["card"]["sup"]:
+                    out.append("R")  # Magus of the Moon
+                elif info.get("add"):
+                    out += list(info["add"])
+                elif info.get("temple"):
+                    out += ["C", "C"] if len(s.lands) >= 5 else []
+                elif info.get("n", 1) == 2:
+                    out += ["U", "B"] if info["c"] == "BU" else list(info["c"][:2])
+                elif extra - set(info["c"]):
+                    out.append("".join(sorted((set(info["c"]) | extra) - ({"C"} if info["c"] == "C" else set()))))
                 else:
-                    out.append(l["info"]["c"])
-        for c, r in s.rocks:
-            if r <= s.turn:
-                out.append(c)
-        for b in s.board:  # mana creatures: untapped, and here since our last turn began
-            if b.get("ramp") and not b.get("sick") and not b.get("tapped") and not b.get("phased"):
-                out.append(b["ramp"])
+                    out.append(info["c"] + info.get("hurts", "") + (":" + info["tribe"] if info.get("tribe") else ""))
         return out
 
+    def dork_mana(s, b):
+        """What mana creature b makes when tapped: a colour string for each mana."""
+        sp = SPECIAL.get(b["card"]["face"], {})
+        g = getattr(s, "game", None)
+        n, by = sp.get("ramp_n", 1) if b.get("earth") is None else 1, b.get("ramp_by") or sp.get("ramp_by")
+        if by == "artifacts":  # Urza taps artifacts, his Construct too; mana rocks tap for their own
+            return [b["ramp"]] * sum(1 for x in s.board if is_artifact(x["card"]) and not x.get("tapped"))
+        if by == "colours":  # Bloom Tender
+            return sorted({c for x in s.board for c in x["card"]["colors"]})
+        if by == "others":  # Brigid, Doun's Mind
+            n = sum(1 for x in s.board if x["card"]["creature"] and x is not b)
+        elif by and g is not None:
+            n = g.val(by, s, b["card"])
+        elif sp.get("ramp_big") and g is not None and all(g.cond_ok(c, s, b) for c in sp["ramp_big"][0]):
+            n = sp["ramp_big"][1]
+        if any(AUTO.get(x["card"]["face"], {}).get("dork_bonus") for x in s.board):
+            return [b["ramp"]] * n + ["G"] * (n > 0)
+        return [b["ramp"]] * n
+
+    def dorks(s):
+        """Mana creatures that can make mana now: untapped, and here since our last turn began."""
+        out = []
+        for b in s.board:
+            if b.get("ramp") and not b.get("tapped") and not b.get("phased"):
+                by = SPECIAL.get(b["card"]["face"], {}).get("ramp_by")
+                if b.get("sick") and b["card"]["creature"] and by != "artifacts":
+                    continue
+                if AUTO.get(b["card"]["face"], {}).get("needs_forest") and "Forest" not in s.land_types():
+                    continue
+                out.append(b)
+        needy = [b for b in out if AUTO.get(b["card"]["face"], {}).get("needs_other")]
+        if needy:  # Gene Pollinator taps something else too: a creature that just came in, an artifact token, an enchantment
+            spare = sum(1 for b in s.board if not b.get("tapped") and not b.get("phased") and b.get("trinket") != "Treasure"
+                        and (b["sick"] or not b["card"]["creature"]))  # fmt: skip
+            gone = needy[spare:]
+            out = [b for b in out if not any(b is x for x in gone)]
+        return out
+
+    def sources(s):
+        out = s.land_mana()
+        helpers = sum(1 for b in s.board if b["card"]["creature"] and not b.get("tapped") and not b.get("ramp"))
+        for i, (c, r) in enumerate(s.rocks):
+            if r > s.turn:
+                continue
+            if i < len(s.rock_cards) and AUTO.get(s.rock_cards[i]["face"], {}).get("needs_creature"):
+                helpers -= 1  # Springleaf Drum taps a creature too
+                if helpers < 0:
+                    continue
+            out.append(c)
+            more = SPECIAL.get(s.rock_cards[i]["face"], {}).get("ramp_is") if i < len(s.rock_cards) else None
+            if more:
+                out.append(more + "!")  # Tablet of Discovery: a second mana, for instants and sorceries only
+        for b in s.dorks():
+            out += s.dork_mana(b)
+        out += [TREASURE for b in s.board if b.get("trinket") == "Treasure" and not b.get("tapped")]
+        return out + s.one_shot
+
     def tap_dorks(s):
-        """Mana spent this turn beyond what lands and rocks make came from mana creatures: tap that many, so
-        a creature that made mana can't also attack (Delighted Halfling paying for Grist)."""
-        dorks = [b for b in s.board if b.get("ramp") and not b.get("sick") and not b.get("tapped")]
-        n = max(0, len(dorks) - len(s.untapped))
-        for b in sorted(dorks, key=lambda b: b["p"])[:n]:
-            b["tapped"] = True
+        """Mana spent this turn beyond what lands and rocks make came from mana creatures: tap those, so a
+        creature that made mana can't also attack (Delighted Halfling paying for Grist)."""
+        left = len(s.untapped)
+        for b in sorted(s.dorks(), key=lambda b: -b["p"]):
+            n = len(s.dork_mana(b))
+            if left >= n:
+                left -= n
+            else:
+                b["tapped"] = True
+        idle = sorted((b for b in s.board if b["card"]["creature"] and not b.get("tapped") and not b.get("ramp")),
+                      key=lambda b: (not b["sick"], board_worth(b)))  # fmt: skip
+        for (_c, ready), c in zip(s.rocks, s.rock_cards, strict=False):  # Springleaf Drum's mana tapped a creature: one that can't attack yet
+            if ready <= s.turn and AUTO.get(c["face"], {}).get("needs_creature") and idle:
+                if left >= 1:
+                    left -= 1
+                else:
+                    idle.pop(0)["tapped"] = True
 
     def land_types(s):
-        return [t for l in s.lands for t in l["info"]["t"]]
+        out = [t for l in s.lands for t in l["info"]["t"]]
+        foe = getattr(s, "foe", None)
+        for X in (s, foe):
+            for l in X.lands if X is not None and s.lands else ():
+                if l["info"].get("blanket"):
+                    out.append(l["info"]["blanket"][0])
+        return out
 
 
 def is_artifact(c):
@@ -960,11 +1493,20 @@ def card_value(P, c, opp=None):
         if needs_land(P):
             return 9
         g = getattr(P, "game", None)  # our turn with the land drop unused: it's the land we play this turn
-        if g is not None and g.active is P and getattr(P, "land_turn", None) != g.turn_id and c["land"]:
-            return 5
-        return 1
+        if brings_colour(P, c):
+            return 6
+        if g is not None and g.active is P and g.land_left(P) > 0 and len(P.lands) < 6:
+            if sum(1 for x in P.hand if x["land"]) == 1:
+                return 7.5  # this turn's land drop
+        return 5 if g is not None and g.active is P and g.land_left(P) > 0 and c["land"] else 1
     if c["mdfc"]:
         return 6 if needs_land(P) else 4
+    if c.get("landcycle") and needs_land(P):
+        return 6
+    if c["face"] in combos.PIECES and getattr(P, "game", None) is not None:
+        extra = P.game.piece_bonus(P, c)
+        if extra:
+            return 3 + threat_value(c) * 0.5 + extra
     v = 3 + threat_value(c) * 0.5
     if "counter" in c["roles"] or "removal" in c["roles"]:
         v += 2
@@ -979,6 +1521,36 @@ def card_value(P, c, opp=None):
 
 
 LANDISH_ONLY = set()
+BASIC_COLOUR = {"Plains": "W", "Island": "U", "Swamp": "B", "Mountain": "R", "Forest": "G"}
+
+
+def land_colours(c):
+    """The colours land card c can make, or find for a fetch land."""
+    out = set()
+    for info in c["land"] or c["mdfc"] or ():
+        if isinstance(info, dict):
+            out |= {BASIC_COLOUR[t] for t in info.get("fetch") or () if t in BASIC_COLOUR}
+            out |= {x for x in info.get("c") or () if x in "WUBRG"}
+    return out
+
+
+def pip_colours(c):
+    """The colours c can't be cast without. A hybrid or Phyrexian pip is no constraint here."""
+    return {p for p in c.get("pips") or () if p in ("W", "U", "B", "R", "G")}
+
+
+def brings_colour(P, c):
+    """Does land card c make a colour that a card in hand needs and no other land of P's makes?"""
+    if not c["land"]:
+        return False
+    have = set()
+    for l in P.lands:
+        have |= {x for x in l["info"].get("c") or () if x in "WUBRG"}
+    for x in P.hand:
+        if x["land"] and x is not c:
+            have |= land_colours(x)
+    need = set().union(*(pip_colours(x) for x in P.hand if not x["land"])) - have
+    return bool(need & land_colours(c))
 
 
 def needs_land(P):
@@ -987,6 +1559,12 @@ def needs_land(P):
 
 
 # ------------------------------------------------------------------ casting checks
+def artifact_count(P):
+    """Artifacts P controls: on the board, among the lands, and the mana rocks kept apart from both."""
+    k = sum(is_artifact(b["card"]) for b in P.board) + sum(is_artifact(l["card"]) for l in P.lands)
+    return k + len({id(c) for c in P.rock_cards if is_artifact(c)})
+
+
 def cost_reduction(P, red):
     """Generic mana a 'This spell costs {N} less' clause takes off, for the shapes seen in tournament lists."""
     n, clause = red
@@ -994,11 +1572,15 @@ def cost_reduction(P, red):
     gy = P.gy
     board = [b["card"] for b in P.board]
     if "instant" in clause and "sorcery" in clause and "graveyard" in clause:
-        k = sum(1 for x in gy if x["inst_sorc"])
+        k = sum(1 for x in gy if x["inst_sorc"] or "Adventure" in clause and x.get("adventure_face"))
     elif "creature card in your graveyard" in clause:
         k = sum(1 for x in gy if x["creature"])
     elif "artifact you control" in clause:
-        k = sum(1 for x in board if "Artifact" in x["types"]) + len(P.rocks)
+        k = artifact_count(P)
+    elif "basic land type" in clause:
+        k = len({"Plains", "Island", "Swamp", "Mountain", "Forest"} & set(P.land_types()))
+    elif "card type among cards in your graveyard" in clause:
+        k = len({y for x in gy for y in x["types"]})
     elif "creature you control" in clause:
         k = sum(1 for x in board if x["creature"])
     elif "greatest mana value among" in clause:
@@ -1011,6 +1593,9 @@ def cost_reduction(P, red):
         k = 1 if any(want in x.get("sub", ()) or want in x["types"] for x in board) else 0
     elif "opponent" in clause:
         k = 1
+    elif re.fullmatch(r"for each (\w+?)s? you control", clause):  # affinity for Forests
+        want = re.fullmatch(r"for each (\w+?)s? you control", clause).group(1)
+        k = sum(want in (x.get("sub") or ()) or want in x["types"] for x in board + [l["card"] for l in P.lands])
     else:
         k = 0
     return per * k
@@ -1026,14 +1611,22 @@ def cost_of(P, c, from_cmd=False, opp_turn=False, evoke=False):
         g = max(0, g - len(P.gy))
     if c.get("reduce"):
         g = max(0, g - cost_reduction(P, c["reduce"]))
-    g += static_tax(P, c, from_cmd)
+    if "Improvise" in c["kw"] and g:  # untapped artifacts that don't make mana each pay for {1}
+        g = max(0, g - sum(1 for b in P.board if is_artifact(b["card"]) and not b.get("tapped") and not b.get("ramp")))
+    if "Convoke" in c["kw"] and g:
+        g = max(0, g - sum(1 for b in P.board if b["card"]["creature"] and not b.get("tapped") and not b.get("ramp")))
+    if c.get("behold_or"):  # Countersculpt: {1} more without a Jace to behold
+        kind, n = c["behold_or"]
+        if not any(kind in (x.get("sub") or ()) for x in P.hand + [b["card"] for b in P.board]):
+            g += n
+    g = max(0, g + static_tax(P, c, from_cmd))
     return g, pips
 
 
-def matches(x, flt, rel=("you",)):
+def matches(x, flt, rel=("you",), ctx=None):
     """Does card x pass a filter: a Forge filter, or the tagger's dict (types, subtypes, caps, nonlegendary)?"""
     if isinstance(flt, forgemod.Filter):
-        return flt.match(x, rel)
+        return flt.match(x, rel, ctx)
     if flt.get("tmax") is not None and (x.get("tough") is None or x["tough"] > flt["tmax"]):
         return False
     if flt.get("types") and not set(flt["types"]) & set(x["types"]):
@@ -1060,13 +1653,19 @@ def statics(P):
 
 
 def static_tax(P, c, from_cmd=False):
-    """Generic mana statics add to c's cost for P (Thalia, Disruptor Flute)."""
-    n = 0
+    """Generic mana statics add to c's cost for P (Thalia, Disruptor Flute), less what they take off."""
+    g = getattr(P, "game", None)
+    n = 1 if g is not None and P.taxed == g.turn_id else 0  # Tax Collector
     for a, b, X in statics(P):
         taxed = a[0] == "tax" and (a[3] == "all" or X is not P) and (a[2] == "all" or not c["creature"])
         named = a[0] == "name_tax" and X is not P and b.get("named") == c["face"]
         if taxed or named:
             n += a[1]
+        elif a[0] == "discount" and (a[3] == "all" or X is P) and a[2].match(c, ("you",)):
+            if len(a) > 4 and (g is None or g.active is not P or any(
+                    turn == g.turn_id and Y is P and a[2].match(x, ("you",)) for turn, Y, x in g.cast_log)):  # fmt: skip
+                continue  # Momo: only the first one each of our turns
+            n -= a[1]  # Jet Medallion, Helm of Awakening
     return n
 
 
@@ -1082,19 +1681,25 @@ def activation_blocked(P, b):
     return False
 
 
-def locked_out(P, c, from_cmd=False):
-    """A static or a Silence stops P casting c right now."""
+def tribe_ok(code, c):
+    """Is this the mana for c? Cavern of Souls names a creature type: "KBGRUW:human" pays colours for Humans only."""
+    tribe = code.partition(":")[2]
+    return not tribe or "Changeling" in c["kw"] or tribe in {x.lower() for x in c.get("sub") or ()}
+
+
+def locked_out(P, c, from_cmd=False, opp_turn=False):
+    """A static or a Silence stops P casting c right now, or (opp_turn) on the other player's turn."""
     g = getattr(P, "game", None)
     if g is None:
         return False
-    if P.silenced == g.turn_id:
+    if P.silenced == g.turn_id or len(P.lib) <= 20 and g.decks(P, c):
         return True
     for a, _b, X in statics(P):
         if X is P and a[0] != "one_spell":
             continue
         if a[0] == "hand_only" and from_cmd:
             return True
-        if a[0] == "not_on_my_turn" and g.active is X:
+        if a[0] == "not_on_my_turn" and (g.active is X or opp_turn):
             return True
         if a[0] == "one_spell" and P.casts_turn[0] == g.turn_id and P.casts_turn[1] >= 1:
             if a[1] == "all" or not c["creature"]:
@@ -1104,18 +1709,54 @@ def locked_out(P, c, from_cmd=False):
     return False
 
 
-def castable(P, c, srcs, from_cmd=False, opp_turn=False):
-    """returns (combo, life, mode) or None"""
-    if locked_out(P, c, from_cmd):
+def sac_pool(P, kind):
+    """What P could sacrifice as a cost: board entries of that type, and lands (Crop Rotation, artifact lands)."""
+    out = [b for b in P.board if kind in b["card"]["types"]]
+    return out + [l for l in P.lands if kind == "Land" or kind in l["card"].get("types", ())]
+
+
+def castable(P, c, srcs, from_cmd=False, opp_turn=False, prefer=None):
+    """returns (combo, life, mode) or None. prefer: a test on the mana left, for which sources pay (can_pay)"""
+    if locked_out(P, c, from_cmd, opp_turn):
         return None
-    if c.get("sac_cost") and not any(
-        b["card"]["creature"] and c["sac_cost"] in b["card"]["types"] + ("Creature",) for b in P.board
-    ):
-        return None  # Eldritch Evolution needs a creature to sacrifice
+    if c.get("no_cost"):
+        g = getattr(P, "game", None)
+        if not c.get("discard_cost") or g is None or P.discard_turn != g.turn_id:
+            return None
+        g, pips = c["discard_cost"]
+        r = can_pay(
+            srcs,
+            g + static_tax(P, c, from_cmd) + (P.tax * P.cmd_casts if from_cmd else 0),
+            pips,
+            False,
+            P.life,
+            P.floor,
+        )
+        return (r[0], r[1], "normal") if r else None
+    if any(":" in x for x in srcs):
+        srcs = [x if tribe_ok(x, c) else "C" for x in srcs]
+    if c.get("legendary") and HALF in srcs:
+        srcs = ["WUBRGL" if x == HALF else x for x in srcs]
+    if c.get("sac_cost") and not sac_pool(P, c["sac_cost"]):
+        return None  # Eldritch Evolution needs a creature to sacrifice, Shrapnel Blast an artifact
+    if c.get("plotted") is not None:  # Slickshot Show-Off, from exile on a later turn
+        return ((), 0, "plotted") if P.turn > c["plotted"] and not opp_turn else None
+    if c.get("spree"):
+        g = getattr(P, "game", None)
+        return g.spree_cost(P, c, srcs, opp_turn) if g is not None else None
+    if c.get("gy_cost") and len(P.gy) < c["gy_cost"]:
+        return None
     if c.get("free_swamp") and "Swamp" in P.land_types() and P.life - 4 > P.floor:
         return ((), 4, "alt")
+    if c.get("free_forest") and "Forest" in P.land_types():
+        return ((), 0, "gift")  # Invigorate: the opponent gains 3 life instead
     if c.get("free_island") and opp_turn and "Island" in P.land_types():
         return ((), 0, "daze")
+    if c.get("pitch") or "evoke" in c:  # the mana cost first, when there's the mana: the free way costs a card
+        g, pips = cost_of(P, c, from_cmd, opp_turn)
+        r = can_pay(srcs, g, pips, kind_of(c), P.life, P.floor, prefer)
+        if r:
+            return (r[0], r[1], "normal")
     if c.get("pitch") and (opp_turn or not c.get("pitch_opp_turn")):
         if not (c.get("pitch_opp_turn") and not opp_turn) and not (c.get("pitch_sorcery_speed") and opp_turn):
             pitch = [x for x in P.hand if x is not c and not x["land"] and c["pitch"] in x["colors"]]
@@ -1123,11 +1764,35 @@ def castable(P, c, srcs, from_cmd=False, opp_turn=False):
                 return ((), 0, "pitch")
     if "evoke" in c:
         g, pips = c["evoke"]
-        r = can_pay(srcs, g, pips, False, P.life, P.floor)
+        r = can_pay(srcs, g, pips, kind_of(c), P.life, P.floor)
         if r:
             return (r[0], r[1], "evoke")
     g, pips = cost_of(P, c, from_cmd, opp_turn)
-    r = can_pay(srcs, g, pips, c["inst_sorc"], P.life, P.floor)
+    if prefer is None and "WUBRGL" in srcs and (c["creature"] or c["pw"]):
+        prefer = lambda left: "WUBRGL" not in left  # the Halfling's mana makes it uncounterable
+    if prefer is None and c["creature"] and any(x[:1] == "K" for x in srcs):
+        prefer = lambda left: not any(x[:1] == "K" for x in left)  # Cavern of Souls: it can't be countered
+    r = can_pay(srcs, g, pips, kind_of(c), P.life, P.floor, prefer)
+    if (
+        r is None
+        and c["mv"] >= 4
+        and not opp_turn
+        and c["colors"]
+        and any(
+            AUTO.get(b["card"]["face"], {}).get("halls")
+            for X in (P, getattr(P, "foe", None))
+            if X is not None
+            for b in X.board
+        )
+    ):  # Dream Halls: discard a card that shares a colour instead of paying the mana cost
+        r2 = can_pay(srcs, P.tax * P.cmd_casts, [], False) if from_cmd else ((), 0)
+        if r2 and any(x is not c and set(x["colors"]) & set(c["colors"]) for x in P.hand):
+            return (r2[0], 0, "halls")
+    if r is None and not opp_turn and (c.get("prototype") or c.get("warp") and not c.get("warped")):
+        g2, pips2 = c["prototype"][0] if c.get("prototype") else c["warp"]
+        r2 = can_pay(srcs, g2 + static_tax(P, c, from_cmd), pips2, kind_of(c), P.life, P.floor)
+        if r2:
+            return (r2[0], r2[1], "prototype" if c.get("prototype") else "warp")
     if r is None and c.get("impending"):
         ig, ipips = c["impending"][1]
         ri = can_pay(srcs, ig, ipips, False, P.life, P.floor)
@@ -1142,7 +1807,7 @@ def counter_alt(k, spell, caster, from_cmd, caster_srcs_left, mana=None):
     """The first of a Forge counter's modes that can hit spell, or None. With mana (the countering player's
     sources), a mode with its own cost (Wash Away's cleave) needs that cost payable."""
     c = spell
-    if c.get("uncounterable") or static_uncounterable(caster):
+    if c.get("uncounterable") or static_uncounterable(caster, c):
         return None
     rel = ("opp",) + (() if from_cmd or c.get("_from_gy") else ("from_hand",))
     for a in k.get("alts", ()):
@@ -1158,7 +1823,7 @@ def counter_alt(k, spell, caster, from_cmd, caster_srcs_left, mana=None):
 
 def counter_legal(k, spell, caster, from_cmd, caster_srcs_left, mana=None):
     c = spell
-    if c.get("uncounterable") or static_uncounterable(caster):
+    if c.get("uncounterable") or static_uncounterable(caster, c):
         return False
     if "alts" in k:  # Forge: any one of the counter's modes or targets will do
         return counter_alt(k, spell, caster, from_cmd, caster_srcs_left, mana) is not None
@@ -1218,9 +1883,14 @@ def powerful_thief(b):
     return bool(set(SPECIAL.get(c["face"], {})) & POWERFUL_TEXT) or bool(b["kw"] & POWERFUL_KW)
 
 
-def static_uncounterable(caster):
-    """Does a permanent the caster controls stop their spells being countered (Hexing Squelcher)?"""
-    return any(b["card"].get("unc_static") for b in getattr(caster, "board", ()))
+def static_uncounterable(caster, spell=None):
+    """Does a permanent the caster controls stop their spells being countered (Hexing Squelcher)? Frenzied Baloth's
+    covers creature spells only."""
+    return any(
+        b["card"].get("unc_static")
+        and (b["card"]["unc_static"] != "creature" or spell is not None and spell["creature"])
+        for b in getattr(caster, "board", ())
+    )
 
 
 def ward_life(V, b):
@@ -1230,6 +1900,12 @@ def ward_life(V, b):
         if o is not b and b["card"]["creature"] and o["card"].get("grant_ward_life"):
             n = max(n, o["card"]["grant_ward_life"])
     return n
+
+
+def affords_ward(P, V, b):
+    """Can P pay the life ward on V's permanent b asks? With no ward there's nothing to pay, however low P is."""
+    w = ward_life(V, b)
+    return not w or P.life - w > P.floor
 
 
 def blank(b, src):
@@ -1256,8 +1932,22 @@ def unblank(b):
     b["card"], b["kw"], b["p"], b["t"] = x["card"], x["kw"], x["p"], x["t"]
 
 
-class Game:
+LOCKER = "Aragorn, King of Gondor"  # attacking while its controller is the monarch, creatures can't block
+
+
+class Game(
+    attacks.Attacks,
+    mechanics.Mechanics,
+    combos.Combos,
+    staples.Staples,
+    signatures.Signatures,
+    standard.Standard,
+    tricks.Tricks,
+    standard_cards.StandardCards,
+):
     """One game. `opp` is None for a goldfish: the other seat never acts."""
+
+    piece_names = frozenset(combos.PIECES)
 
     def __init__(
         s,
@@ -1265,7 +1955,7 @@ class Game:
         opp,
         profile,
         seed,
-        policy="greedy",
+        policy="aggro-tapout",
         trace=False,
         turns=10,
         adapt=False,
@@ -1274,12 +1964,35 @@ class Game:
         plan_life=True,
         stack=True,
         record=False,
+        realistic=False,
     ):
         s.rng = random.Random(seed)
         s.adapt = adapt
         s.hold_weight = hold_weight
         s.plan_life = plan_life
         s.stack_fights = stack
+        s.x_card = None  # the X creature being cast
+        s.combo_memo = {}  # player name -> the combos its list can assemble
+        s.stakes = 0.0  # what a spell cast as part of a combo is worth stopping
+        s.stopped = None  # the last spell that was countered
+        s.recon_on = None  # what Swift Reconfiguration is being cast on, when it's a combo piece
+        s.attackers = []
+        s.ruler = None  # the player whose Kefka has turned over
+        s.amount = 1  # how many cards a trigger counts ("that many")
+        s.handled = []  # the cards the last effect moved, for "if it was a creature card"
+        s.spent = 0  # mana paid for the last spell cast
+        s.cast_mv = 0  # its mana value
+        s.before_attack = False  # in main phase 1 (Mechanics.harmonizer)
+        s.to_face = False  # damage goes to the player, not the best creature (Standard.burn_out)
+        s.gain_depth = 0
+        s.flexing = False  # a spree card is being weighed for its other modes, not as a counterspell
+        s.aimed_b = None  # the creature a spell or ability of the other player targets
+        s.entering = 0  # how deep in "whenever a creature enters" triggers we are
+        s.just_in = None  # the permanent that entered last, for "put a counter on it"
+        s.last_grown = None  # the creature a +1/+1 counter went on last
+        s.x_paid = 0  # X of the spell being cast
+        s.cast_log = []  # (turn_id, player, card) for every spell cast
+        s.countering = False  # a creature entering whose trigger was its counterspell (Ertai Resurrected)
         s.turn_id = 0
         s.unc = {}  # player name -> turn_id their spells can't be countered (Veil of Summer)
         s.prevent_br = {}  # player name -> turn_id damage from black/red sources to their creatures is prevented
@@ -1297,7 +2010,11 @@ class Game:
         s._src = None  # the card whose effect is happening now, for the log
         s._tokens_gone = None  # tokens dying together (a sweeper), told in one line
         s.live = False  # True while turns are being played: a life total at 0 then ends the game  # how the log names each player; the replay names the opponent
-        s.policy = policy
+        s.policy = strategy.playstyle(policy)
+        s.pump_on = None  # the creature go_for_lethal is pumping
+        s.kill_memo = {}  # (player, removal) -> does it kill anything their list plays
+        s.gy_plan = {}  # player name -> does its list reanimate (Mechanics.reanimator)
+        s.pay_memo = {}  # (player, counterspell, mana) -> can that mana cast it
         s.turns = turns
         life, floor, tax = profile["life"], profile.get("life_floor", 5), profile.get("commander_tax", 2)
         s.us = Player(
@@ -1310,6 +2027,11 @@ class Game:
             floor,
             tax,
         )
+        # realistic: the opponent is piloted as its deck is in coverage (strategy.pilot). "both": so are we, for
+        # checking the engine against real matchup records. Otherwise it taps out and attacks every turn.
+        pos, pace = s.policy.split("-")
+        s.styles = {"us": strategy.Style(pos, pace, 0, False, None),
+                    "them": strategy.Style("aggro", "adaptive" if opp_plan else "tapout", 0, False, None)}  # fmt: skip
         s.goldfish = opp is None
         if opp is None:
             s.op = Player("them", [], None, "", s.rng, life, floor, tax)
@@ -1326,6 +2048,10 @@ class Game:
                 tax,
             )
             s.opp_list_id = opp.get("id")
+            if realistic:
+                s.styles["them"] = strategy.pilot(s.op.cmd and s.op.cmd["face"], s.op.lib)
+            if realistic == "both":
+                s.styles["us"] = strategy.pilot(s.us.cmd and s.us.cmd["face"], s.us.lib)
         s.on_play = s.rng.random() < 0.5
         s.active = None
         s.last_reanimated = None
@@ -1365,6 +2091,14 @@ class Game:
         """The next change of P's life by delta is the one just told: don't log it twice."""
         if s.trace or s.record:
             s._expect.setdefault(P.name, []).append(delta)
+
+    def pay_mana(s, P, r):
+        """Pay for something with r, from can_pay: tap the sources, and lose any life the payment costs."""
+        P.untapped = spend(P.untapped, r[0])
+        if r[1]:
+            s._src = "paying"
+            P.life -= r[1]
+        s.sync_treasure(P)
 
     def life_moved(s, P, delta):
         """Every change of a life total lands in the log: told already (expect), or here, with its source."""
@@ -1459,15 +2193,26 @@ class Game:
             return dict(
                 life=P.life,
                 turn=P.turn,
-                hand=[dict(name=c.get("name"), face=c.get("face"), **({"exiled": True} if c.get("until_eot") is not None else {}))
-                      for c in P.hand],
+                hand=[
+                    dict(
+                        name=c.get("name"),
+                        face=c.get("face"),
+                        **({"exiled": True} if c.get("until_eot") is not None else {}),
+                    )
+                    for c in P.hand
+                ],
                 library=len(P.lib),
                 graveyard=[dict(name=c.get("name"), face=c.get("face")) for c in P.gy],
                 exile=[dict(name=c.get("name"), face=c.get("face")) for c in P.exile],
-                commander=dict(name=cmd.get("name"), face=cmd.get("face"), in_zone=bool(P.cmd_zone),
-                               casts=P.cmd_casts) if cmd else None,  # fmt: skip
-                lands=[dict(name=(l.get("card") or {}).get("name") or l["name"], face=l["name"],
-                            ready=l["ready"] <= P.turn) for l in P.lands],  # fmt: skip
+                commander=dict(name=cmd.get("name"), face=cmd.get("face"), in_zone=bool(P.cmd_zone), casts=P.cmd_casts)
+                if cmd
+                else None,  # fmt: skip
+                lands=[
+                    dict(
+                        name=(l.get("card") or {}).get("name") or l["name"], face=l["name"], ready=l["ready"] <= P.turn
+                    )
+                    for l in P.lands
+                ],  # fmt: skip
                 rocks=[dict(name=c.get("name"), face=c.get("face")) for c in P.rock_cards],
                 mana=len(P.untapped),
                 sources=len(P.sources()),
@@ -1489,15 +2234,20 @@ class Game:
             s.rng.shuffle(lib)
             hand = lib[:7]
             landish = sum(1 for c in hand if c["land"] or c["mdfc"])
-            cheap = sum(1 for c in hand if not c["land"] and c["mv"] <= 2)
-            if (n == 0 and 2 <= landish <= 5 and cheap >= 1) or (n == 1 and 2 <= landish <= 5) or n == 2:
+            landish += min(1, sum(1 for c in hand if c.get("landcycle"))) if landish == 1 else 0
+            if n == 2 or 2 <= landish <= 5 and s.playable_hand(hand, n):
                 break
-        keep = hand[:]
+        keep = Zone(hand)
         lib = lib[7:]
         bottom = []
         for _ in range(n):
             lands = [c for c in keep if c["land"]]
-            w = lands[-1] if len(lands) >= 4 else max([c for c in keep if not c["land"]] or keep, key=lambda c: c["mv"])
+            made = lambda c, ls=lands: set().union(*(land_colours(x) for x in ls if x is not c))
+            need = set().union(*(pip_colours(c) for c in keep if not c["land"]))
+            if len(lands) >= 4:  # the land whose colours the others make already
+                w = max(lands, key=lambda c: (len(need & made(c)), -len(land_colours(c))))
+            else:  # what those lands can't cast, then the dearest
+                w = max([c for c in keep if not c["land"]] or keep, key=lambda c: (bool(pip_colours(c) - made(None)), c["mv"]))
             keep.remove(w)
             lib.append(w)
             bottom.append(w["face"])
@@ -1508,23 +2258,40 @@ class Game:
             s.tell(P, "keeps seven", kind="mulligan")
         return 7 - n
 
+    def playable_hand(s, hand, n):
+        """Do the lands of an opening hand cast its spells? A seven needs a play for the first turns and two-landers need two
+        cheap ones; a hand whose lands miss the colour of most of its spells goes back."""
+        lands = [c for c in hand if c["land"] or c["mdfc"]]
+        made = set().union(*(land_colours(c) for c in lands)) if lands else set()
+        spells = [c for c in hand if not c["land"]]
+        fits = [c for c in spells if pip_colours(c) <= made]
+        if len(fits) * 2 < len(spells):
+            return False
+        if n:
+            return True
+        cheap = sum(1 for c in fits if c["mv"] <= 2 or c.get("landcycle"))
+        return cheap >= (2 if len(lands) <= 2 else 1)
+
     # ---- lands
     def land_opts(s, P):
         opts = []
         types = P.land_types()
-        for c in P.hand:
+        for c in P.hand + [x for x, _zone in s.extra_lands(P)]:
             if c["land"]:
                 for info in c["land"]:
+                    if info.get("chooses"):
+                        info = s.choose_basic(P, info)
                     if "fetch" in info:
                         for tgt in P.lib:
                             if not tgt["land"]:
                                 continue
                             ti = tgt["land"][0]
                             if set(ti["t"]) & set(info["fetch"]) and (
-                                not info.get("basic_only") or tgt["face"] in BASIC
+                                not info.get("basic_only") or "Basic" in tgt["sup"]  # snow basics too
                             ):
-                                ent = "tapped" if info.get("fetch_tapped") or ti["e"] == "tapped" else "untapped"
-                                life = 1 + (2 if ti["e"] == "shock" and ent == "untapped" else 0)
+                                asleep = info.get("fetch_tapped") and not s.fetch_wakes(P, info.get("fetch_wakes"))
+                                ent = "tapped" if asleep or ti["e"] == "tapped" else "untapped"
+                                life = info["fetch_life"] + (2 if ti["e"] == "shock" and ent == "untapped" else 0)
                                 opts.append((c, ti, ent, life, tgt))
                         continue
                     if info.get("bounce") and not P.lands:
@@ -1547,7 +2314,10 @@ class Game:
                     elif e == "sanctuary":
                         opts.append((c, info, "untapped" if types.count("Island") >= 3 else "tapped", 0, None))
                     elif e == "check":
-                        ok = any(n in types for n in info["need"] if n in BASIC)
+                        ok = any(n in types for n in info["need"] if n in BASIC) or (
+                            "basic" in info["need"] and any("Basic" in l["card"]["sup"] for l in P.lands)
+                        )
+                        ok = ok or any(n in (b["card"].get("sub") or ()) for n in info["need"] for b in P.board)
                         opts.append((c, info, "untapped" if ok else "tapped", 0, None))
             elif c["mdfc"]:
                 info = c["mdfc"]
@@ -1557,29 +2327,62 @@ class Game:
                     opts.append((c, info, "untapped" if info["e"] == "untapped" else "tapped", 0, None))
         return opts
 
+    def choose_basic(s, P, info):
+        """Multiversal Passage enters as one basic land type: the colour P's spells need most and its lands make least."""
+        if len(info["c"]) <= 1:
+            return info
+        have = collections.Counter(x for l in P.lands for x in set(l["info"]["c"]) & set("WUBRG"))
+        have.update(x for c in P.hand if c["land"] and not c["land"][0].get("chooses") for x in land_colours(c))
+        need = collections.Counter()
+        for c in P.hand:
+            for x in pip_colours(c):
+                need[x] += (3 if c["mv"] <= len(P.lands) + 1 else 2) * (1 if have[x] else 4)
+        for c in P.lib:  # what the deck is, not what's coming: its colours in proportion
+            for x in pip_colours(c):
+                need[x] += 0.08
+        best = max(sorted(info["c"]), key=lambda x: need[x] / (1 + have[x]))
+        return dict(info, c=best, t=tuple(t for t, x in BASIC_COLOUR.items() if x == best))
+
     def play_land(s, P, opp):
-        if getattr(P, "land_turn", None) == s.turn_id:
-            return  # one land a turn
+        if s.land_left(P) <= 0:
+            return  # one land a turn, or as many as Azusa allows
         opts = s.land_opts(P)
         if not opts:
             return
         best = None
+        types = P.land_types()
         have = set("".join(l["info"]["c"] for l in P.lands))
         for o in opts:
             c, info, ent, life, tgt = o
-            if life and P.life - life <= P.floor:
-                continue
-            srcs = P.sources() + ([info["c"]] * info.get("n", 1) if ent == "untapped" else [])
+            if life > 0 and P.life - life <= (1 if tgt is not None and life <= 1 else P.floor):
+                continue  # a fetch land's 1 life is worth a land until it's nearly the last
+            code = info["c"]
+            if info.get("verge") and not any(x in types for x in info["verge"][1]):
+                code = info["verge"][0]
+            srcs = P.sources() + ([code] * info.get("n", 1) if ent == "untapped" else [])
             v = s.plan_value(P, srcs) + s.hold_value(P, srcs)
-            newc = len(set(info["c"]) - have - {"C", "H"})
-            sc = v + 2 * newc - 0.6 * life + (0.3 if ent == "tapped" else 0) - (2.5 if c["mdfc"] else 0)
+            newc = len(set(code) - have - {"C", "H", "K"})
+            sc = (
+                (20 if tgt is not None and P.want_fetch == s.turn_id else 0)
+                + v
+                + 2 * newc
+                - 0.6 * life
+                + (0.3 if ent == "tapped" else 0)
+                - (2.5 if c["mdfc"] else 0)
+            )
             if best is None or sc > best[0]:
                 best = (sc, o)
         if best is None:
             return
         c, info, ent, life, tgt = best[1]
-        P.land_turn = s.turn_id
-        P.hand.remove(c)
+        P.land_drops = (s.turn_id, (P.land_drops[1] if P.land_drops[0] == s.turn_id else 0) + 1)
+        zone = next((z for x, z in s.extra_lands(P) if x is c), P.hand)
+        for i, x in enumerate(zone):
+            if x is c:
+                del zone[i]
+                break
+        else:
+            zone.remove(c)
         if life:
             s.expect(P, -life)  # told with the land drop below
         P.life -= life
@@ -1595,13 +2398,36 @@ class Game:
             name = c["name"].split(" // ")[1]  # played as its land face: Sink into Stupor is Soporific Springs
         else:
             name = c["face"]
-        P.lands.append(dict(info=info, ready=P.turn if ent == "untapped" else P.turn + 1, name=name, card=tgt or c))
+        if info.get("names_type"):
+            info = s.name_type(P, info)
+        P.lands.append(dict(info=info, ready=P.turn if ent == "untapped" else P.turn + 1, name=name, card=tgt or c,
+                            since=s.turn_id))  # fmt: skip
         if tgt is not None:
-            s.tell(P, "cracks", c["face"] + (f" (paying {life} life)" if life else ""), "for", name,
-                   "(it enters tapped)" if ent == "tapped" else "", kind="land")
+            s.tell(
+                P,
+                "cracks",
+                c["face"] + (f" (paying {life} life)" if life else ""),
+                "for",
+                name,
+                "(it enters tapped)" if ent == "tapped" else "",
+                kind="land",
+            )
         else:
-            s.tell(P, "plays", name, "(enters tapped)" if ent == "tapped" else
-                   (f"(paying {life} life to have it untapped)" if life else ""), kind="land")
+            if info.get("chooses") and info["t"]:
+                name += f", naming {info['t'][0]}"
+            if info.get("tribe"):
+                name += f", naming {info['tribe'].capitalize()}"
+            s.tell(
+                P,
+                "plays",
+                name,
+                "(enters tapped)" if ent == "tapped" else (f"(paying {life} life to have it untapped)" if life else ""),
+                kind="land",
+            )
+        s.land_entered(P, opp, P.lands[-1])
+        if ent == "untapped" and info.get("perk"):
+            s.run_atoms(P, opp, [info["perk"]], None, dict(face=name))  # Quark's Bar: 1 damage as it enters untapped
+        s.landfall(P, opp, 2 if tgt is not None else 1)  # a fetch land enters, then the land it finds
         if info.get("bounce"):
             others = [l for l in P.lands[:-1]]
             if others:
@@ -1646,24 +2472,114 @@ class Game:
                 v += s.priority(P, c) + len(r[0])
         return v
 
-    # ---- turn planner (policy "plan", 2.6.0)
+    # ---- turn planner (pacing "adaptive", 2.6.0)
     # Each main phase compares the greedy line with plans that cast fewer spells and keep an instant up.
     # A held card is worth what it can answer on the opponent's next turn, from what a player can see:
     # their commander if they can afford it, and the cards we haven't seen yet, weighted by hand size.
     # Plans other than the greedy line can't score more for their spells than the greedy line does, so
-    # they win only by holding something, and hold_weight 0 plays exactly like greedy.
+    # they win only by holding something, and hold_weight 0 plays exactly like tapout.
 
-    def style(s, P):
-        """P's playstyle: the run's for us, greedy (or the planner) for the opponent."""
-        return s.policy if P is s.us else "greedy"
+    def position(s, P):
+        """P's position (strategy.POSITIONS)."""
+        return s.styles[P.name].position
+
+    def pacing(s, P):
+        """P's pacing (strategy.PACINGS)."""
+        return s.styles[P.name].pacing
 
     def planning(s, P):
-        return s.policy == "plan" if P is s.us else s.opp_plan
+        return s.pacing(P) == "adaptive"
+
+    # ---- cautious pacing (4.0.0): a threat with an answer behind it
+    def answers(s, P, opp, k):
+        """Is k worth holding mana for on their turn: a counterspell, or instant removal with something to kill,
+        on their board now or in the list they're playing. For a pilot who guards its threat, a protection
+        instant; with the other pacings that's all it holds mana for."""
+        st = s.styles[P.name]
+        if st.guard and k["instant"] and "protect" in k["roles"]:
+            return True
+        if st.pacing != "cautious":
+            return False
+        if "counter" in k["roles"]:
+            return True
+        if not (k["instant"] and "removal" in k["roles"]):
+            return False
+        t = s.removal_target(P, opp, k)
+        if t is not None and board_worth(t) >= 3:
+            return True
+        key = (P.name, k["face"])
+        if key not in s.kill_memo:
+            unseen = opp.lib + opp.hand + ([opp.cmd] if opp.cmd is not None else [])
+            s.kill_memo[key] = any(x["creature"] and spell_value(x) >= 3 and s.kills(P, k, x) for x in unseen)
+        return s.kill_memo[key]
+
+    def held_answers(s, P, opp, srcs):
+        """The answers in hand that srcs could pay for on their turn."""
+        return [k for k in P.hand if s.answers(P, opp, k) and s.mana_only(P, k, srcs) is not None]
+
+    def saver(s, P, opp, c, srcs):
+        """For a cautious player casting c: does the mana left still pay for an answer? It decides which lands
+        tap, so a generic cost takes the Swamp and leaves Counterspell's UU. None for the other pacings."""
+        if s.pacing(P) != "cautious" and not s.styles[P.name].guard:
+            return None
+        held = [k for k in s.held_answers(P, opp, srcs) if k is not c]
+        seen = {}
+
+        def leaves_an_answer(left):
+            key = tuple(sorted(left))
+            if key not in seen:
+                seen[key] = any(s.mana_only(P, k, left) is not None for k in held)
+            return seen[key]
+
+        return leaves_an_answer if held else None
+
+    def keep_answer_up(s, P, opp, opts, srcs, first):
+        """The plays in opts that leave an answer castable on their turn, by colour as well as count.
+        All of opts when there's no answer to keep, when a free one covers us, when we're racing with no
+        threat down yet, or when their board gives us no time. A threat waits strategy.MAX_WAIT turns at most."""
+        down = s.has_threat(P)
+        if down:
+            P.waits.clear()
+        elif P.posture == "race" or s.styles[P.name].guard or strategy.clock_turns(s, opp) <= 3:
+            return opts
+        if P.posture == "survive":
+            return opts
+        if any((castable(P, k, [], opp_turn=True) or (0, 0, ""))[2] in ("pitch", "daze", "alt")
+               for k in P.hand if s.answers(P, opp, k)):  # fmt: skip
+            return opts
+        held = s.held_answers(P, opp, srcs)
+        if not held:
+            return opts
+
+        def leaves_one(c):
+            test = s.saver(P, opp, c, srcs)
+            if test is None or (c.get("x_spell") and not c["creature"]):  # X takes everything that's left
+                return False
+            r = castable(P, c, srcs, from_cmd=(c is P.cmd), prefer=test)
+            return bool(r) and test(spend(srcs, r[0]))
+
+        waited = sum(1 for t in P.waits if t < P.turn) >= strategy.MAX_WAIT
+        out, held_back = [], False
+        for c in opts:
+            threat = (c["creature"] or c["pw"]) and "threat" in c["roles"]
+            if leaves_one(c) or (threat and not down and waited):
+                out.append(c)
+                continue
+            held_back = True
+            if threat and not down:
+                P.waits.add(P.turn)
+        if held_back and not first and P.told_hold != P.turn:
+            P.told_hold = P.turn
+            s.tell(P, "keeps", min(held, key=lambda k: k["mv"])["face"], "up", kind="plan")
+        return out
 
     def mana_only(s, P, k, srcs):
         """The mana k costs on the opponent's turn, paid from srcs, or None. Pitch and free modes need no mana."""
+        if k.get("spree"):
+            r = castable(P, k, srcs, opp_turn=True)
+            return r[0] if r else None
         g, pips = cost_of(P, k, opp_turn=True)
-        r = can_pay(srcs, g, pips, k["inst_sorc"], P.life, P.floor)
+        r = can_pay(srcs, g, pips, kind_of(k), P.life, P.floor)
         return r[0] if r else None
 
     def kills(s, P, k, x):
@@ -1672,6 +2588,65 @@ class Game:
             return False
         fake = dict(card=x, p=x["p"] or 0, t=x["tough"] or 1, kw=set(x["kw"]), token=False, cmd=False, sick=True)
         return s.removal_target(P, types.SimpleNamespace(board=[fake]), k) is fake
+
+    # ---- pilots' habits (4.0.0, strategy.Style)
+    def counter_odds(s, P, opp, c, left):
+        """The chance opp holds a counterspell it can pay for now that stops c, from what P can see: opp's open
+        mana, its hand size and the list it plays. left: P's mana after casting c, for soft counters."""
+        if not opp.hand or not opp.untapped or c.get("uncounterable") or static_uncounterable(P, c):
+            return 0.0
+        unseen, fc = opp.lib + opp.hand, c is P.cmd
+        key = tuple(sorted(opp.untapped))
+        n = 0
+        for k in unseen:
+            if "counter" not in k["roles"]:
+                continue
+            memo = (opp.name, k["face"], key, opp.life <= opp.floor)
+            if memo not in s.pay_memo:
+                s.pay_memo[memo] = s.mana_only(opp, k, opp.untapped) is not None
+            n += bool(s.pay_memo[memo] and counter_legal(k["counter"], c, P, fc, left))
+        return 1 - (1 - n / len(unseen)) ** len(opp.hand)
+
+    def key_spell(s, P, c):
+        """The commander, a planeswalker, or a threat of KEY_MV or more: what a patient pilot waits to resolve."""
+        return c is P.cmd or c["pw"] or ("threat" in c["roles"] and c["mv"] >= strategy.KEY_MV)
+
+    def pilot(s, P, opp, opts, srcs, first):
+        """opts without what P's pilot would hold this turn: a key spell into open counter mana, for its
+        patience, and creatures past hold_back against a list with sweepers."""
+        st = s.styles[P.name]
+        if not (st.patience or st.hold_back):
+            return opts
+        if strategy.clock_turns(s, opp) <= 3 or P.life <= 8:
+            return opts  # behind: play around nothing
+        waited = sum(1 for t in P.open_waits if t < P.turn)
+        bodies = [b for b in P.board if b["card"]["creature"] and b["p"] > 0 and not b["token"]]
+        full = bool(
+            st.hold_back
+            and len(bodies) >= st.hold_back
+            and len(opp.lands) >= 3
+            and sum("sweeper" in k["roles"] for k in opp.lib + opp.hand) >= strategy.SWEEPERS
+            and strategy.clock_turns(s, P) <= 6
+        )
+        out, why = [], None
+        for c in opts:
+            key = s.key_spell(P, c)
+            if key and waited < st.patience:
+                r = castable(P, c, srcs, from_cmd=(c is P.cmd))
+                if r and s.counter_odds(P, opp, c, spend(srcs, r[0])) >= strategy.COUNTER_ODDS:
+                    P.open_waits.add(P.turn)
+                    why = why or (c, "with mana up against it")
+                    continue
+            if full and c["creature"] and c is not P.cmd:
+                why = why or (c, "in case of a sweeper")
+                continue
+            out.append(c)
+        if why:
+            P.stats["pilot_waits"] += 1
+            if not first and P.told_wait != P.turn:
+                P.told_wait = P.turn
+                s.tell(P, "holds", why[0]["face"], why[1], kind="plan")
+        return out
 
     def threat_model(s, P, opts):
         """EV of holding each card for the opponent's next turn: [(card, ev, chance it gets used)]."""
@@ -1717,7 +2692,7 @@ class Game:
                 ans = [x for x in live if s.kills(P, k, x) and spell_value(x) >= 3]
                 on_cmd = cmd_p and s.kills(P, k, O.cmd)
                 t = s.removal_target(P, O, k)
-                board_v = threat_value(t["card"], t["cmd"]) if t and threat_value(t["card"], t["cmd"]) >= 3 else 0.0
+                board_v = board_worth(t) if t and board_worth(t) >= 3 else 0.0
             f = len(ans) / len(unseen) if unseen else 0.0
             hand_p = 1 - (1 - f) ** draws if f else 0.0
             hand_v = statistics.mean(spell_value(x) for x in ans) if ans else 0.0
@@ -1796,7 +2771,7 @@ class Game:
         return s.life_cost(P, s.incoming(P, cast, gone))
 
     def plan_turn(s, P, opts, srcs):
-        """The spell to cast next under the plan policy, or None to stop and keep the rest up."""
+        """The spell to cast next under adaptive pacing, or None to stop and keep the rest up."""
         order = sorted(opts, key=lambda c: -s.priority(P, c))
         hw = s.hold_weight
         if hw <= 0:
@@ -1846,16 +2821,18 @@ class Game:
 
     # ---- priorities
     def proactive(P_self, P):
-        out = [c for c in P.hand if not c["land"] and not c["instant"] and c["face"] not in ("Animate Dead",)]
-        if any(c["face"] == "Animate Dead" for c in P.hand) and P_self.reanimate_target(P) is not None:
-            out.append(next(c for c in P.hand if c["face"] == "Animate Dead"))
+        out = [c for c in P.hand if not c["land"] and (not c["instant"] or c.get("fleeting") or sorcery_like(c))
+               and not c["roles"] & {"pump", "ritual"} and not P_self.holds_piece(P, c)]  # fmt: skip
         V = P_self.other(P)
         for c in P.hand:
             if c["instant"] and not c["creature"] and "removal" in c["roles"]:
                 t = P_self.removal_target(P, V, c)
-                if t is not None and threat_value(t["card"], t["cmd"]) >= 5:
+                bird = t is not None and t["card"]["creature"] and t["card"].get("ramp") and V.turn <= 3 and c["mv"] <= 2
+                if t is not None and (bird or board_worth(t) >= 5):  # a mana creature dies before it's untapped
                     out.append(c)
-        if P.cmd_zone and P.cmd is not None:
+            elif c["instant"] and c.get("modes") and P_self.sweep_modes(P, V, c) >= 6:
+                out.append(c)  # Ashling's Command, when it clears their board
+        if P.cmd_zone and P.cmd is not None and P.flash_cmd != P_self.turn_id:
             out.append(P.cmd)
         others = [c for c in out if "silence" not in c["roles"]]
         for c in P.hand:  # Silence first, and only when a spell worth protecting follows it this turn
@@ -1864,34 +2841,37 @@ class Game:
         # discard spells and sorcery removal need targets; handled in cast
         return out
 
-    def reanimate_target(s, P):
-        pool = [x for x in P.gy + s.other(P).gy if x["creature"] and x is not s.other(P).cmd and x is not P.cmd]
-        if not pool:
-            return None
-        b = max(pool, key=lambda x: threat_value(x))
-        return b if threat_value(b) >= 6 else None
-
     def priority(s, P, c):
         if "silence" in c["roles"]:
             return 9.8
         if "reanimate" in c["roles"]:
             return 8.8
-        if c["face"] == "Animate Dead":
-            return 8.8
         if c is P.cmd:
-            return 9.6
+            return 9.6 - 0.75 * P.tax * P.cmd_casts  # at {4} of tax a good card in hand comes first
         if "ramp" in c["roles"] and P.turn <= 3:
             return 9.2
         if "discard" in c["roles"]:
             return 8.5
         if "sweeper" in c["roles"]:
             return 0
+        if c["inst_sorc"] and P.storm:
+            return 9.0 - 0.2 * c["mv"] if "draw" in c["roles"] else 7.0  # cards first, then the burn with all the copies
+        if c["instant"] and c.get("modes") and s.active is P:
+            sweep = s.sweep_modes(P, s.other(P), c)
+            if sweep >= 6:
+                return 4 + min(8.0, sweep)
         if "removal" in c["roles"]:
-            return 7
+            t = s.removal_target(P, s.other(P), c) if not c["creature"] and s.active is P else None
+            return 7 + (min(5.0, max(0.0, s.menace(s.other(P), t) - 7)) if t is not None else 0)
+        lead = s.sage_lead(P)
+        if lead is c:
+            return 9.7
         if "threat" in c["roles"]:
-            return 4 + threat_value(c) * 0.5
+            return 4 + threat_value(c) * 0.5 + (3.0 if s.sage_twice(P, c) else 0)
         if "draw" in c["roles"]:
             return 5
+        if c["inst_sorc"] and c.get("forge") and not c["roles"]:  # Practiced Offense, Daydream: worth what it does now
+            return 3 + min(7.0, s.spell_does(P, s.other(P), c))
         return 3
 
     # ---- protection and the stack (2.7.0)
@@ -1912,9 +2892,12 @@ class Game:
         kind = rm.get("kind")
         cols = set(c["colors"])
         tid = s.turn_id
+        mono = len(cols) == 1 and kind not in ("edict", "own")
+        if mono and any(AUTO.get(eq["card"]["face"], {}).get("equip_by_colour") for eq in b.get("equips", ())):
+            return False  # Dragonfire Blade: hexproof from monocolored
         if kind != "edict" and (b["card"].get("shroud") or protected_from(b, c)):
             return False  # printed protection or shroud: can't be targeted (True-Name Nemesis)
-        if kind != "edict":
+        if kind not in ("edict", "own"):  # hexproof doesn't stop its own controller
             hexed = "Hexproof" in b["kw"] or b.get("hex") == tid or id(b) in ctx.get("hex", ())
             hexfrom = set(b["hexfrom"][1]) if b.get("hexfrom", (None,))[0] == tid else set()
             hexfrom |= set(ctx.get("hexfrom", {}).get(id(b), ()))
@@ -2025,7 +3008,7 @@ class Game:
                 j = o["tgt"]
                 t = stack[j]
                 unc = s.unc.get(t["ctl"].name) == s.turn_id or t["ctl"].name in ctx.get("unc", ())
-                if j in countered or t["card"].get("uncounterable") or static_uncounterable(t["ctl"]) or unc:
+                if j in countered or t["card"].get("uncounterable") or static_uncounterable(t["ctl"], t["card"]) or unc:
                     continue
                 soft = k["counter"].get("soft")
                 if soft:
@@ -2059,7 +3042,7 @@ class Game:
             V = s.other(b["ctl"])
             hit = [x for x in V.board if b["sweep"](x) and not s.shielded(V, x, b["card"], b["sweep_kind"], ctx)]
             works = (
-                sum(threat_value(x["card"], x["cmd"]) if not x["token"] else x["p"] for x in hit) >= 0.5 * b["value"]
+                sum(board_worth(x) if not x["token"] else x["p"] for x in hit) >= 0.5 * b["value"]
             )
         else:
             works = True
@@ -2074,12 +3057,15 @@ class Game:
             return out  # not worth a card, for either side
         if s.bottom_lands(stack, P):
             return out  # already going P's way
-        for k in P.hand:
+        flash_cmd = (
+            [P.cmd] if P.cmd is not None and P.cmd_zone and P.cmd["instant"] and "counter" in P.cmd["roles"] else []
+        )
+        for k in P.hand + flash_cmd:  # Ertai Resurrected counters from the command zone
             if "counter" in k["roles"] or "protect" in k["roles"]:
                 pass
             else:
                 continue
-            r = castable(P, k, P.untapped, opp_turn=opp_turn)
+            r = castable(P, k, P.untapped, opp_turn=opp_turn, from_cmd=(k is P.cmd))
             if not r:
                 continue
             if r[2] == "pitch" and b["value"] < 6:
@@ -2090,7 +3076,9 @@ class Game:
                     t = stack[j]
                     if t["ctl"] is P or t["card"].get("uncounterable"):
                         continue
-                    if not counter_legal(k["counter"], t["card"], t["ctl"], t["from_cmd"], t["ctl"].untapped, P.untapped):
+                    if not counter_legal(
+                        k["counter"], t["card"], t["ctl"], t["from_cmd"], t["ctl"].untapped, P.untapped
+                    ):
                         continue
                     alt = counter_alt(k["counter"], t["card"], t["ctl"], t["from_cmd"], t["ctl"].untapped, P.untapped)
                     if alt and alt.get("cost") and r[2] == "normal":  # cleave: pay the mode's own cost
@@ -2102,9 +3090,7 @@ class Game:
                         cost = len(rc[0])
                     alts = k["counter"].get("alts") or ()
                     mine_only = k["counter"].get("targets_mine") or (alts and all(x.get("targets_mine") for x in alts))
-                    if mine_only and not (
-                        t.get("target") is not None and any(t["target"] is x for x in P.board)
-                    ):
+                    if mine_only and not (t.get("target") is not None and any(t["target"] is x for x in P.board)):
                         continue
                     o = dict(card=k, ctl=P, kind="counter", tgt=j, from_cmd=False, value=b["value"])
                     if s.bottom_lands(stack + [o], P):
@@ -2143,7 +3129,11 @@ class Game:
             s.bury(P, o["via"])
             P.gy.remove(k)
             return
-        P.hand.remove(k)
+        if k is P.cmd:
+            P.cmd_zone = False
+            P.cmd_casts += 1
+        else:
+            P.hand.remove(k)
         if mode == "pitch":
             pitch = [x for x in P.hand if not x["land"] and k["pitch"] in x["colors"]]
             w = min(pitch, key=lambda x: card_value(P, x))
@@ -2156,6 +3146,13 @@ class Game:
             P.hand.append(l["card"])
 
     def fight(s, C, spell, from_cmd=False, value=3.0, target=None, sweep=None, sweep_kind=None):
+        """_fight, with the X paid for spell kept: weighing the other player's X spells changes it."""
+        x = s.x_paid
+        k = s._fight(C, spell, from_cmd, value, target, sweep, sweep_kind)
+        s.x_paid = x
+        return k
+
+    def _fight(s, C, spell, from_cmd=False, value=3.0, target=None, sweep=None, sweep_kind=None):
         """C has cast `spell` (already paid for). Both players respond until both pass, then the stack resolves.
         Returns the card that countered `spell`, or None. A removal spell's target is locked in s.locked."""
         s.pay_extra(C, spell)
@@ -2172,8 +3169,14 @@ class Game:
             if opts:
                 cost, k, r, o = min(opts, key=lambda x: x[0])
                 what = stack[o["tgt"]]["card"]["face"] if o["kind"] == "counter" else spell["face"]
-                s.tell(P, "responds with", k["face"] + _how(r[2]), "targeting" if o["kind"] != "counter" else "to", what,
-                       kind="respond")
+                s.tell(
+                    P,
+                    "responds with",
+                    k["face"] + _how(r[2]),
+                    "targeting" if o["kind"] != "counter" else "to",
+                    what,
+                    kind="respond",
+                )
                 s.pay_response(P, k, r, o)
                 s.on_cast(P, k, s.other(P))
                 o["threat_cols"] = base["threat_cols"]
@@ -2192,8 +3195,15 @@ class Game:
         def told(j):  # stack[j] countered: told when what countered it resolves, before that card's rider
             X, face = (C, spell["face"]) if j == 0 else (stack[j]["ctl"], stack[j]["card"]["face"])
             if by[j]["face"] == "Subtlety":  # not a counter: its owner puts the spell into the library
-                s.say("Subtlety puts", " ".join(w for w in (s.whose(X, False, face), face) if w), "on top of",
-                      "your" if s.labels.get(X.name) == "You" else "its owner's", "library", who=by[j].get("_ctl"), kind="counter")
+                s.say(
+                    "Subtlety puts",
+                    " ".join(w for w in (s.whose(X, False, face), face) if w),
+                    "on top of",
+                    "your" if s.labels.get(X.name) == "You" else "its owner's",
+                    "library",
+                    who=by[j].get("_ctl"),
+                    kind="counter",
+                )
             else:
                 s.tell_card(X, face, "is countered by", by[j]["face"], kind="counter")
 
@@ -2208,11 +3218,23 @@ class Game:
                 pass
             elif o["kind"] == "counter" and counter_rider(k) and not k.get("modes"):
                 s.run_atoms(o["ctl"], s.other(o["ctl"]), counter_rider(k), None, k)
+            elif o["kind"] == "counter" and k.get("spree"):
+                s.play_spree(o["ctl"], s.other(o["ctl"]), k)
             elif o["kind"] == "counter" and k.get("modes"):
                 au = AUTO.get(k["face"], {})
                 s.play_modes(o["ctl"], s.other(o["ctl"]), k, au.get("choose", 1) - 1)  # the rest of Cryptic
             if o.get("via"):
                 o["ctl"].exile.append(k)
+            elif (
+                k["creature"] and i not in countered and o["kind"] == "counter"
+            ):  # a creature that counters as it enters
+                X = o["ctl"]
+                s.countering = True
+                s.enter(X, k, s.other(X), cmd=(k is X.cmd))
+                s.countering = False
+                s.other(X).draw(1, X)
+            elif k is o["ctl"].cmd:
+                o["ctl"].cmd_zone = True
             else:
                 s.bury(o["ctl"], k)
             if o["kind"] == "counter" and o["tgt"] == 0 and 0 in countered and by[0] is k:
@@ -2227,6 +3249,10 @@ class Game:
     def pay_extra(s, C, spell):
         """An additional cost with a choice, paid as the spell is cast (Bitter Triumph: discard a card or pay
         3 life). Life while it leaves C comfortably alive, else the worst card in hand."""
+        if spell.get("x_life") and getattr(s, "x_paid", 0):
+            s.tell(C, "pays", s.x_paid, "life for", spell["face"], kind="pay")
+            s.expect(C, -s.x_paid)
+            C.life -= s.x_paid
         opts = spell.get("extra_cost")
         if not opts:
             return
@@ -2276,8 +3302,16 @@ class Game:
             s.bury(D, via)
             D.gy.remove(k)
             D.exile.append(k)
-            s.tell(D, "counters", s.whose(s.other(D), False, spell["face"]), spell["face"], "with", k["face"], "(flashed back with Flashback)",
-                   kind="counter")
+            s.tell(
+                D,
+                "counters",
+                s.whose(s.other(D), False, spell["face"]),
+                spell["face"],
+                "with",
+                k["face"],
+                "(flashed back with Flashback)",
+                kind="counter",
+            )
             D.stats["counters_used"] += 1
             return k
         D.untapped = spend(D.untapped, combo)
@@ -2298,7 +3332,15 @@ class Game:
         s.bury(D, k)
         if "soft" in k["counter"]:
             pass
-        s.tell(D, "counters", s.whose(s.other(D), False, spell["face"]), spell["face"], "with", k["face"] + _how(mode), kind="counter")
+        s.tell(
+            D,
+            "counters",
+            s.whose(s.other(D), False, spell["face"]),
+            spell["face"],
+            "with",
+            k["face"] + _how(mode),
+            kind="counter",
+        )
         D.stats["counters_used"] += 1
         return k
 
@@ -2309,14 +3351,21 @@ class Game:
             if k.get("trigger_counter") or SPECIAL.get(k["face"], {}).get("trigger_counter"):
                 r = castable(D, k, D.untapped, opp_turn=True)
                 if r and r[2] == "normal":
-                    D.untapped = spend(D.untapped, r[0])
+                    s.pay_mana(D, r)
                     D.hand.remove(k)
                     if k["creature"]:
                         s.enter(D, k, s.other(D), sick=True, quiet=True)
                     else:
                         s.bury(D, k)
-                    s.tell(D, "counters", s.whose(s.other(D), False, perm_card["face"]), perm_card["face"], "trigger with", k["face"],
-                           kind="counter")
+                    s.tell(
+                        D,
+                        "counters",
+                        s.whose(s.other(D), False, perm_card["face"]),
+                        perm_card["face"],
+                        "trigger with",
+                        k["face"],
+                        kind="counter",
+                    )
                     return True
         return False
 
@@ -2324,7 +3373,11 @@ class Game:
         return s.op if P is s.us else s.us
 
     # ---- permanents
-    def enter(s, P, c, opp, sick=True, quiet=False, cmd=False, escaped=False):
+    def enter(s, P, c, opp, sick=True, quiet=False, cmd=False, escaped=False, token=False):
+        cmd = cmd or c is P.cmd and not token  # a commander left in the graveyard and raised by Lively Dirge is still one
+        if c["face"] == standard_cards.SPIDER_MAN:
+            c = s.mind_swap(P, opp, c)
+        c["_was_cast"] = bool(c.pop("_cast", None))
         s._src = c.get("face")
         sp = SPECIAL.get(c["face"], {})
         if sp.get("balemurk"):
@@ -2340,11 +3393,37 @@ class Game:
                 P.hand.append(w)
         if cmd:
             s.persistence(P)
+        if c.get(
+            "mox_diamond"
+        ):  # "you may discard a land card instead. If you don't, put it into its owner's graveyard"
+            lands = [x for x in P.hand if x["land"]]
+            if not lands:
+                s.bury(P, c)
+                return
+            w = min(lands, key=lambda x: card_value(P, x))
+            P.hand.remove(w)
+            s.discarded(P, w)
+            s.bury(P, w)
+        if c.get("one_shot") and not c["creature"]:  # Lotus Petal: mana once, kept until it's wanted
+            P.untapped = P.untapped + [x + "*" for x in c["one_shot"]]
+            s.bury(P, c)
+            return
         if c["creature"] or c["pw"] or "threat" in c["roles"] or c.get("ramp") or sp.get("ramp"):
             if (c.get("ramp") or sp.get("ramp")) and not c["creature"]:
                 col = sp.get("ramp") or c["ramp"]
-                P.rocks.append((col, P.turn))
-                P.rock_cards.append(c)
+                late = "Aura" in c.get("sub", ()) or re.search(r"enters tapped", c.get("text") or "")
+                for _ in range(sp.get("ramp_n", 1)):
+                    P.rocks.append((col, P.turn + (1 if late else 0)))
+                    P.rock_cards.append(c)
+                    if sp.get("ramp_is") and not late and s.active is P:
+                        P.untapped = P.untapped + [sp["ramp_is"] + "!"]
+                    drum = AUTO.get(c["face"], {}).get("needs_creature")
+                    if (
+                        not late
+                        and s.active is P
+                        and (not drum or any(b["card"]["creature"] and not b.get("tapped") for b in P.board))
+                    ):
+                        P.untapped = P.untapped + [col]
             if c["creature"] or c["pw"] or not (c.get("ramp") or sp.get("ramp")):
                 p = c["p"] if c["p"] is not None else (s.goyf(P, opp, sp) if sp.get("goyf") else 1)
                 t = c["tough"] if c["tough"] is not None else p + 1
@@ -2353,9 +3432,9 @@ class Game:
                         card=c,
                         p=p,
                         t=t,
-                        sick=sick and "Haste" not in c["kw"],
+                        sick=sick and "Haste" not in c["kw"] and not s.gy_haste(P),
                         kw=set(c["kw"]),
-                        token=False,
+                        token=token,
                         cmd=cmd,
                         loyalty=(c.get("loyalty") or c["mv"] + 1) if c["pw"] else None,
                         uid=s.next_uid(),
@@ -2364,6 +3443,28 @@ class Game:
                         goyf_base=p if sp.get("goyf") and c["p"] is None else None,
                     )
                 )
+                if AUTO.get(c["face"], {}).get("fading"):
+                    P.board[-1]["fade"] = AUTO[c["face"]]["fading"]
+                if c.get("tapped_off_turn") and s.active is not P:
+                    P.board[-1]["tapped"] = True
+                if c.get("prepares"):
+                    P.board[-1]["prepared"] = True
+                shield = AUTO.get(c["face"], {}).get("etb_shield")
+                if shield:
+                    P.board[-1]["kw"].add(shield)
+                    P.board[-1]["shield"] = True
+                if c.get("x_creature"):  # Walking Ballista: X +1/+1 counters
+                    n = getattr(s, "x_paid", 0) if not quiet and s.x_card is c else 0
+                    b = P.board[-1]
+                    b["p"], b["t"], b["counters"] = b["p"] + n, b["t"] + n, {"P1P1": n}
+                    if b["t"] <= 0:
+                        s.kill(P, b)
+                if not c["creature"] and AUTO.get(c["face"], {}).get("aura") and not c.get("tether"):
+                    s.wear(P, P.board[-1])
+                by = AUTO.get(c["face"], {}).get("etb_counters_by")
+                if by and c["creature"] and s.val(by, P, c) > 0:  # Callous Sell-Sword
+                    b, n = P.board[-1], s.val(by, P, c)
+                    b["p"], b["t"], b["counters"] = b["p"] + n, b["t"] + n, {"P1P1": n}
                 ec = AUTO.get(c["face"], {}).get("etb_counters")
                 if ec and c["creature"]:  # enters with +1/+1 or -1/-1 counters (CR 122.1)
                     b = P.board[-1]
@@ -2380,13 +3481,23 @@ class Game:
                 c, sp = swapped, SPECIAL.get(swapped["face"], {})
         etb_worth = sum(
             1
-            for k in ("etb_draw", "etb_token", "etb_ping", "etb_discard", "kefka", "monarch", "chaos", "wasp", "bowmasters")
+            for k in (
+                "etb_draw",
+                "etb_token",
+                "etb_ping",
+                "etb_discard",
+                "kefka",
+                "monarch",
+                "chaos",
+                "wasp",
+                "bowmasters",
+            )
             if k in sp
         ) * 2 + sp.get("etb_draw", 0)
         if c.get("removal") and c["creature"]:
             etb_worth += 3
         etb_worth += 2 * len(AUTO.get(c["face"], {}).get("etb", []))
-        if etb_worth and s.try_trigger_counter(opp, c, etb_worth):
+        if s.countering or etb_worth and s.try_trigger_counter(opp, c, etb_worth):
             return
         if sp.get("etb_draw"):
             P.draw(sp["etb_draw"], opp)
@@ -2409,15 +3520,19 @@ class Game:
                 P.hand.remove(l)
                 P.lands.append(dict(info=l["land"][0], ready=P.turn, name=l["face"], card=l))
                 s.tell(P, "puts", l["face"], "onto the battlefield", kind="land_extra")
+                s.landfall(P, opp)
         if sp.get("etb_token"):
             s.token(P, *sp["etb_token"])
         if sp.get("monarch"):
             P.monarch = True
             opp.monarch = False
             s.tell(P, "becomes the monarch", kind="monarch")
-        one = c["face"] == "Deceit" and s.evoking  # evoked: {U/B}{U/B} spends UU or BB, so one trigger fires
-        bounce_first = one and s.removal_target(P, opp, c) is not None and (
-            not any(not x["land"] for x in opp.hand) or threat_value(s.removal_target(P, opp, c)["card"]) >= 4
+        # evoked, {U/B}{U/B} spends UU or BB, so one trigger fires; cast, both do when the mana was there for both
+        one = c["face"] == "Deceit" and (s.evoking or not c.get("_both", True))
+        bounce_first = (
+            one
+            and s.removal_target(P, opp, c) is not None
+            and (not any(not x["land"] for x in opp.hand) or threat_value(s.removal_target(P, opp, c)["card"]) >= 4)
         )
         if sp.get("etb_discard") and not bounce_first:
             s.take_card(opp, P)
@@ -2430,33 +3545,71 @@ class Game:
         if sp.get("wasp") and P.board and P.board[-1]["card"] is c:
             s.wasp(P, opp, P.board[-1])
         if sp.get("etb_ping"):
-            n = sp["etb_ping"] if sp["etb_ping"] != "power" else P.board[-1]["p"]
-            s.damage_best(opp, n, P, src=dict(c, _label=_face(P.board[-1])) if P.board and P.board[-1]["card"] is c else c)
+            here = next(
+                (b for b in reversed(P.board) if b["card"] is c), None
+            )  # None: gone before its trigger resolved
+            n = sp["etb_ping"] if sp["etb_ping"] != "power" else here["p"] if here else c["p"] or 0
+            if n > 0:
+                s.damage_best(opp, n, P, src=dict(c, _label=_face(here)) if here else c)
         if c["creature"] and "Lhurgoyf" in c.get("sub", ()) and P.board and P.board[-1]["card"] is c:
             for b in list(P.board):  # Pyrogoyf: "this or another Lhurgoyf creature you control enters"
                 if b["card"] is not c and SPECIAL.get(b["card"]["face"], {}).get("etb_ping") == "power":
                     s.damage_best(opp, P.board[-1]["p"], P, src=c)
-        if c["creature"] and c.get("removal") and not (one and not bounce_first):
+        if sp.get("bowmasters"):
+            s.locked.pop(id(c), None)  # its damage was dealt above
+        elif c["creature"] and c.get("removal") and not (one and not bounce_first):
             s.apply_removal(P, opp, c)
         names = AUTO.get(c["face"], {}).get("static", ())
         if any(a[0] == "name_tax" or (a[0] == "no_activate" and a[3]) for a in names) and P.board:
             if P.board[-1]["card"] is c:
                 acts = [b for b in opp.board if AUTO.get(b["card"]["face"], {}).keys() & {"loyalty", "activated"}]
                 if any(a[0] == "no_activate" for a in names) and acts:
-                    P.board[-1]["named"] = max(acts, key=lambda b: threat_value(b["card"], b["cmd"]))["card"]["face"]
+                    P.board[-1]["named"] = max(acts, key=lambda b: board_worth(b))["card"]["face"]
                 elif opp.cmd is not None:
                     P.board[-1]["named"] = opp.cmd["face"]  # name their commander
         if AUTO.get(c["face"], {}).get("equip_token") and P.board and P.board[-1]["card"] is c:
             eq = P.board[-1]
             s.token(P, *AUTO[c["face"]]["equip_token"])
             s.attach(P, eq, P.board[-1])
+        me = next((b for b in reversed(P.board) if b["card"] is c), None)
+        if staples.CARDS.get(c["face"], {}).get("in"):
+            s.handled = []  # what its own trigger moves, not something before it
         if AUTO.get(c["face"], {}).get("etb"):
             src = P.board[-1] if P.board and P.board[-1]["card"] is c else None
+            if c.get("tether"):
+                s.last_reanimated = None
             s.run_atoms(P, opp, AUTO[c["face"]]["etb"], src, c)
-        if (sp.get("sac_unless_escaped") or c.get("sac_unless_escaped")) and not escaped:
+            if c.get("tether") and src is not None:
+                s.tether(P, src, c["tether"])
+        if any(k.startswith("parallax") for k in AUTO.get(c["face"], ())) and P.board and P.board[-1]["card"] is c:
+            s.parallax(P, opp)
+        if is_artifact(c):
+            s.arrived(P, me)
+        s.staple_in(P, opp, c, me)
+        if me is not None and c["legendary"]:
+            s.legend_rule(P, me)
+        if me is not None and AUTO.get(c["face"], {}).get("chapters") and any(x is me for x in P.board):
+            s.saga_enter(P, opp, me)
+        if "Offspring" in c.get("_paid", ()) and not token:  # a 1/1 token copy
+            s.enter(P, dict(c, p=1, tough=1, _paid=(), _copied=True), opp, token=True)
+        if c["creature"] or not c["inst_sorc"]:
+            s.creature_entered(P, opp, c, me)
+        if c.get("free_creature"):
+            s.free_creature(P, opp, c)
+        s.refresh_statics()
+        if (
+            (sp.get("sac_unless_escaped") or c.get("sac_unless_escaped"))
+            and not escaped
+            and any(b["card"] is c for b in P.board)
+        ):
             P.board = [b for b in P.board if b["card"] is not c]
-            s.tell(P, "sacrifices", c["face"], "(it didn't escape)" + (" and returns it to the command zone" if cmd else ""),
-                   kind="leaves")
+            s.tell(
+                P,
+                "sacrifices",
+                c["face"],
+                "(it didn't escape)" + (" and returns it to the command zone" if cmd else ""),
+                kind="leaves",
+            )
             if cmd:
                 P.cmd_zone = True
             else:
@@ -2472,7 +3625,7 @@ class Game:
 
         def score(b):
             sp = SPECIAL.get(b["card"]["face"], {})
-            v = threat_value(b["card"], b["cmd"]) + (4 if sp else 0) + (3 if b["cmd"] else 0)
+            v = board_worth(b) + (4 if sp else 0) + (3 if b["cmd"] else 0)
             v += 2 if b["card"].get("removal") else 0
             if sp.get("sac_unless_escaped") or b["card"].get("sac_unless_escaped"):
                 v -= 20  # its "sacrifice unless escaped" would now sacrifice Deadpool
@@ -2521,7 +3674,7 @@ class Game:
         pool = P.gy + (opp.gy if sp.get("goyf") == "all" else [])
         return len({t for c in pool for t in c["types"]})
 
-    def token(s, P, p, t, kw=(), name=None, colors=()):
+    def token(s, P, p, t, kw=(), name=None, colors=(), artifact=False):
         """A creature token: name and colours are what it's called and its colour, for the log and the replay."""
         label = name or "Creature"
         P.board.append(
@@ -2530,8 +3683,8 @@ class Game:
                     name="token",
                     face=label,
                     creature=True,
-                    types=("Creature",),
-                    sub=(label,),
+                    types=("Artifact", "Creature") if artifact else ("Creature",),
+                    sub=tuple(label.split()),
                     kw=set(kw),
                     mv=0,
                     colors=tuple(colors),
@@ -2543,7 +3696,7 @@ class Game:
                 ),
                 p=p,
                 t=t,
-                sick=True,
+                sick="Haste" not in kw,
                 kw=set(kw),
                 token=True,
                 cmd=False,
@@ -2552,19 +3705,29 @@ class Game:
                 since=s.turn_id,
             )
         )
-        s.tell(P, "creates", f"a {p}/{t} {label} token" + (f" with {', '.join(k.lower() for k in sorted(kw))}" if kw else ""),
-               kind="token")
-        return P.board[-1]
+        s.tell(
+            P,
+            "creates",
+            f"a {p}/{t} {label} token" + (f" with {', '.join(k.lower() for k in sorted(kw))}" if kw else ""),
+            kind="token",
+        )
+        made = P.board[-1]
+        if artifact:
+            s.arrived(P, made)
+        s.creature_entered(P, s.other(P), made["card"], made)
+        return made
 
     def balemurk(s, P):
         """Overlord of the Balemurk: mill four, then may return a non-Avatar creature card or a planeswalker card."""
         for _ in range(min(4, len(P.lib))):
             s.bury(P, P.lib.pop(0))
+        s.tell(P, "mills four cards", kind="look")
         cr = [x for x in P.gy if (x["creature"] and "Avatar" not in x.get("sub", ())) or x["pw"]]
         if cr:
             b = max(cr, key=lambda x: threat_value(x))
             P.gy.remove(b)
             P.hand.append(b)
+            s.tell(P, "returns", b["face"], "from the graveyard to hand", kind="regrow")
 
     def transform(s, P, opp):
         """Norman Osborn -> Green Goblin at sorcery speed, with mana left after the main phase."""
@@ -2576,7 +3739,7 @@ class Game:
             r = can_pay(P.untapped, g, pips, False, P.life, P.floor)
             if not r:
                 continue
-            P.untapped = spend(P.untapped, r[0])
+            s.pay_mana(P, r)
             gained = b["p"] - (b["card"]["p"] or 0)
             b["card"] = dict(b["card"], face="Green Goblin", p=3, tough=3, _orig=b["card"])
             b["p"], b["t"] = 3 + gained, 3 + gained
@@ -2596,7 +3759,7 @@ class Game:
                 r = can_pay(P.untapped, 0, ["R"], False, P.life, P.floor)
                 if not r:
                     return
-                P.untapped = spend(P.untapped, r[0])
+                s.pay_mana(P, r)
                 ev, tot = [], 0
                 for x in pool:
                     if tot >= 6:
@@ -2607,7 +3770,7 @@ class Game:
                     P.gy.remove(x)
                     P.exile.append(x)
                 zone.remove(ph)
-                host = max(hosts, key=lambda b: (b["cmd"], threat_value(b["card"], b["cmd"])))
+                host = max(hosts, key=lambda b: (b["cmd"], board_worth(b)))
                 host["p"] += 2
                 host["t"] += 2
                 host["kw"] |= {"Flying", "Haste"}
@@ -2641,14 +3804,31 @@ class Game:
         if s.trace or s.record:
             gone = {id(c): c for c in disc}
             mine = next((c["face"] for c in disc if c in P.gy or c in P.exile), None)
-            theirs = next((c["face"] for c in gone.values() if c["face"] != mine), None) if len(disc) > 1 or not mine else None
+            theirs = (
+                next((c["face"] for c in gone.values() if c["face"] != mine), None)
+                if len(disc) > 1 or not mine
+                else None
+            )
+
             def part(X, card):
                 you = s.labels.get(X.name) == "You"
                 who = "you" if you else s.name_of(X)
-                return f"{who} {'discard' if you else 'discards'} {card}" if card else f"{who} {'have' if you else 'has'} no cards"
+                return (
+                    f"{who} {'discard' if you else 'discards'} {card}"
+                    if card
+                    else f"{who} {'have' if you else 'has'} no cards"
+                )
+
             n = len(types)
-            s.say("Kefka's trigger:", part(P, mine), "and", part(opp, theirs),
-                  f"({n} card type{'' if n == 1 else 's'})" if n else "(nothing to draw for)", who=P, kind="trigger")
+            s.say(
+                "Kefka's trigger:",
+                part(P, mine),
+                "and",
+                part(opp, theirs),
+                f"({n} card type{'' if n == 1 else 's'})" if n else "(nothing to draw for)",
+                who=P,
+                kind="trigger",
+            )
         s._src = "Kefka, Court Mage"
         P.draw(len(types), opp)
         for c in disc:
@@ -2677,15 +3857,23 @@ class Game:
             s.bury(P, c)
 
     def discard_worst(s, P, k, why=""):
+        P.discard_turn = s.turn_id if k and P.hand else P.discard_turn
+        s._discard_worst(P, k, why)
+
+    def _discard_worst(s, P, k, why=""):
         gone = []
+        s.handled = []
         for _ in range(k):
-            if P.hand:
-                w = min(P.hand, key=lambda c: card_value(P, c))
+            if P.held():
+                w = min(P.held(), key=lambda c: s.discard_value(P, c))
                 P.hand.remove(w)
-                s.bury(P, w)
-                gone.append(w["face"])
+                gone.append(w)
+                s.handled.append(w)
+                if not s.madness(P, w):
+                    s.bury(P, w)
         if gone:
-            s.tell(P, "discards", _names(gone), why, kind="discard")
+            s.tell(P, "discards", _names([w["face"] for w in gone]), why, kind="discard")
+            s.discard_triggers(P, gone)
 
     def brutality(s, P, V, c):
         """Collective Brutality, escalated by discarding our least useful card when we have one worth pitching.
@@ -2693,7 +3881,7 @@ class Game:
         modes = []
         t = s.removal_target(P, V, dict(c, removal=dict(kind="shrink", n=2)))
         if t is not None:
-            modes.append(("kill", threat_value(t["card"], t["cmd"]) if not t["token"] else t["p"] + 1, t))
+            modes.append(("kill", board_worth(t) if not t["token"] else t["p"] + 1, t))
         if any(discard_ok(x, "instsorc") for x in V.hand):
             modes.append(("take", 3, None))
         modes.append(("drain", 1.5, None))
@@ -2719,11 +3907,16 @@ class Game:
 
     def take_card(s, V, P, flt=None, exile=False):
         """P makes V discard (or exile) their best nonland card the spell's restriction allows."""
-        nl = [c for c in V.hand if discard_ok(c, flt)]
+        nl = [c for c in V.held() if discard_ok(c, flt)]
         if not nl:
             V.stats["discard_whiffs"] += 1
-            s.say(s.name_of(V), "reveal" if s.name_of(V) == "You" else "reveals", "a hand with nothing it can take",
-                  who=P, kind="discard")
+            s.say(
+                s.name_of(V),
+                "reveal" if s.name_of(V) == "You" else "reveals",
+                "a hand with nothing it can take",
+                who=P,
+                kind="discard",
+            )
             return
         b = max(nl, key=lambda c: card_value(V, c))
         V.hand.remove(b)
@@ -2741,8 +3934,8 @@ class Game:
             if b["card"]["creature"] and "Hexproof" not in b["kw"] and flt.match(b["card"], ("opp",))
             and not b["card"]["face"].endswith("(vanilla)")
         ]  # fmt: skip
-        best = max(tg, key=lambda b: threat_value(b["card"], b["cmd"]), default=None)
-        if best is None or threat_value(best["card"], best["cmd"]) <= 1 + p + 0.5 * t + 1:
+        best = max(tg, key=lambda b: board_worth(b), default=None)
+        if best is None or board_worth(best) <= 1 + p + 0.5 * t + 1:
             return None
         return best
 
@@ -2756,9 +3949,17 @@ class Game:
             if pool:
                 took.add(max(pool, key=lambda i: card_value(P, seen[i])))
         P.hand += [seen[i] for i in sorted(took)]
-        s.tell_card(P, "Atraxa, Grand Unifier", "reveals", len(seen), "cards;", s.name_of(P).lower() if s.name_of(P) == "You"
-                    else s.name_of(P), s.v(P, "takes"), _names([seen[i]["face"] for i in sorted(took)]) or "nothing",
-                    kind="draw")
+        s.tell_card(
+            P,
+            "Atraxa, Grand Unifier",
+            "reveals",
+            len(seen),
+            "cards;",
+            s.name_of(P).lower() if s.name_of(P) == "You" else s.name_of(P),
+            s.v(P, "takes"),
+            _names([seen[i]["face"] for i in sorted(took)]) or "nothing",
+            kind="draw",
+        )
         rest = [x for i, x in enumerate(seen) if i not in took]
         s.rng.shuffle(rest)
         P.lib += rest
@@ -2770,15 +3971,33 @@ class Game:
         else their best permanent. Phelia gets a +1/+1 counter only for a card of P's, which this never picks."""
         cands = [b for b in V.board if not b["card"].get("land") and not kw_has(b, "hexproof")
                  and not (b["card"]["creature"] and b.get("phased"))]  # fmt: skip
-        if not cands:
-            return
+        worth = lambda b: board_worth(b) if not b["token"] else b["p"] + 0.5 * b["t"]
         blk = [b for b in cands if b in blockers]
-        pick = max(blk or cands, key=lambda b: threat_value(b["card"], b["cmd"]) if not b["token"] else b["p"])
-        V.board.remove(pick)
-        if pick in blockers:
-            blockers.remove(pick)
+        pick = max(blk or cands, key=worth, default=None)
+        own = max(
+            (b for b in P.board if b is not a and not b["token"]), key=lambda b: s.blink_value(P, b), default=None
+        )
+        if (
+            own is not None
+            and s.blink_value(P, own) + 1.5 > (0.5 * worth(pick) if pick is not None else 0) + (2 if blk else 0)
+            and s.blink_value(P, own) > 0
+        ):
+            P.board = [b for b in P.board if b is not own]
+            s.let_go(P, own)
+            s.flickered.append((P, own["card"], own["cmd"]))
+            a["phelia_counter"] = True
+            s.tell_card(P, "Phelia", "exiles", own["card"]["face"], "until the end step", kind="trigger")
+            return
+        if pick is None:
+            return
+        s.let_go(V, pick)
+        if any(b is pick for b in blockers):
+            blockers[:] = [b for b in blockers if b is not pick]
+        if not any(b is pick for b in V.board):
+            return  # Animate Dead: its creature's death took it to the graveyard
+        V.board = [b for b in V.board if b is not pick]
         if not pick["token"]:
-            s.flickered.append((V, pick["card"], pick["cmd"]))
+            s.flickered.append((pick.get("owner", V), pick["card"], pick["cmd"]))
         s.tell_card(P, "Phelia", "exiles", pick["card"]["face"], "until the end step", kind="trigger")
 
     def bowmasters(s, P, V):
@@ -2799,34 +4018,64 @@ class Game:
         src = src or dict(face="the trigger", colors=())
         dmg = dict(src, removal=dict(kind="damage", n=n))
 
-        def ok(b):
-            return (flt is None or matches(b["card"], flt, ("token",) if b["token"] else ())) and s.can_hit(dmg, b, V)
+        spare = len(P.untapped) if isinstance(P, Player) else 99
 
+        def ok(b):
+            rel = ("opp", "token") if b["token"] else ("opp",)
+            if flt is not None and not matches(b["card"], flt, rel) or not s.can_hit(dmg, b, V):
+                return False
+            return affords_ward(P, V, b) and b["card"].get("ward_mana", 0) <= spare
+
+        n = s.axonil(P, V, src, n, players)
         tg = [b for b in V.board if b["card"]["creature"] and b["t"] <= n and ok(b)]
         tg += [b for b in V.board if b["card"]["pw"] and 0 < (b.get("loyalty") or 0) <= n and ok(b)]
+        if players and (s.to_face or n >= V.life):
+            tg = []
         if tg:
-            b = max(tg, key=lambda b: threat_value(b["card"], b["cmd"]) if not b["token"] else b["p"])
-            s.say(src.get("_label") or src["face"], "deals", n, "damage to", s.whose(V, False, _face(b)), _face(b), who=P,
-                  kind="damage")
+            b = max(tg, key=lambda b: board_worth(b) if not b["token"] else b["p"])
+            s.aimed_at(V, P, b)
+            if b not in V.board:
+                return
+            w, wm = ward_life(V, b), b["card"].get("ward_mana", 0)
+            if w:
+                s.tell(P, "pays", w, "life for ward", kind="pay")
+                s.expect(P, -w)
+                P.life -= w
+            if wm:
+                s.tell(P, "pays", f"{{{wm}}} for ward", kind="pay")
+                P.untapped = P.untapped[wm:]
+            s.say(
+                src.get("_label") or src["face"],
+                "deals",
+                n,
+                "damage to",
+                s.whose(V, False, _face(b)),
+                _face(b),
+                who=P,
+                kind="damage",
+            )
             s.kill(V, b)
         elif players:
             s.say(src.get("_label") or src["face"], "deals", n, "damage to", s.obj(V), who=P, kind="damage")
             s.expect(V, -n)
             V.life -= n
+            s.burned(P, V)
 
     def chaos(s, P, V, src):
         """Chaos Defiler's Battle Cannon, 1v1: P picks one nonland permanent V controls and it's destroyed.
         No target, so hexproof and ward don't apply; indestructible and phasing do."""
 
         def rank(b):
-            v = threat_value(b["card"], b["cmd"]) if not b["token"] else b["p"] + 0.5 * b["t"]
+            v = board_worth(b) if not b["token"] else b["p"] + 0.5 * b["t"]
             return v + (10 if powerful_thief(b) else 0) - (20 if swapped_victim(b) else 0)
 
         live = [b for b in V.board if not (isinstance(V, Player) and s.shielded(V, b, src, "destroy"))]
         if live:
             b = max(live, key=rank)
             if rank(b) > 1 or not V.rocks:
-                s.tell_card(P, src["face"], "destroys", s.whose(V, False, b["card"]["face"]), b["card"]["face"], kind="removal")
+                s.tell_card(
+                    P, src["face"], "destroys", s.whose(V, False, b["card"]["face"]), b["card"]["face"], kind="removal"
+                )
                 s.kill(V, b)
                 return
         if V.rocks:
@@ -2838,7 +4087,7 @@ class Game:
         Targets, so hexproof, phasing and ward (paid in life) apply."""
 
         def rank(b):
-            v = threat_value(b["card"], b["cmd"]) + (4 if SPECIAL.get(b["card"]["face"]) else 0)
+            v = board_worth(b) + (4 if SPECIAL.get(b["card"]["face"]) else 0)
             v += 2 * len(b["kw"]) + (2 if b["card"].get("removal") else 0)
             return v + (10 if powerful_thief(b) else 0) - (20 if swapped_victim(b) else 0)
 
@@ -2850,7 +4099,7 @@ class Game:
             and "blank" not in b
             and "Hexproof" not in b["kw"]
             and not (isinstance(V, Player) and s.phased(V, b))
-            and P.life - ward_life(V, b) > P.floor
+            and affords_ward(P, V, b)
         ]
         if not cands:
             return
@@ -2862,19 +4111,53 @@ class Game:
             P.life -= w
         b["tapped"] = True
         blank(b, me)
-        s.tell_card(P, "The Wondrous Wasp", "taps", b["card"]["_orig"]["face"] + ", which loses all abilities", kind="trigger")
+        s.tell_card(
+            P, "The Wondrous Wasp", "taps", b["card"]["_orig"]["face"] + ", which loses all abilities", kind="trigger"
+        )
 
     def kill(s, V, b, bounce=False, exiled=False, quiet_blink=False, tuck=None, why=""):
+        """b leaves V's battlefield (_kill), then what watches for it: sacrifices, deaths, a Treasure's mana."""
+        here = any(x is b for x in V.board)
+        s._kill(V, b, bounce, exiled, quiet_blink, tuck, why)
+        if here and not any(x is b for x in V.board):
+            s.gone(V, b, died=not bounce and not exiled and tuck is None, sacrificed="sacrificed" in why, bounce=bounce)
+
+    def _kill(s, V, b, bounce=False, exiled=False, quiet_blink=False, tuck=None, why=""):
         """b leaves V's battlefield: dies, or is bounced, exiled, or tucked into the library (tuck = how many
         cards down; -1 the bottom)."""
         if tuck is not None:
             bounce = True  # leaves without dying: no dies triggers, no graveyard
         if b not in V.board:
             return
+        if not bounce and not exiled and "sacrificed" not in why and b["t"] > 0:
+            armor = next(
+                (a for a in b.get("worn", ()) if AUTO.get(a["card"]["face"], {}).get("umbra") and a in V.board), None
+            )
+            if armor is not None:  # umbra armor: the Aura is destroyed instead
+                s.unwear(armor)
+                V.board.remove(armor)
+                s.tell_card(V, armor["card"]["face"], "is destroyed to save", _face(b), kind="leaves")
+                s.bury(V, armor["card"])
+                return
         V.board.remove(b)
         V.revolt_turn = s.turn_id  # a permanent of V's left the battlefield
+        s.release(b)
+        if b.get("manland") is not None:  # a creature land that dies is a land lost
+            V.lands = [l for l in V.lands if l is not b["manland"]]
+        s.targeted_power = b["p"]
+        s.handled = [b["card"]]
         if b.get("attached") is not None:  # an Equipment leaving takes its bonus with it
             s.detach(b)
+        if b.get("on") is not None:  # and so does an Aura
+            s.unwear(b)
+        raised = b.pop("animates", None)  # Animate Dead leaves: the creature it raised is sacrificed
+        for aura in list(b.get("worn", ())):  # its Auras go to the graveyard (CR 704.5m)
+            aura["on"] = None
+            if aura in V.board:
+                V.board.remove(aura)
+                s.bury(V, aura["card"])
+        if raised is not None and raised in V.board:
+            s.kill(V, raised, why="is sacrificed")
         eq_dies = []
         for eq in list(b.get("equips", ())):  # equipment stays; "whenever equipped creature dies" fires
             eq["attached"] = None
@@ -2889,12 +4172,16 @@ class Game:
             V.stats["threats_lost"] += 1
         if b["token"]:
             if s.trace or s.record:
-                how = "returns to hand and ceases to exist" if bounce or tuck is not None else (
-                    "is exiled" if exiled else "dies")
+                how = (
+                    ("returns to hand" if b.get("earth") is not None else "returns to hand and ceases to exist")
+                    if bounce or tuck is not None
+                    else ("is exiled" if exiled else "dies")
+                )
                 if s._tokens_gone is not None and how == "dies" and not why:
                     s._tokens_gone.append((V, _face(b)))
                 else:
-                    s.tell_card(V, _face(b) + " token", why or how, kind="leaves")
+                    land = b.get("earth") is not None
+                    s.tell_card(V, _face(b) + ("" if land else " token"), why or how, kind="leaves")
             for eq in eq_dies:
                 s.run_atoms(V, s.other(V), AUTO[eq["card"]["face"]]["equip_dies"], eq, eq["card"])
             return
@@ -2903,30 +4190,44 @@ class Game:
             if not s.try_trigger_counter(o, b["card"], 2):
                 s.chaos(V, o, b["card"])
         card = b["card"]
-        while "_orig" in card:  # text swapped by Deadpool: the printed card goes to the zone
-            card = card["_orig"]
+        while "_orig" in card or card.get(
+            "orig"
+        ):  # text swapped by Deadpool, or an Elk: the printed card goes to the zone
+            card = card.get("_orig") or card["orig"]
         for aura in b.get("auras", []):  # bestowed auras become creatures
             s.enter(V, aura, s.other(V), sick=False)
-        if b["cmd"]:
-            V.cmd_zone = True
+        Z = b.get("owner", V)  # a stolen creature goes to its owner's zones
+        if b["cmd"] and not (bounce or exiled) and s.cmd_stays(Z, card):
+            s.bury(Z, card)  # Slimefoot and Squee: its own ability brings it back
+        elif b["cmd"]:
+            Z.cmd_zone = True
             if quiet_blink:
-                V.cmd_zone = False  # blinked: it comes straight back
+                Z.cmd_zone = False  # blinked: it comes straight back
         elif tuck is not None:
-            V.lib.insert(len(V.lib) if tuck < 0 else min(tuck, len(V.lib)), card)
+            Z.lib.insert(len(Z.lib) if tuck < 0 else min(tuck, len(Z.lib)), card)
         elif bounce:
-            V.hand.append(card)
+            Z.hand.append(card)
         elif exiled:
-            V.exile.append(card)
+            Z.exile.append(card)
         else:
-            s.bury(V, card)
+            s.bury(Z, card)
         if s.trace or s.record:
             if tuck is not None:
-                how = "goes to the bottom of the library" if tuck < 0 else f"goes into the library {_nth(tuck)} from the top"
+                how = (
+                    "goes to the bottom of the library"
+                    if tuck < 0
+                    else f"goes into the library {_nth(tuck)} from the top"
+                )
             elif b["cmd"]:
                 how = "returns to the command zone"
             else:
-                how = "returns to hand" if bounce else "is exiled" if exiled else (
-                    "dies" if b["card"]["creature"] else "is put into the graveyard")  # only creatures die
+                how = (
+                    "returns to hand"
+                    if bounce
+                    else "is exiled"
+                    if exiled
+                    else ("dies" if b["card"]["creature"] else "is put into the graveyard")
+                )  # only creatures die
             if why and how in ("dies", "is put into the graveyard"):
                 how = why
             s.tell_card(V, _face(b), how, kind="leaves")
@@ -2938,14 +4239,17 @@ class Game:
     def keep_one_each(s, X, kinds):
         """Cataclysm for X: keep the best permanent of each listed type (one card fills one choice), sacrifice the
         rest: creatures and other permanents, lands and mana rocks."""
-        items = [("board", b, b["card"]) for b in X.board] + [("land", l, l.get("card") or {"types": ("Land",)})
-                                                             for l in X.lands]
+        items = [("board", b, b["card"]) for b in X.board] + [
+            ("land", l, l.get("card") or {"types": ("Land",)}) for l in X.lands
+        ]
         items += [("rock", i, c) for i, c in enumerate(X.rock_cards)]
+
         def worth(it):
             kind, e, c = it
             if kind == "board":
                 return threat_value(c, e["cmd"]) if not e["token"] else e["p"] + 0.5 * e["t"]
             return len(e["info"]["c"]) if kind == "land" else 1
+
         kept = []
         for t in kinds:
             pool = [it for it in items if t in (it[2].get("types") or ()) and all(it[1] is not k[1] for k in kept)]
@@ -2983,7 +4287,12 @@ class Game:
             else:
                 s.say(s.whose(V, True, face=name), k, name, "tokens die", who=V, kind="leaves")
 
-    def removal_target(s, P, V, c):
+    def removal_target(s, P, V, c, plain=False):
+        """The permanent of V's that c would remove, or None. plain: as c stands, without weighing an optional cost."""
+        if not plain and (c.get("kicker") or c.get("bargain")) and any(x is c for x in getattr(P, "hand", ())):
+            c["_paid"] = (("Kicked",) if c.get("kicker") and s.can_kick(P, c) else ()) + (
+                ("Bargain",) if c.get("bargain") and s.bargain_fodder(P) is not None else ()
+            )
         if c.get("modes") and AUTO.get(c["face"], {}).get("modes"):
             # a modal removal spell (Sheoldred's Edict): the best target any of its removal modes has
             best = None
@@ -2993,18 +4302,34 @@ class Game:
                         rm = a[1] if a[0] == "removal" else dict(kind="damage", n=a[1], flt=a[2])
                         t = s.removal_target(P, V, dict(c, modes=False, removal=rm))
                         if t is not None and (
-                            best is None or threat_value(t["card"], t["cmd"]) > threat_value(best["card"], best["cmd"])
+                            best is None or board_worth(t) > board_worth(best)
                         ):
                             best = t
             return best
         rm = c.get("removal") or SPECIAL.get(c["face"], {}).get("removal")
         if not rm:
             return None
+        if (
+            c.get("x_spell")
+            and not c.get("x_mv")
+            and not c.get("converge")
+            and any(x is c for x in getattr(P, "hand", ()))
+        ):
+            r = castable(P, c, P.untapped, opp_turn=s.active is not P)
+            s.x_paid = len(P.untapped) - len(r[0]) if r else 0  # not what the last X spell paid
+        if c.get("x_life") and any(x is c for x in getattr(P, "hand", ())):
+            # Fire Covenant: what its kills cost, or the most we'd pay when it's one creature weighed on its own
+            s.x_paid = s.life_for_x(P, V, c) if isinstance(V, Player) else max(0, min(8, P.life - max(P.floor, 0) - 3))
+        if c.get("converge") and isinstance(P, Player):  # Prismatic Ending: as many colours as P could spend on it
+            s.converge = s.colours_payable(P) if any(x is c for x in P.hand) else s.converge
         cands = []
         for b in V.board:
             bc = b["card"]
             if rm.get("flt") is not None:
                 rel = ("opp", "token") if b["token"] else ("opp",)
+                rel += ("tapped",) if b.get("tapped") else ("untapped",)
+                if s.active is V and not b.get("tapped") and not b.get("sick") and b["p"] > 0:
+                    rel += ("attacking",)  # it can attack this turn: Razorgrass Ambush is cast as it does
                 if not rm["flt"].match(bc, rel, ctx=lambda e, P=P, c=c: s.val(e, P, c)):
                     continue
             elif rm.get("types"):
@@ -3033,29 +4358,46 @@ class Game:
                 continue
             cands.append(b)
         if rm["kind"] == "edict":
+
             def sac_ok(b):
                 if rm.get("flt") is None:
                     return b["card"]["creature"]
                 return rm["flt"].match(b["card"], ("opp", "token") if b["token"] else ("opp",))
 
             cs = [b for b in V.board if sac_ok(b) and not (isinstance(V, Player) and s.phased(V, b))]
+            if rm.get("top"):  # Flare of Malice: a creature or planeswalker with the greatest mana value
+                return max(cs, key=lambda b: b["card"]["mv"], default=None)
             return min(cs, key=lambda b: (not b["token"], b["p"])) if cs else None
+        if c.get("x_mv"):  # March of Otherworldly Light: X is its target's mana value
+            top = s.x_paid
+            if any(x is c for x in getattr(P, "hand", ())):
+                r = castable(P, c, P.untapped, opp_turn=s.active is not P)
+                top = len(P.untapped) - len(r[0]) if r else -1
+            cands = [b for b in cands if b["card"]["mv"] <= top]
         if not cands:
             return None
         cands = [b for b in cands if not swapped_victim(b)]  # it's draining its own controller: leave it
         if s.stack_fights and isinstance(V, Player):
             cands = [b for b in cands if s.can_hit(c, b, V)]
-        cands = [b for b in cands if P.life - ward_life(V, b) > P.floor]
+        cands = [b for b in cands if affords_ward(P, V, b)]
+        if any(b["card"].get("ward_mana") for b in cands):
+            spare = len(P.untapped) if isinstance(P, Player) else 0
+            if any(x is c for x in getattr(P, "hand", ())):  # not cast yet: its own cost comes first
+                r = castable(P, c, P.untapped)
+                spare -= len(r[0]) if r else 0
+            cands = [b for b in cands if b["card"].get("ward_mana", 0) <= spare]
+        if rm["kind"] == "uncreature":
+            cands = [b for b in cands if b["card"]["creature"]]
         if not cands:
             return None
 
         def rank(b):
-            v = threat_value(b["card"], b["cmd"]) if not b["token"] else b["p"]
-            return v + (10 if powerful_thief(b) else 0)
+            return s.menace(V, b) + (10 if powerful_thief(b) else 0)
 
         return max(cands, key=rank)
 
     def apply_removal(s, P, V, c):
+        s.targeted_power = 0  # Swords to Plowshares gains life only for what it exiled
         if id(c) in s.locked:
             b = s.locked.pop(id(c))
             if not s.can_hit(c, b, V):
@@ -3066,7 +4408,11 @@ class Game:
         if b is None:
             return False
         rm = SPECIAL.get(c["face"], {}).get("removal") or c.get("removal")  # hand-coded wins: Fury divides
-        if rm["kind"] != "edict" and s.protector_saves(V, b, c):
+        if rm["kind"] != "edict":
+            s.aimed_at(V, P, b)
+            if b not in V.board:
+                return False
+        if rm["kind"] != "edict" and (s.protector_saves(V, b, c) or s.frog_survives(V, b, c)):
             return False
         w = ward_life(V, b) if rm["kind"] != "edict" else 0
         if w:
@@ -3076,7 +4422,33 @@ class Game:
             s.tell(P, "pays", w, "life for ward", kind="pay")
             s.expect(P, -w)
             P.life -= w
-        name = lambda x: " ".join(w for w in (s.whose(V, False, _face(x)), _face(x) + (" token" if x["token"] else "")) if w)
+        wm = 0 if rm["kind"] == "edict" else b["card"].get("ward_mana", 0)
+        if wm:
+            if len(P.untapped) < wm:
+                s.tell_card(P, c["face"], "is countered by ward:", s.obj(P), "can't pay", f"{{{wm}}}", kind="fizzle")
+                return False
+            P.untapped = P.untapped[wm:]
+            s.tell(P, "pays", f"{{{wm}}} for ward", kind="pay")
+        name = lambda x: " ".join(
+            w for w in (s.whose(V, False, _face(x)), _face(x) + (" token" if x["token"] else "")) if w
+        )
+        if rm["kind"] == "uncreature":  # Swift Reconfiguration: a Vehicle artifact, and no longer a creature
+            s.tell_card(P, c["face"], "turns", name(b), "into an artifact that isn't a creature", kind="removal")
+            b["card"] = dict(
+                b["card"],
+                creature=False,
+                types=("Artifact",),
+                sub=("Vehicle",),
+                orig=b["card"],  # in any other zone it's the printed card
+                roles=set(b["card"]["roles"]) - {"threat"},
+            )
+            P.stats["removal_used"] += 1
+            return True
+        if rm.get("until") and c.get("_host") is not None:  # Static Prison: back when it leaves
+            s.tell_card(P, c["face"], "exiles", name(b), "until it leaves", kind="removal")
+            s.exile_until(P, c["_host"], V, b)
+            P.stats["removal_used"] += 1
+            return True
         if rm["kind"] == "edict":
             s.kill(V, b, why="is sacrificed")
             P.stats["removal_used"] += 1
@@ -3094,7 +4466,7 @@ class Game:
                         and s.can_hit(c, x, V)]  # fmt: skip
                 if not more:
                     break
-                x = max(more, key=lambda x: threat_value(x["card"], x["cmd"]) if not x["token"] else x["p"])
+                x = max(more, key=lambda x: board_worth(x) if not x["token"] else x["p"])
                 d = x["t"] if x["card"]["creature"] else x["loyalty"]
                 hit.append((x, d))
                 left -= d
@@ -3106,7 +4478,7 @@ class Game:
         else:
             s.tell_card(P, c["face"], "targets", name(b), kind="removal")
         for x, _d in hit:
-            s.kill(V, x, bounce=rm["kind"] == "bounce", exiled=rm["kind"] == "exile",
+            s.kill(V, x, bounce=rm["kind"] == "bounce", exiled=rm["kind"] == "exile" or bool(rm.get("exile")),
                    tuck=rm.get("pos", 0) if rm["kind"] == "tuck" else None)  # fmt: skip
         P.stats["removal_used"] += 1
         return True
@@ -3120,9 +4492,14 @@ class Game:
                 for a in AUTO.get(b["card"]["face"], {}).get("static", ()):
                     if a[0] == "gy_to_exile" and (a[1] == "all" or Y is not X):
                         X.exile.append(card)
+                        if b["card"]["face"] == signatures.VOIDWALKER:
+                            X.void.append(card)
                         X.stats["exiled_instead_of_graveyard"] += 1
                         return
+        card.pop("_cast", None)
         X.gy.append(card)
+        if card.get("inst_sorc"):
+            X.gy_spells.append(card)
         s.refresh_goyfs()
         if not card.get("inst_sorc") and not card.get("token"):
             for b in X.board:  # Moonshadow: a permanent card into its owner's graveyard removes a -1/-1 counter
@@ -3154,14 +4531,26 @@ class Game:
     def forge_resolve(s, P, opp, c):
         """A spell read from its Forge script: its modes, or its atoms in order. The first removal uses
         the target locked when it was cast, so protection cast in response still fizzles it."""
+        if c.get("spree"):
+            s.locked.pop(id(c), None)
+            s.play_spree(P, opp, c)
+            return
         if c.get("modes"):
             s.locked.pop(id(c), None)
             s.play_modes(P, opp, c)
             return
         first = True
+        gift = s.gift_modes(c)
         for a in AUTO.get(c["face"], {}).get("spell", []):
+            if gift and a[0] == "removal" and a[1] is not c["removal"]:
+                continue  # Into the Flood Maw returns one permanent: which kind is the gift's doing
             if first and a[0] in ("removal", "ping") and c.get("removal"):
                 first = False
+                if id(c) not in s.locked and s.face_burn(P, opp, c, s.removal_target(P, opp, c)):
+                    was, s.to_face = s.to_face, True
+                    s.run_atoms(P, opp, [a], None, c)
+                    s.to_face = was
+                    continue
                 s.apply_removal(P, opp, c)
                 continue
             s.run_atoms(P, opp, [a], None, c)
@@ -3174,18 +4563,49 @@ class Game:
 
     def expr_env(s, P, src):
         o = s.other(P)
+        me = next((b for b in P.board if src is not None and b["card"] is src), None)
+        now = lambda x: x[1] if x[0] == s.turn_id else 0
         return dict(
             gy=P.gy,
-            hand=P.hand,
-            board=[b["card"] for b in P.board],
+            hand=P.held(),
+            board=[b["card"] for b in P.board] + [l["card"] for l in P.lands] + P.rock_cards,
+            counters=(me or {}).get("counters") or {},
+            died=now(P.died),
+            sacrificed=now(P.sacs),
+            lost=now(P.lost),
+            opp_lost=now(o.lost),
+            cast_mv=s.cast_mv,
+            cast_spent=s.spent,
+            entered_power=s.just_in["p"] if s.just_in else 0,
+            **{w: True for w in (src or {}).get("_paid", ())},
             opp_board=[b["card"] for b in o.board],
             life=P.life,
             revolt=getattr(P, "revolt_turn", None) == s.turn_id,
             opp_lost_life=int(getattr(o, "lost_life_turn", None) == s.turn_id),
+            lib=P.lib,
+            artifacts=s.artifacts(P),
+            land_types=P.land_types(),
+            energy=P.energy,
+            gained=P.gained[1] if P.gained[0] == s.turn_id else 0,
+            targeted_power=getattr(s, "targeted_power", 0),
+            sacrificed_power=getattr(s, "sacrificed_power", 0),
+            damage=getattr(s, "hit_damage", 0),
+            converge=getattr(s, "converge", 3),
+            remembered=s.handled,
+            spent=s.spent,
+            amount=s.amount,
+            cast_log=[(X is P, c) for turn, X, c in s.cast_log if turn == s.turn_id],
+            Landfall=getattr(P, "landfall_turn", None) == s.turn_id,
+            IfCastInOwnMainPhase=s.active is P,
+            target_types=len(s.pump_on["card"]["types"])
+            + len(s.pump_on["card"].get("sub") or ())
+            + bool(s.pump_on["card"]["legendary"])
+            if s.pump_on
+            else 3,
             sacrificed_mv=getattr(s, "sacrificed_mv", 0),
             x_paid=getattr(s, "x_paid", 0),
             targeted_mv=s.last_reanimated["mv"] if s.last_reanimated else 0,
-            power=next((b["p"] for b in P.board if src is not None and b["card"] is src), (src or {}).get("p") or 0),
+            power=me["p"] if me is not None else (src or {}).get("p") or 0,
         )
 
     # ---- derived triggers
@@ -3209,7 +4629,7 @@ class Game:
         cols = set(src.get("colors", ()))
         for pb in V.board:
             pr = AUTO.get(pb["card"]["face"], {}).get("protector")
-            if not pr or (pr["other"] and pb is b):
+            if not pr or (pr["other"] and pb is b) or 0 < pr.get("life", 0) >= V.life - V.floor:
                 continue
             if not cols and "colorless" not in pb["card"].get("text", ""):
                 continue  # protection from a colour doesn't stop a colourless source
@@ -3217,6 +4637,9 @@ class Game:
                 if pb.get("tapped") or pb["sick"] or s.phased(V, pb):
                     continue
                 pb["tapped"] = True
+                if pr.get("life"):
+                    s.expect(V, -pr["life"])
+                    V.life -= pr["life"]
             elif pb is b:
                 continue
             else:
@@ -3226,14 +4649,166 @@ class Game:
             return True
         return False
 
+    # ---- pump, landfall and Auras (4.0.0)
+    def landfall(s, P, opp, n=1):
+        """n lands entered under P's control: its landfall abilities trigger once for each."""
+        P.landfall_turn = s.turn_id
+        for _ in range(n):
+            for b in list(P.board):
+                atoms = AUTO.get(b["card"]["face"], {}).get("landfall")
+                if atoms and b in P.board and not s.phased(P, b):
+                    s.run_atoms(P, opp, atoms, b, b["card"])
+
+    def pump(s, P, b, x, y, kws=()):
+        """b gets +x/+y and kws until end of turn (undone by end_pumps)."""
+        kws = [w.capitalize() for w in kws]
+        e = b.setdefault("eot", [0, 0, set()])
+        new = set(kws) - b["kw"]
+        b["p"] += x
+        b["t"] += y
+        b["kw"] |= new
+        if "Haste" in new:
+            b["sick"] = False
+        e[0] += x
+        e[1] += y
+        e[2] |= new
+        s.tell_card(P, _face(b), "gets", f"{x:+d}/{y:+d}", f"({b['p']}/{b['t']})", kind="trigger")
+        if b["t"] <= 0:
+            s.kill(P, b)
+
+    def end_pumps(s):
+        for X in (s.us, s.op):
+            for b in list(X.board):
+                x, y, kws = b.pop("eot", (0, 0, ()))
+                b["p"] -= x
+                b["t"] -= y
+                b["kw"] -= set(kws)
+
+    def wear(s, P, aura, host=None):
+        """An Aura that improves a creature enters on the one it helps most: one that rewards Auras, the
+        commander, then the best threat that can attack."""
+
+        def worth(b):
+            au = AUTO.get(b["card"]["face"], {})
+            return (bool(au.get("aura_cast")) and b["cmd"], b["cmd"], "Hexproof" in b["kw"], not b["sick"],
+                    len(b.get("worn", ())), board_worth(b))  # fmt: skip
+
+        crs = [b for b in P.board if b["card"]["creature"] and not s.phased(P, b)]
+        if host is None and not crs:
+            P.board.remove(aura)
+            s.bury(P, aura["card"])
+            return
+        host = host or max(crs, key=worth)
+        aura["on"], aura["gives"] = host, (0, 0)
+        aura["granted"] = set(AUTO[aura["card"]["face"]]["aura"]["kw"]) - host["kw"]
+        host["kw"] |= aura["granted"]
+        host.setdefault("worn", []).append(aura)
+        pro = set(AUTO[aura["card"]["face"]]["aura"].get("pro", ()))
+        if "chosen" in pro:
+            pro = pro - {"chosen"} | {s.their_colour(P, host)}
+        if pro:
+            aura["guards"] = pro
+            host["aura_pro"] = host.get("aura_pro", set()) | pro
+        s.refresh_auras(P)
+        s.tell(P, "enchants", _face(host), "with", aura["card"]["face"], f"({host['p']}/{host['t']})", kind="ability")
+
+    def refresh_auras(s, P):
+        """All That Glitters and friends count the board: their bonus follows it."""
+        for a in P.board:
+            if a.get("on") is None or a.get("animates") is not None:
+                continue
+            spec = AUTO[a["card"]["face"]]["aura"]
+            x, y = s.val(spec["p"], P, a["card"]), s.val(spec["t"], P, a["card"])
+            a["on"]["p"] += x - a["gives"][0]
+            a["on"]["t"] += y - a["gives"][1]
+            a["gives"] = (x, y)
+
+    def unwear(s, aura):
+        host, aura["on"] = aura["on"], None
+        host["p"] -= aura["gives"][0]
+        host["t"] -= aura["gives"][1]
+        host["kw"] -= aura["granted"]
+        host["worn"] = [a for a in host.get("worn", ()) if a is not aura]
+        if aura.get("guards"):
+            host["aura_pro"] = set().union(*[a.get("guards", set()) for a in host["worn"]])
+
+    def aura_resolved(s, P, c, opp):
+        """An Aura P cast has entered: Light-Paws searches for another, Kor Spiritdancer and Sram draw."""
+        s.aura_mv = c["mv"]
+        for b in list(P.board):
+            atoms = AUTO.get(b["card"]["face"], {}).get("aura_cast")
+            if atoms and b in P.board:
+                s.run_atoms(P, opp, atoms, b, b["card"])
+
+    def go_for_lethal(s, P, opp, before_land):
+        """Cast pump spells on one attacker when that makes its attack lethal, or takes half their life while
+        they're tapped out. Otherwise they stay in hand. before_land: with a creature whose power doubles on
+        landfall (Tifa Lockhart), pump first and play the land after; a fetch land doubles it twice."""
+        pumps = [k for k in P.hand if "pump" in k["roles"]]
+
+        def doubler(b):
+            return any(a[0] == "pump" and a[2] == "double" for a in AUTO.get(b["card"]["face"], {}).get("landfall", ()))
+
+        lands = 0
+        if before_land and s.land_left(P) > 0:
+            lands = max((2 if o[4] is not None else 1 for o in s.land_opts(P)), default=0)
+        best = None
+        blockers = [b for b in opp.board if b["card"]["creature"] and not b.get("tapped") and not s.phased(opp, b)]
+        for a in P.board:
+            if not a["card"]["creature"] or a["sick"] or a.get("tapped") or s.phased(P, a) or kw_has(a, "defender"):
+                continue
+            if before_land and not (doubler(a) and lands):
+                continue
+            can = [b for b in blockers if s.can_chump(a, b)]
+            soak = sum(sorted((b["t"] for b in can), reverse=True)[:1]) if kw_has(a, "trample") else (99 if can else 0)
+            mult = (2**lands if before_land else 1) * (2 if kw_has(a, "double strike") else 1)
+            s.pump_on = a
+            left, power, used = list(P.untapped), a["p"], []
+            gains = []
+            for k in pumps:
+                at = next((x for x in AUTO[k["face"]]["spell"] if x[0] == "pump"), None)
+                if at is None or at[1] == "self" or not s.can_hit(dict(k, removal={"kind": "own"}), a, P, {}):
+                    continue
+                if at[1] == "base":
+                    gains.append((max(0, at[2] - (a["card"]["p"] or 0)), k))
+                elif at[2] != "double":
+                    gains.append((s.val(at[2], P, k), k))
+            tapped_out = not opp.untapped
+            goal = opp.life if not tapped_out else max(6, (opp.life + 1) // 2)
+            for g, k in sorted(gains, key=lambda x: (x[1]["mv"], -x[0])):
+                if power * mult - soak >= goal and (power * mult - soak >= opp.life or not used):
+                    break
+                r = castable(P, k, left)
+                if g > 0 and r and r[2] in ("normal", "gift"):
+                    left = spend(left, r[0])
+                    power += g
+                    used.append(k)
+            dmg = power * mult - soak
+            if dmg >= goal and (best is None or dmg > best[0]):
+                best = (dmg, a, used)
+        s.pump_on = None
+        if best is None:
+            return
+        _dmg, a, used = best
+        if before_land:
+            P.want_fetch = s.turn_id
+        for k in used:
+            if a not in P.board or k not in P.hand:
+                break
+            s.pump_on = a
+            P.untapped, _ok = s.cast(P, k, P.untapped, opp)
+        s.pump_on = None
+
     def attach(s, P, eq, cr):
         e = AUTO.get(eq["card"]["face"], {}).get("equip", {})
         if eq.get("attached") is not None:
             s.detach(eq)
         eq["granted"] = set(e.get("kw", ())) - cr["kw"]
-        cr["p"] += e.get("p", 0)
+        cr["p"] += e.get("p", 0) + eq.get("hone", 0) + eq.get("rev", 0)
         cr["t"] += e.get("t", 0)
         cr["kw"] |= eq["granted"]
+        if "Haste" in eq["granted"]:
+            cr["sick"] = False
         cr.setdefault("equips", []).append(eq)
         eq["attached"] = cr
         s.tell(P, "equips", eq["card"]["face"], "to", _face(cr) + (" token" if cr["token"] else ""), kind="ability")
@@ -3246,11 +4821,15 @@ class Game:
         if cr is None:
             return
         e = AUTO.get(eq["card"]["face"], {}).get("equip", {})
-        cr["p"] -= e.get("p", 0)
+        cr["p"] -= e.get("p", 0) + eq.get("hone", 0) + eq.get("rev", 0)
         cr["t"] -= e.get("t", 0)
         cr["kw"] -= eq.get("granted", set())
         if eq in cr.get("equips", []):
             cr["equips"].remove(eq)
+        if cr["t"] <= 0 and cr["card"]["creature"]:  # the Equipment was what kept it alive
+            for X in (s.us, s.op):
+                if any(b is cr for b in X.board):
+                    s.kill(X, cr)
 
     def equip_step(s, P, opp):
         """Main phase, after casting: move each unattached Equipment onto the creature it helps most."""
@@ -3268,17 +4847,24 @@ class Game:
                     return 6 + (2 if b["token"] else 0)  # Skullclamp a 1-toughness creature: two cards
                 if b["t"] + e.get("t", 0) <= 0:
                     return -99
-                return threat_value(b["card"], b["cmd"]) + (1 if not b["sick"] else 0)
+                return board_worth(b) + (1 if not b["sick"] else 0)
 
             best = max(crs, key=worth)
             if worth(best) < 0:
                 continue
             g, pips = parse_cost(e["cost"])
-            r = can_pay(P.untapped, g, pips, False, P.life, P.floor)
+            g = max(0, g - AUTO.get(best["card"]["face"], {}).get("equip_off", 0))  # Dwarven Mauler
+            if AUTO.get(eq["card"]["face"], {}).get("equip_by_colour"):  # Dragonfire Blade
+                g = max(0, g - len(best["card"].get("colors") or ()))
+            free = s.free_equip(P)
+            r = ((), 0) if free else can_pay(P.untapped, g, pips, False, P.life, P.floor)
             if not r:
                 continue
-            P.untapped = spend(P.untapped, r[0])
+            if free:
+                P.free_equip = s.turn_id
+            s.pay_mana(P, r)
             s.attach(P, eq, best)
+            s.aimed(P, best)
 
     def walkers(s, P, opp, first=False):
         """Each planeswalker activates one loyalty ability a turn, at sorcery speed: the one worth most now,
@@ -3299,25 +4885,34 @@ class Game:
                     continue
                 v = s.mode_value(P, opp, ab["atoms"]) + LOYALTY_POINT * ab["delta"]
                 if after == 0:
-                    v -= threat_value(b["card"], b["cmd"])
+                    v -= board_worth(b)
                 opts.append((v, -i, ab))
             if not opts:
                 continue
             _v, _i, ab = max(opts, key=lambda o: (o[0], o[1]))
             if first and not any(a[0] in COMBAT_ATOMS for a in ab["atoms"]):
                 continue
-            b["walked"] = s.turn_id
-            b["loyalty"] = loy + ab["delta"]
-            s.tell(P, "activates", b["card"]["face"], f"{ab['delta']:+d}" if ab["delta"] else "0",
-                   f"(loyalty {b['loyalty']})", kind="ability")
-            P.stats["loyalty_abilities"] += 1
-            if ab["ult"]:
-                P.stats["ultimates"] += 1
-            s.run_atoms(P, opp, ab["atoms"], b, b["card"])
-            if b["loyalty"] <= 0 and b in P.board:
-                s.kill(P, b)
+            s.use_loyalty(P, opp, b, ab)
 
-    def activate_step(s, P, opp):
+    def use_loyalty(s, P, opp, b, ab):
+        b["walked"] = s.turn_id
+        b["loyalty"] = (b["loyalty"] or 0) + ab["delta"]
+        s.tell(
+            P,
+            "activates",
+            b["card"]["face"],
+            f"{ab['delta']:+d}" if ab["delta"] else "0",
+            f"(loyalty {b['loyalty']})",
+            kind="ability",
+        )
+        P.stats["loyalty_abilities"] += 1
+        if ab["ult"]:
+            P.stats["ultimates"] += 1
+        s.run_atoms(P, opp, ab["atoms"], b, b["card"])
+        if b["loyalty"] <= 0 and b in P.board:
+            s.kill(P, b)
+
+    def activate_step(s, P, opp, after=False):
         """Main phase, after casting: activated abilities of permanents, once each a turn, when what they do now
         is worth what they cost. Mana an instant in hand needs on their turn stays up."""
         held = [
@@ -3330,14 +4925,37 @@ class Game:
             for ab in AUTO.get(b["card"]["face"], {}).get("activated", []):
                 if b not in P.board or s.phased(P, b) or activation_blocked(P, b):
                     break
+                if bool(ab.get("boast")) != after:
+                    continue
+                if s.spent_limit(b, ab, P):
+                    continue
+                if after and (
+                    b.get("attacked_turn") != P.turn and not b.get("tapped") or b.get("boasted") == s.turn_id
+                ):
+                    continue  # boast: only if it attacked this turn, and once
                 if ab["tap"] and (b.get("tapped") or (b["card"]["creature"] and b["sick"])):
                     continue
                 if ab["life"] and P.life <= ab["life"] + 5:
                     continue
                 if ab["discard"] and len([x for x in P.hand if x is not P.cmd]) < ab["discard"]:
                     continue
-                worth = s.mode_value(P, opp, ab["atoms"])
-                worth -= threat_value(b["card"], b["cmd"]) if ab["sac_self"] else 0
+                if ab.get("energy") and P.energy < ab["energy"] or ab.get("food") and P.foods < ab["food"]:
+                    continue
+                kind = ab.get("discard_type")
+                if kind and not any(kind in x["types"] and x is not P.cmd for x in P.hand):
+                    continue
+                if ab.get("sac") or ab.get("p1p1"):
+                    if ab.get("sac") and any(a[0] == "tutor" and a[1] == "battlefield" for a in ab["atoms"]):
+                        s.pod(P, opp, b, ab)
+                    else:
+                        s.sac_outlet(P, opp, b, ab)
+                    continue
+                if ab["sac_self"]:  # valued without it: Stadium Headliner counts what's left
+                    rest, P.board = P.board, [x for x in P.board if x is not b]
+                    worth = s.mode_value(P, opp, ab["atoms"]) - board_worth(b)
+                    P.board = rest
+                else:
+                    worth = s.mode_value(P, opp, ab["atoms"])
                 worth -= 1.0 * ab["discard"] + 0.2 * ab["life"]
                 worth -= 1.0 if ab["tap"] and b["card"]["creature"] else 0
                 if worth < 1:
@@ -3347,16 +4965,30 @@ class Game:
                 if not r or (ab["mana"] and len(P.untapped) - len(r[0]) < keep):
                     continue
                 if ab["mana"]:
-                    P.untapped = spend(P.untapped, r[0])
+                    s.pay_mana(P, r)
                 if ab["tap"]:
                     b["tapped"] = True
+                if ab["life"]:
+                    s._src = b["card"]["face"]
                 P.life -= ab["life"]
-                if ab["discard"]:
+                P.energy -= ab.get("energy", 0)
+                P.foods -= ab.get("food", 0)
+                if kind:  # Survival of the Fittest: a creature card, the least useful one
+                    w = min(
+                        (x for x in P.hand if kind in x["types"] and x is not P.cmd),
+                        key=lambda x: s.discard_value(P, x),
+                    )
+                    P.hand = [x for x in P.hand if x is not w]
+                    s.tell(P, "discards", w["face"], kind="discard")
+                    s.bury(P, w)
+                    s.discarded(P, w)
+                elif ab["discard"]:
                     s.discard_worst(P, ab["discard"])
                 s.tell(P, "activates", b["card"]["face"], kind="ability")
                 P.stats["activations"] += 1
+                s.used(b, ab)
                 if ab["sac_self"]:
-                    s.kill(P, b)
+                    s.kill(P, b, why="is sacrificed")
                 s.run_atoms(P, opp, ab["atoms"], b if b in P.board else None, b["card"])
 
     def mode_value(s, P, opp, atoms):
@@ -3365,19 +4997,80 @@ class Game:
         for a in atoms:
             k = a[0]
             if k == "draw":
-                v += 1.5 * s.val(a[1], P)
+                n = s.val(a[1], P)
+                v += 1.5 * n if n < len(P.lib) else -50
+            elif k == "if":
+                if any(c[0] == "handled" for c in a[1]):
+                    v += 0.5 * s.mode_value(P, opp, a[2])  # it turns on what the step before finds
+                elif all(s.cond_ok(c, P, None) for c in a[1]):
+                    v += s.mode_value(P, opp, a[2])
+            elif k == "their_draw":
+                v -= 1.2 * s.val(a[1], P)
+            elif k == "self_edict":
+                v -= min((s.keep_value(P, b) for b in P.board if b["card"]["creature"]), default=0)
+            elif k == "pump_all":  # worth the damage it adds: double strike hits twice
+                ready = [b for b in P.board if b["card"]["creature"] and not b["sick"] and not b.get("tapped")
+                         and a[1].match(b["card"], ("you",) + (("token",) if b["token"] else ()))]  # fmt: skip
+                more = sum(s.val(a[2], P) + (b["p"] if "Double Strike" in a[4] else 0) for b in ready)
+                v += 100 if more and more + sum(b["p"] for b in ready) >= opp.life else 0.5 * more
+            elif k == "may_discard":
+                spare = [c for c in P.hand if c is not P.cmd]
+                if len(spare) < a[1]:
+                    break  # nothing to discard: the rest doesn't happen
+                v -= 0.3 * a[1]
+            elif k == "may_energy" and P.energy < a[1]:
+                break
+            elif k in signatures.ATOMS:
+                v += getattr(s, signatures.ATOMS[k][1])(P, opp)
+            elif k == "boo":
+                v += max(0, (s.boo_plan(P, opp) or (0,))[0])
+            elif k in ("treasure", "energy"):
+                v += (1.0 if k == "treasure" else 0.4) * s.val(a[1], P)
+            elif k == "mana":
+                left = P.untapped + [x + "~" for x in a[1]]
+                on = any(
+                    castable(P, c, left, from_cmd=(c is P.cmd))
+                    and not castable(P, c, P.untapped, from_cmd=(c is P.cmd))
+                    for c in s.proactive(P)
+                )
+                v += 3.0 if on else 0.5
+            elif k in ("copy_token", "dig_until", "initiative"):
+                v += 3.0
+            elif k == "draw_later":
+                v += 1.3 * s.val(a[1], P)
+            elif k == "construct":
+                v += 1.5 * (1 + s.artifacts(P))
+            elif k == "entomb":
+                v += 3.0 if s.reanimator(P) else 0
+            elif k == "reanimate_energy":
+                v += max(
+                    (threat_value(x) for x in P.gy if x["creature"] and x["mv"] <= P.energy + 2 and matches(x, a[1])),
+                    default=0,
+                )
+            elif k == "food":
+                v += 0.8 * s.val(a[1], P)
+            elif k == "blink":
+                b = s.blink_pick(P, a[1], None)
+                v += s.blink_value(P, b) if b is not None else -1
+            elif k == "gy_bottom":
+                v += 0.3 * sum(1 for x in opp.gy if x["creature"] or x.get("flashback_cost") or x.get("escape"))
+            elif k == "shrink_one":
+                b = s.shrink_target(P, opp, s.val(a[1], P))
+                v += (board_worth(b) if b["t"] <= 1 else 0.8) if b is not None else 0
             elif k in ("burn", "drain"):
                 n = s.val(a[1], P)
                 v += 100 if opp.life <= n else 0.8 * n
             elif k == "ping":
                 n = s.val(a[1], P)
                 tg = [b for b in opp.board if b["card"]["creature"] and b["t"] <= n]
-                v += max((threat_value(b["card"], b["cmd"]) for b in tg), default=0.6 * n)
+                v += max((board_worth(b) for b in tg), default=0.6 * n if len(a) > 3 and a[3] else 0)
             elif k == "dig":
                 v += 1.5 * min(s.val(a[2], P), 2 if len(a) > 3 and a[3] is not None else 9)
             elif k == "keep_one_each":  # Cataclysm: worth what it costs them over what it costs us
+
                 def excess(X):
                     return max(0, len(X.board) - 2) * 2 + max(0, len(X.lands) - 1)
+
                 v += excess(opp) - excess(P)
             elif k in ("scry", "surveil", "scry_like"):
                 v += 0.4 * s.val(a[1], P)
@@ -3389,17 +5082,20 @@ class Game:
                 pick = s.reanimate_pick(P, a[1], a[2])
                 v += threat_value(pick[0]) if pick else 0
             elif k in ("sweep", "sweep_dmg"):
+
                 def hit(b, X, a=a):
                     rel = ("opp" if X is opp else "you",)
-                    return b["card"]["creature"] and a[2].match(b["card"], rel) and (
-                        a[0] == "sweep" or b["t"] <= s.val(a[1], P)
+                    return (
+                        b["card"]["creature"]
+                        and a[2].match(b["card"], rel)
+                        and (a[0] == "sweep" or b["t"] <= s.val(a[1], P))
                     )
 
-                v += sum(threat_value(b["card"], b["cmd"]) for b in opp.board if hit(b, opp))
-                v -= sum(threat_value(b["card"], b["cmd"]) for b in P.board if hit(b, P))
+                v += sum(board_worth(b) for b in opp.board if hit(b, opp))
+                v -= sum(board_worth(b) for b in P.board if hit(b, P))
             elif k == "removal":
                 t = s.removal_target(P, opp, dict(face="mode", colors=(), types=(), mv=0, removal=a[1]))
-                v += threat_value(t["card"], t["cmd"]) if t is not None else 0
+                v += s.removal_worth(a[1], t) if t is not None else 0
             elif k == "their_discard":
                 v += 1.5 if opp.hand else 0
             elif k == "regrow":
@@ -3413,13 +5109,27 @@ class Game:
             elif k == "counters_on":
                 mine = [b for b in P.board if b["card"]["creature"] and a[2].match(b["card"], ("you",))]
                 v += 1.2 * s.val(a[1], P) if mine else 0
+            elif k == "counters":
+                v += 1.2 * s.val(a[1], P)
+            elif k == "once":
+                v += s.mode_value(P, opp, a[1])
+            elif k == "may_sac":
+                pool = [b for b in P.board if a[1].match(b["card"], ("you",) + (("token",) if b["token"] else ()))]
+                if not pool:
+                    break
+                v -= max(0.0, min(s.keep_value(P, b) for b in pool))
+            elif k in standard.ATOMS or k in standard_cards.ATOMS:
+                fn = getattr(s, "worth_" + k, None)
+                v += fn(P, opp, a) if fn else 0.5
             elif k == "vanilla":
                 t = s.vanilla_target(opp, a[1], a[2], a[3])
-                v += threat_value(t["card"], t["cmd"]) - (1 + a[1] + 0.5 * a[2]) if t is not None else 0
+                v += board_worth(t) - (1 + a[1] + 0.5 * a[2]) if t is not None else 0
             elif k == "loot_discard":
                 v -= 0.3 * s.val(a[1], P)
             elif k == "put_in":
-                v += max((threat_value(x) for x in P.hand if not x["land"] and matches(x, a[1])), default=0)
+                best = max((x for x in P.hand if not x["land"] and matches(x, a[1])), key=threat_value, default=None)
+                if best is not None:  # only what its entering does, when it doesn't stay
+                    v += 2.0 * len(AUTO.get(best["face"], {}).get("etb", ())) if len(a) > 2 else threat_value(best)
             elif k == "gy_exile_one":
                 pool = [x for x in opp.gy if len(a) < 2 or matches(x, a[1])]
                 v += max((0.3 * threat_value(x) if x["creature"] else 0.1 * x["mv"] for x in pool), default=0)
@@ -3428,6 +5138,19 @@ class Game:
             elif k == "counter_mode":
                 v -= 99  # only on the stack
         return v
+
+    def spell_does(s, P, opp, c):
+        """What an instant or sorcery from a Forge script does now, in threat_value units."""
+        au = AUTO.get(c["face"], {})
+        if c.get("spree"):
+            return sum(max(0.0, s.mode_value(P, opp, au["modes"][i])) for i in c.get("_modes", ()))
+        if au.get("modes"):
+            return sum(max(0.0, s.mode_value(P, opp, m)) for _i, m in s.best_modes(P, opp, c))
+        return sum(
+            max(0.0, s.mode_value(P, opp, [a]))
+            for a in au.get("spell", ())
+            if a[0] not in ("draw", "tutor", "counter_mode")
+        )
 
     def best_modes(s, P, opp, c, n=None):
         """Pick modes greedily, re-valued after each pick. [(index, atoms)]."""
@@ -3468,8 +5191,13 @@ class Game:
         pool = [
             (x, z)
             for x, z in pool
-            if x["creature"] and matches(x, flt, ("you",) if z is P else ("opp",)) and x is not P.cmd and x is not o.cmd
+            if x["creature"]
+            and matches(x, flt, ("you",) if z is P else ("opp",), lambda e: s.val(e, P))
+            and x is not P.cmd
+            and x is not o.cmd
         ]
+        if "TopGraveyardCreature" in getattr(flt, "spec", ""):  # Shallow Grave: the top creature card
+            pool = pool[-1:]
         return max(pool, key=lambda xz: threat_value(xz[0])) if pool else None
 
     def reanimate_from(s, P, opp, where, flt):
@@ -3483,6 +5211,7 @@ class Game:
             s.tell(P, "can't reanimate", x["face"], "(stopped by a static ability)", kind="fizzle")
             return
         owner.gy.remove(x)
+        s.left_gy(owner)
         if "no_cheat" in hate:
             owner.exile.append(x)
             s.say(x["face"], "is exiled instead of entering the battlefield", who=P, kind="fizzle")
@@ -3491,17 +5220,44 @@ class Game:
         s.last_reanimated = x
         P.stats["reanimations"] += 1
         s.enter(P, x, opp)
+        for b in P.board:
+            if b["card"] is x:
+                s.on_loan(P, owner, b)
+
+    def on_loan(s, P, owner, b):
+        """b came out of owner's graveyard onto P's side: it still goes to its owner's zones when it leaves, and a
+        commander is still a commander."""
+        if owner is not P:
+            b["owner"] = owner
+            b["cmd"] = b["card"] is owner.cmd
 
     def on_cast(s, P, c, opp):
         """Whenever you cast a noncreature (or instant or sorcery) spell: triggers on P's permanents."""
         n = P.casts_turn[1] + 1 if P.casts_turn[0] == s.turn_id else 1
         P.casts_turn = (s.turn_id, n)
+        s.cast_log.append((s.turn_id, P, c))
+        s.storm(P, opp, c, n)
+        s.cast_mv = c["mv"] + (s.x_paid if c.get("x_spell") or c.get("x_etb") or c.get("x_creature") else 0)
+        c["_cast"] = True  # "if you cast it": read as it enters
+        s.spell_cast(P, opp, c, n)
+        for b in list(P.board):
+            au = AUTO.get(b["card"]["face"])
+            for a in (au or {}).get("cast_of", ()):
+                hit = a[2] if a[0] == "if" else (a,)
+                if a[0] == "if" and not all(s.cond_ok(x, P, b) for x in a[1]):
+                    continue
+                for x in hit:
+                    if x[1].match(c, ("you",)) and b in P.board:
+                        s.run_atoms(P, opp, x[2], b, b["card"])
+            if b["card"]["face"] == combos.ENGINE:
+                s.engine_untap(P)
         if n == 2:
             for b in list(P.board):
                 if AUTO.get(b["card"]["face"], {}).get("second_spell"):
                     s.run_atoms(P, opp, AUTO[b["card"]["face"]]["second_spell"], b, b["card"])
         if c["creature"]:
             return
+        s.prowess(P)
         first = P.noncre_turn != s.turn_id
         P.noncre_turn = s.turn_id
         if first and opp is not None:
@@ -3529,6 +5285,118 @@ class Game:
             k = a[0]
             if k == "draw":
                 P.draw(v(a[1]), opp)
+            elif k == "if":  # ("if", conditions, atoms): the atoms when every condition holds
+                if all(s.cond_ok(c, P, src, card) for c in a[1]):
+                    s.run_atoms(P, opp, a[2], src, card)
+            elif k == "once":  # "this ability triggers only once each turn"
+                if src is None or src.get("once") != s.turn_id:
+                    if src is not None:
+                        src["once"] = s.turn_id
+                    s.run_atoms(P, opp, a[1], src, card)
+            elif k in standard.ATOMS or k in standard_cards.ATOMS:
+                getattr(s, "do_" + k)(P, opp, a, src, card)
+            elif k in signatures.ATOMS:
+                getattr(s, signatures.ATOMS[k][0])(P, opp, src)
+            elif k == "boo":
+                s.boo(P, opp, src)
+            elif k == "untap_lands":  # Sword of Feast and Famine: they pay again after combat
+                if s.active is P:
+                    lands = P.land_mana()
+                    keep = list(P.untapped)
+                    for x in lands:
+                        if x in keep:
+                            keep.remove(x)
+                    P.untapped = lands + keep
+            elif k == "noop":
+                pass
+            elif k in ("may_discard", "may_energy", "may_life", "may_mana"):  # the rest follows only if it's paid
+                more = sum(v(x[1]) for x in atoms if x[0] == "draw")
+                if not s.pay_fee(P, k, a[1], more):
+                    break
+            elif k == "pump_all":
+                for b in list(P.board):
+                    if b["card"]["creature"] and a[1].match(b["card"], ("you",) + (("token",) if b["token"] else ())):
+                        s.pump(P, b, v(a[2]), v(a[3]), a[4])
+            elif k == "boost_attacker":
+                s.boost_attacker(P, v(a[1]), a[2], a[3] if len(a) > 3 else 0)
+            elif k == "random_discard":
+                for _ in range(v(a[1])):
+                    pool = [x for x in P.hand if x is not P.cmd]
+                    if pool:
+                        w = s.rng.choice(pool)
+                        P.hand = [x for x in P.hand if x is not w]
+                        s.discarded(P, w)
+                        s.bury(P, w)
+                        s.tell(P, "discards", w["face"], "at random", kind="discard")
+            elif k == "draw_later":
+                P.draw_next += v(a[1])
+            elif k == "their_draw":
+                opp.draw(v(a[1]), P)
+            elif k == "construct":
+                s.token(P, 0, 0, (), "Construct", (), True)["construct"] = True
+                s.refresh_statics()
+            elif k == "entomb":
+                s.entomb(P, v(a[1]), a[2])
+            elif k == "reanimate_energy":  # Jolted Awake: energy for the creature's mana value
+                pool = [x for x in P.gy if x["creature"] and x["mv"] <= P.energy and matches(x, a[1])]
+                w = max(pool, key=threat_value, default=None)
+                if w is not None:
+                    P.energy -= w["mv"]
+                    P.gy = [x for x in P.gy if x is not w]
+                    s.tell(P, "pays", w["mv"], "energy and returns", w["face"], kind="reanimate")
+                    s.enter(P, w, opp)
+            elif k == "food":
+                P.foods += v(a[1])
+                s.tell(P, "creates", "a Food" if v(a[1]) == 1 else f"{v(a[1])} Foods", kind="token")
+            elif k == "blink":
+                b = s.blink_pick(P, a[1], src)
+                if b is not None:
+                    s.blink(P, opp, b, a[2] if len(a) > 2 else 0)
+            elif k == "treasure":
+                s.trinket(P, "Treasure", v(a[1]), len(a) > 2 and a[2])
+            elif k == "mana":
+                P.untapped = P.untapped + [x + "~" for x in a[1]]
+            elif k == "energy":
+                P.energy += v(a[1])
+            elif k == "rent_energy":  # Static Prison: sacrifice it unless you pay {E}
+                if P.energy >= a[1]:
+                    P.energy -= a[1]
+                elif src is not None and src in P.board:
+                    s.kill(P, src, why="is sacrificed")
+            elif k == "monarch_on_hit":
+                P.monarch_on_hit = s.turn_id
+            elif k == "initiative":
+                s.take_initiative(P, opp)
+            elif k == "charm":
+                every = card is not None and card["face"] == standard_cards.KIRK and not P.held()
+                worth = lambda m: s.mode_value(P, opp, m) if m else 0
+                for m in sorted(a[1], key=worth, reverse=True)[: None if every else 1]:  # "one or more", hand empty
+                    if worth(m) > 0:
+                        s.run_atoms(P, opp, m, src, card)
+            elif k == "copy_token":
+                s.copy_token(P, opp, a[1], a[2], a[3], src)
+            elif k == "dig_until":
+                s.dig_until(P, opp, a[1], a[2])
+            elif k == "fleeting":
+                x = s.last_reanimated
+                b = next((b for b in P.board if x is not None and b["card"] is x), None)
+                if b is not None:
+                    b["sick"], b["fleeting"] = False, a[1]
+                    b["kw"] = b["kw"] | {"Haste"}
+            elif k == "gy_bottom":
+                back = opp.gy[:]
+                s.rng.shuffle(back)
+                opp.gy, opp.lib = [], opp.lib + back
+                if back:
+                    s.tell(opp, "puts", "the graveyard on the bottom of the library", kind="look")
+            elif k == "shrink_one":
+                b = s.shrink_target(P, opp, v(a[1]))
+                if b is not None:
+                    b["p"] -= v(a[1])
+                    b["t"] -= v(a[1])
+                    s.tell_card(opp, _face(b), "gets a -1/-1 counter", f"({b['p']}/{b['t']})", kind="trigger")
+                    if b["t"] <= 0:
+                        s.kill(opp, b)
             elif k == "dig":
                 n, keep = v(a[1]), v(a[2])
                 flt = a[3] if len(a) > 3 else None
@@ -3556,14 +5424,23 @@ class Game:
                     tail = ""
                     if rest and rest_gy:
                         tail = "; the rest go to the graveyard"
-                    s.tell(P, "looks at", _names([x["face"] for x in seen]) + ", then", s.v(P, "takes"),
-                           (_names([x["face"] for x in took]) or "nothing") + tail, kind="draw")
+                    s.tell(
+                        P,
+                        "looks at",
+                        _names([x["face"] for x in seen]) + ", then",
+                        s.v(P, "takes"),
+                        (_names([x["face"] for x in took]) or "nothing") + tail,
+                        kind="draw",
+                    )
             elif k == "may_sac":  # an optional sacrifice the rest depends on: a token or a spent creature
-                pool = [b for b in P.board if b["card"]["creature"] and b is not src
-                        and a[1].match(b["card"], ("you",) + (("token",) if b["token"] else ()))]
-                fodder = min(pool, key=lambda b: (b["p"] + 0.5 * b["t"]) if b["token"] else threat_value(b["card"], b["cmd"]),
-                             default=None)
-                if fodder is None or not (fodder["token"] or threat_value(fodder["card"], fodder["cmd"]) <= 2):
+                pool = [
+                    b
+                    for b in P.board
+                    if b is not src and a[1].match(b["card"], ("you",) + (("token",) if b["token"] else ()))
+                ]
+                fodder = min(pool, key=lambda b: s.keep_value(P, b), default=None)
+                rest = atoms[next(i for i, x in enumerate(atoms) if x is a) + 1 :]
+                if fodder is None or s.keep_value(P, fodder) > max(2.0, s.mode_value(P, opp, rest)):
                     break
                 s.kill(P, fodder, why="is sacrificed")
             elif k == "keep_one_each":
@@ -3574,20 +5451,35 @@ class Game:
                 top = sorted(P.lib[:n], key=lambda x: -card_value(P, x))
                 del P.lib[:n]
                 P.lib[:0] = top[: n - k2]
-                P.lib += top[n - k2:]
-                if top[n - k2:]:
-                    s.tell(P, "puts", _names([x["face"] for x in top[n - k2:]]), "on the bottom", kind="look")
+                P.lib += top[n - k2 :]
+                if top[n - k2 :]:
+                    s.tell(P, "puts", _names([x["face"] for x in top[n - k2 :]]), "on the bottom", kind="look")
             elif k == "scry_like":
                 n = min(v(a[1]), len(P.lib))
                 top = sorted(P.lib[:n], key=lambda x: -card_value(P, x))
                 if len(a) > 2 and a[2] and top and all(card_value(P, x) < SCRY_KEEP for x in top):
                     s.rng.shuffle(P.lib)  # Ponder: nothing worth drawing, shuffle it away
-                    s.tell(P, "looks at", _names([x["face"] for x in top]) + ", then", s.v(P, "shuffles"), "them away", kind="look")
+                    s.tell(
+                        P,
+                        "looks at",
+                        _names([x["face"] for x in top]) + ", then",
+                        s.v(P, "shuffles"),
+                        "them away",
+                        kind="look",
+                    )
                 else:
                     P.lib[:n] = top
                     if top:
-                        s.tell(P, "looks at the top", n, "and", s.v(P, "puts"), "them back in the order",
-                               _names([x["face"] for x in top]), kind="look")
+                        s.tell(
+                            P,
+                            "looks at the top",
+                            n,
+                            "and",
+                            s.v(P, "puts"),
+                            "them back in the order",
+                            _names([x["face"] for x in top]),
+                            kind="look",
+                        )
             elif k in ("scry", "surveil"):
                 # look at the top N: keep what's worth drawing now, best first; the rest to the bottom (scry)
                 # or the graveyard (surveil)
@@ -3602,9 +5494,22 @@ class Game:
                     for x in away:
                         s.bury(P, x)
                 if seen:
-                    s.tell(P, "scries" if k == "scry" else k + "s", n, "and", s.v(P, "keeps"), _names([x["face"] for x in keep]) or "nothing", "on top" +
-                           ("" if not away else f", {', '.join(x['face'] for x in away)} to the " +
-                            ("bottom" if k == "scry" else "graveyard")), kind="look")
+                    s.tell(
+                        P,
+                        "scries" if k == "scry" else k + "s",
+                        n,
+                        "and",
+                        s.v(P, "keeps"),
+                        _names([x["face"] for x in keep]) or "nothing",
+                        "on top"
+                        + (
+                            ""
+                            if not away
+                            else f", {', '.join(x['face'] for x in away)} to the "
+                            + ("bottom" if k == "scry" else "graveyard")
+                        ),
+                        kind="look",
+                    )
             elif k == "putback":
                 back = sorted([x for x in P.hand if x is not P.cmd], key=lambda x: card_value(P, x))[: v(a[1])]
                 for x in back:
@@ -3614,7 +5519,9 @@ class Game:
                     s.tell(P, "puts", " and ".join(x["face"] for x in back), "back on top", kind="look")
             elif k == "token":
                 for _ in range(v(a[1])):
-                    s.token(P, a[2], a[3], a[4] if len(a) > 4 else (), *(a[5] if len(a) > 5 else ()))
+                    tk = s.token(P, a[2], a[3], a[4] if len(a) > 4 else (), *(a[5] if len(a) > 5 else ()))
+                    if len(a) > 6:
+                        tk[a[6]] = True  # prowess, or a Pest's "whenever this attacks, you gain 1 life"
             elif k == "opp_token":  # Strix Serenade: the countered spell's controller gets the Bird
                 for _ in range(v(a[1])):
                     s.token(opp, a[2], a[3], a[4], *(a[5] if len(a) > 5 else ()))
@@ -3630,44 +5537,129 @@ class Game:
             elif k == "ping":
                 s.damage_best(opp, v(a[1]), P, src=card, players=len(a) > 3 and a[3], flt=a[2] if len(a) > 2 else None)
             elif k == "burn" and len(a) > 2 and a[2] == "lose":  # life loss, not damage
-                s.say(s.name_of(opp), s.v(opp, "loses"), v(a[1]), "life" + (f" ({card['face']})" if card else ""),
-                      who=opp, kind="life")
+                s.say(
+                    s.name_of(opp),
+                    s.v(opp, "loses"),
+                    v(a[1]),
+                    "life" + (f" ({card['face']})" if card else ""),
+                    who=opp,
+                    kind="life",
+                )
                 s.expect(opp, -v(a[1]))
                 opp.life -= v(a[1])
             elif k == "burn":
-                s.say((card or {}).get("face", "A trigger"), "deals", v(a[1]), "damage to", s.obj(opp), who=P, kind="damage")
-                s.expect(opp, -v(a[1]))
-                opp.life -= v(a[1])
+                n = s.axonil(P, opp, card, v(a[1]), True)
+                s.say((card or {}).get("face", "A trigger"), "deals", n, "damage to", s.obj(opp), who=P, kind="damage")
+                s.expect(opp, -n)
+                opp.life -= n
+                s.burned(P, opp)
             elif k == "drain":
                 s.say((card or {}).get("face", "A trigger"), "drains", s.obj(opp), "for", v(a[1]), who=P, kind="life")
                 s.expect(P, v(a[1]))
                 s.expect(opp, -v(a[1]))
                 P.life += v(a[1])
                 opp.life -= v(a[1])
+            elif k == "gain" and s.no_gain():
+                pass  # Sunspine Lynx
             elif k == "gain":
                 s.tell(P, "gains", v(a[1]), "life" + (f" ({card['face']})" if card else ""), kind="life")
                 s.expect(P, v(a[1]))
                 P.life += v(a[1])
             elif k == "counters":
                 if src is not None and src in P.board:
-                    n = v(a[1])
+                    n = s.more(P, v(a[1]))
                     src["p"] += n
                     src["t"] += n
                     src.setdefault("counters", {})
                     src["counters"]["P1P1"] = src["counters"].get("P1P1", 0) + n
-                    s.tell_card(P, _face(src), "gets", "a +1/+1 counter" if n == 1 else f"{n} +1/+1 counters",
-                                f"({src['p']}/{src['t']})", kind="trigger")
+                    s.tell_card(
+                        P,
+                        _face(src),
+                        "gets",
+                        "a +1/+1 counter" if n == 1 else f"{n} +1/+1 counters",
+                        f"({src['p']}/{src['t']})",
+                        kind="trigger",
+                    )
+            elif k == "pump":
+                if a[1] == "equipped":
+                    b = src.get("attached") if src is not None else None
+                elif a[1] == "self":
+                    b = src
+                elif a[1] == "last":  # the creature the counters just went on
+                    b = s.last_grown
+                elif isinstance(a[1], tuple):  # Manifold Mouse: a creature of that type
+                    mine = [x for x in P.board if a[1][1] in (x["card"].get("sub") or ()) and x["card"]["creature"]]
+                    b = max(mine, key=lambda x: (not x["sick"], x["p"]), default=None)
+                else:
+                    ready = [x for x in P.board if x["card"]["creature"] and not x["sick"] and not s.phased(P, x)]
+                    b = s.pump_on or max(ready, key=lambda x: (x["p"], board_worth(x)), default=None)
+                if b is not None and b in P.board:
+                    if a[1] == "base":  # base power and toughness: counters, Auras and pumps stay on top
+                        x, y = a[2] - (b["card"]["p"] or 0), a[3] - (b["card"]["tough"] or 0)
+                    else:
+                        x, y = b["p"] if a[2] == "double" else v(a[2]), v(a[3])
+                    s.pump(P, b, x, y, a[4])
+                    if a[1] != "self":
+                        s.aimed(P, b)
+            elif k == "double_counters":
+                n = src.get("counters", {}).get("P1P1", 0) if src is not None and src in P.board else 0
+                if n:
+                    src["p"] += n
+                    src["t"] += n
+                    src["counters"]["P1P1"] = 2 * n
+                    s.tell_card(P, _face(src), "doubles its +1/+1 counters", f"({src['p']}/{src['t']})", kind="trigger")
+            elif k == "aura_search":
+                have = {x["card"]["face"] for x in P.board}
+                pool = [
+                    x
+                    for x in P.lib
+                    if "Aura" in (x.get("sub") or ())
+                    and x["mv"] <= s.aura_mv
+                    and x["face"] not in have
+                    and AUTO.get(x["face"], {}).get("aura")
+                ]
+                if pool and src is not None and src in P.board:
+                    size = lambda x: (
+                        sum(s.val(AUTO[x["face"]]["aura"][q], P, x) for q in "pt") + len(AUTO[x["face"]]["aura"]["kw"])
+                    )
+                    w = max(pool, key=size)
+                    if s.search_library(P, w) is not None:
+                        P.board.append(
+                            dict(
+                                card=w,
+                                p=1,
+                                t=2,
+                                sick=False,
+                                kw=set(w["kw"]),
+                                token=False,
+                                cmd=False,
+                                loyalty=None,
+                                uid=s.next_uid(),
+                                since=s.turn_id,
+                                ramp=None,
+                                goyf_base=None,
+                            )
+                        )
+                        s.wear(P, P.board[-1], src)
             elif k == "counters_on":
-                mine = [b for b in P.board if b["card"]["creature"] and a[2].match(b["card"], ("you",))]
+                mine = [b for b in P.board if b["card"]["creature"] and a[2].match(b["card"], ("you",))
+                        and not (b is s.aimed_b and "NotDefined" in a[2].spec)]  # fmt: skip  (Pawpatch Recruit: another one)
                 if mine:
-                    b = max(mine, key=lambda b: threat_value(b["card"], b["cmd"]) + (0 if b["sick"] else 1))
-                    n = v(a[1])
+                    b = max(mine, key=lambda b: board_worth(b) + (0 if b["sick"] else 1))
+                    n = s.more(P, v(a[1]))
+                    s.last_grown = b
                     b["p"] += n
                     b["t"] += n
                     b.setdefault("counters", {})
                     b["counters"]["P1P1"] = b["counters"].get("P1P1", 0) + n
-                    s.tell_card(P, _face(b), "gets", "a +1/+1 counter" if n == 1 else f"{n} +1/+1 counters",
-                                f"({b['p']}/{b['t']})", kind="trigger")
+                    s.tell_card(
+                        P,
+                        _face(b),
+                        "gets",
+                        "a +1/+1 counter" if n == 1 else f"{n} +1/+1 counters",
+                        f"({b['p']}/{b['t']})",
+                        kind="trigger",
+                    )
             elif k == "vanilla":
                 b = s.vanilla_target(opp, a[1], a[2], a[3])
                 if b is not None:
@@ -3681,10 +5673,16 @@ class Game:
                 s.take_card(opp, P, a[1], exile=True)
             elif k == "their_discard_random":
                 for _ in range(v(a[1])):
-                    if opp.hand:
-                        x = s.rng.choice(opp.hand)
+                    if opp.held():
+                        x = s.rng.choice(opp.held())
                         opp.hand.remove(x)
                         s.bury(opp, x)
+                        s.tell(opp, "discards", x["face"], "at random", kind="discard")
+            elif k == "self_edict":
+                b = min((b for b in P.board if b["card"]["creature"] and a[1].match(b["card"], ("you",))),
+                        key=lambda b: s.keep_value(P, b), default=None)  # fmt: skip
+                if b is not None:
+                    s.kill(P, b, why="is sacrificed")
             elif k == "loot_discard":
                 s.discard_worst(P, v(a[1]))
             elif k in ("sweep", "sweep_dmg"):
@@ -3701,7 +5699,7 @@ class Game:
                 s.tokens_died()
             elif k == "removal":
                 base = card if card is not None else dict(face="trigger", colors=(), types=(), mv=0)
-                s.apply_removal(P, opp, dict(base, removal=a[1]))
+                s.apply_removal(P, opp, dict(base, removal=a[1], _host=src))
             elif k == "take":
                 s.take_card(opp, P)
             elif k == "take_bottom":
@@ -3720,6 +5718,7 @@ class Game:
                     P.draw(n, opp)
             elif k == "mill_self":
                 milled = []
+                s.handled = P.lib[: v(a[1])]
                 for _ in range(min(v(a[1]), len(P.lib))):
                     milled.append(P.lib[0]["face"])
                     s.bury(P, P.lib.pop(0))
@@ -3735,12 +5734,28 @@ class Game:
                     P.hand.remove(x)
                     s.tell(P, "puts", x["face"], "onto the battlefield", kind="cast")
                     s.enter(P, x, opp)
+                    b = next((b for b in P.board if b["card"] is x), None)
+                    if len(a) > 2 and b is not None:
+                        if a[2] == "sacrifice":  # Flash
+                            s.kill(P, b, why="is sacrificed")
+                        else:  # Sneak Attack: haste until the end step
+                            b["sick"], b["fleeting"] = False, "Sacrifice"
             elif k == "gy_exile_one":
                 pool = [x for x in opp.gy if len(a) < 2 or matches(x, a[1])]
+                s.handled = []
+                mine = [x for x in P.gy if (len(a) < 2 or matches(x, a[1])) and not x.get("escape")]
+                if mine and any(AUTO.get(b["card"]["face"], {}).get("left_gy") for b in P.board):
+                    w = min(mine, key=lambda x: threat_value(x) if x["creature"] else x["mv"] * 0.5)
+                    P.gy = [x for x in P.gy if x is not w]  # Quintorius makes a Spirit of it
+                    P.exile.append(w)
+                    s.handled = [w]
+                    s.left_gy(P)
+                    continue
                 if pool:
                     w = max(pool, key=lambda x: threat_value(x) if x["creature"] else x["mv"] * 0.5)
                     opp.gy.remove(w)
                     opp.exile.append(w)
+                    s.handled = [w]
             elif k == "monarch":
                 if not P.monarch:
                     s.tell(P, "becomes the monarch", kind="monarch")
@@ -3752,13 +5767,23 @@ class Game:
             elif k == "tutor":
                 env = s.expr_env(P, card)
                 ctx = lambda e, env=env: forgemod.evaluate(e[1], e[2], env)
-                cands = [x for x in P.lib if (a[2].match(x, ("you",), ctx) if isinstance(a[2], forgemod.Filter)
-                                              else matches(x, a[2]))]
+                cands = [
+                    x
+                    for x in P.lib
+                    if (a[2].match(x, ("you",), ctx) if isinstance(a[2], forgemod.Filter) else matches(x, a[2]))
+                ]
                 if not cands and a[1] == "battlefield":
                     s.search_library(P, None)
                     s.tell(P, "searches and finds nothing", kind="tutor")
                 if cands:
-                    w = max(cands, key=lambda x: threat_value(x) if a[1] == "battlefield" else card_value(P, x, opp))
+                    w = max(
+                        cands,
+                        key=lambda x: (
+                            threat_value(x) + 2 * s.piece_bonus(P, x)
+                            if a[1] == "battlefield"
+                            else card_value(P, x, opp)
+                        ),
+                    )
                     if s.search_library(P, w) is None:
                         continue
                     if a[1] == "battlefield":
@@ -3768,9 +5793,23 @@ class Game:
                         continue
                     if a[1] == "hand":
                         P.hand.append(w)
+                        for _ in range(v(a[3]) - 1 if len(a) > 3 else 0):  # "up to two"
+                            more = [x for x in P.lib if a[2].match(x, ("you",), ctx)]
+                            x = max(more, key=lambda x: card_value(P, x, opp), default=None)
+                            if x is not None:
+                                P.lib.remove(x)
+                                P.hand.append(x)
+                                s.tell(P, "finds", x["face"], "too", kind="tutor")
                     else:
                         P.lib.insert(0, w)
-                    s.tell(P, "searches for", w["face"] + ",", "putting it", "into hand" if a[1] == "hand" else "on top", kind="tutor")
+                    s.tell(
+                        P,
+                        "searches for",
+                        w["face"] + ",",
+                        "putting it",
+                        "into hand" if a[1] == "hand" else "on top",
+                        kind="tutor",
+                    )
                     P.stats["tutors"] += 1
             elif k == "reanimate":
                 s.reanimate_from(P, opp, a[1], a[2])
@@ -3787,32 +5826,44 @@ class Game:
                     w = max(cands, key=lambda x: card_value(P, x, opp))
                     P.gy.remove(w)
                     P.hand.append(w)
+                    s.left_gy(P)
                     s.tell(P, "returns", w["face"], "from the graveyard to hand", kind="draw")
         P.stats["auto_triggers"] += 1
 
     # ---- casting
-    def cast(s, P, c, srcs, opp, from_cmd=False):
+    def cast(s, P, c, srcs, opp, from_cmd=False, prefer=None):
         s._src = c.get("face")
-        r = castable(P, c, srcs, from_cmd=from_cmd)
+        r = castable(P, c, srcs, from_cmd=from_cmd, prefer=prefer)
         if not r:
             return srcs, False
         combo, life, mode = r
+        if c["face"] == "Deceit":
+            c["_both"] = can_pay(srcs, c["g"], ["U", "U", "B", "B"][: 2 + len(c["pips"])], CREATURE, P.life, P.floor) is not None
+        sure = (c.get("legendary") and any(srcs[i] == HALF for i in combo)
+                or c["creature"] and any(srcs[i][:1] == "K" and tribe_ok(srcs[i], c) for i in combo)) and not c.get("uncounterable")  # fmt: skip
         if mode == "pitch" and not (c.get("pitch_sorcery_speed") and P.turn <= 3 and len(P.hand) >= 5):
             return srcs, False
         srcs = spend(srcs, combo)
+        s.spent = len(combo)
+        c["_paid"] = ()
         if life:
             s.expect(P, -life)  # told in the cast line
         P.life -= life
         if "Delve" in c["kw"]:
             n = max(0, c["g"] - (len(combo) - len(c["pips"])))
             ex = P.gy[:n]
-            P.gy = P.gy[n:]
+            if c.get("delve_counters"):  # each instant and sorcery is a counter
+                ex = sorted(P.gy, key=lambda x: not x["inst_sorc"])[:n]
+            P.gy = [x for x in P.gy if not any(x is y for y in ex)]
             P.exile += ex
-            c = dict(c)
+            if ex:
+                s.left_gy(P)
+            whole, c = c, dict(c)
             if c.get("delve_counters"):  # "enters with a +1/+1 counter ... for each instant and sorcery card exiled"
                 c["p"] = (c["p"] or 3) + sum(1 for x in ex if x["inst_sorc"])
                 c["tough"] = (c["tough"] or 3) + sum(1 for x in ex if x["inst_sorc"])
-            P.hand = [x for x in P.hand if x["face"] != c["face"]] + [c]
+                c["orig"] = whole  # in any other zone it's the printed card
+            P.hand = [c if x is whole else x for x in P.hand]
         if from_cmd:
             P.cmd_zone = False
             P.cmd_casts += 1
@@ -3823,21 +5874,62 @@ class Game:
             w = min(pitch, key=lambda x: card_value(P, x))
             P.hand.remove(w)
             P.exile.append(w)
+        if mode == "gift":
+            opp.life += 3
+        if mode == "halls":
+            w = min(
+                (x for x in P.hand if x is not c and set(x["colors"]) & set(c["colors"])),
+                key=lambda x: s.discard_value(P, x),
+            )
+            P.hand.remove(w)
+            s.discarded(P, w)
+            s.bury(P, w)
         how = _how(mode)
         if life and "life)" not in how:
             how += f" (paying {life} life)"
         sac = None
         if c.get("sac_cost"):
-            pool = [b for b in P.board if b["card"]["creature"]]
-            sac = min(pool, key=lambda b: (b["p"] + 0.5 * b["t"]) if b["token"] else threat_value(b["card"], b["cmd"]))
-            s.sacrificed_mv = 0 if sac["token"] else sac["card"]["mv"]
-            how += f", sacrificing {_face(sac)}"
-        if c.get("x_spell") and not c["creature"]:
+            pool = sac_pool(P, c["sac_cost"])
+            sac = min(pool, key=lambda b: 3 if "info" in b else (b["p"] + 0.5 * b["t"]) if b["token"]
+                      else board_worth(b))  # fmt: skip
+            s.sacrificed_mv = 0 if "info" in sac or sac["token"] else sac["card"]["mv"]
+            how += f", sacrificing {sac['name'] if 'info' in sac else _face(sac)}"
+        if c.get("gy_cost"):
+            for x in sorted(P.gy, key=lambda x: threat_value(x) if x["creature"] else 0)[: c["gy_cost"]]:
+                P.gy.remove(x)
+                P.exile.append(x)
+            s.left_gy(P)
+        if not c.get("x_life"):
+            s.x_paid = 0
+        if c.get("x_mv"):
+            s.x_paid = len(srcs)
+            t = s.removal_target(P, opp, c)
+            s.x_paid = t["card"]["mv"] if t is not None else 0
+            srcs = srcs[s.x_paid :]
+            how += f" with X={s.x_paid}"
+        elif c.get("x_spell") and not c["creature"] and not c.get("converge"):
             s.x_paid = len(srcs)  # everything left goes into X
             srcs = []
             how += f" with X={s.x_paid}"
+        elif c.get("x_etb"):  # Wan Shi Tong: X is read as it enters
+            s.x_paid, srcs = len(srcs), []
+            how += f" with X={s.x_paid}"
+        elif c.get("x_creature"):  # Walking Ballista: {X}{X}
+            s.x_paid = len(srcs) // c["x_creature"]
+            s.x_card = c
+            srcs = srcs[s.x_paid * c["x_creature"] :]
+            how += f" with X={s.x_paid}"
+        if c.get("converge"):  # pay a colour for each point of the target's mana value
+            s.converge = s.colours_payable(P)
+            t = s.removal_target(P, opp, c)
+            srcs = srcs[max(0, (t["card"]["mv"] if t is not None else 1) - 1) :]
+        if c.get("x_spell") or c.get("x_etb") or c.get("x_creature"):
+            s.spent += len(P.untapped) - len(combo) - len(srcs) if len(P.untapped) > len(combo) + len(srcs) else 0
         P.untapped = srcs
+        how += s.pay_extras(P, opp, c)
+        srcs = P.untapped
         s.tell(P, "casts", c["face"] + how, "from the command zone" if from_cmd else "", kind="cast")
+        s.sync_treasure(P)
         if sac is not None:
             s.kill(P, sac, why="is sacrificed")
         if not c["creature"]:
@@ -3849,16 +5941,27 @@ class Game:
             if ("threat" in c["roles"] or from_cmd)
             else (4 if c["roles"] & {"discard", "removal"} else 2.5)
         )
+        if c["inst_sorc"] and c.get("forge") and not c["roles"] & {"removal", "sweeper"}:
+            value = max(value, min(14.0, s.spell_does(P, opp, c)))  # a reanimation spell is worth its creature
         s.on_cast(P, c, opp)
         if from_cmd:
             s.m.setdefault(f"{P.name}_cmd_cast_turn", P.turn)
             s.m[f"{P.name}_answer_up"] = s.m.get(f"{P.name}_answer_up", s.has_answer(opp, P, c, from_cmd))
         tgt = None
-        if c.get("removal") and "sweeper" not in c["roles"] and c["inst_sorc"]:  # a permanent's ability comes later
+        if s.recon_on is not None:
+            tgt = s.recon_on
+        elif c.get("removal") and "sweeper" not in c["roles"] and c["inst_sorc"]:  # a permanent's ability comes later
             tgt = s.removal_target(P, opp, c) if s.stack_fights else None
+            if s.face_burn(P, opp, c, tgt):
+                tgt = None
             if tgt is not None:
-                value = max(value, threat_value(tgt["card"], tgt["cmd"]) if not tgt["token"] else tgt["p"])
-        k = s.fight(P, c, from_cmd, value, target=tgt)
+                value = max(value, board_worth(tgt) if not tgt["token"] else tgt["p"])
+        if sure:  # Delighted Halfling's mana: "that spell can't be countered"
+            c["uncounterable"] = True
+        k = s.fight(P, c, from_cmd, max(value, s.stakes), target=tgt)
+        if sure:
+            c.pop("uncounterable")
+        s.stopped = c if k is not None else None
         srcs = P.untapped
         if k is not None:
             if from_cmd:
@@ -3881,14 +5984,24 @@ class Game:
             c = dict(
                 c, creature=False, types=tuple(t for t in c["types"] if t != "Creature"), orig=c, time=c["impending"][0]
             )
+        if mode == "prototype":
+            c = dict(
+                c, p=c["prototype"][1], tough=c["prototype"][2], mv=c["prototype"][0][0] + len(c["prototype"][0][1])
+            )
+        if s.pump_on is not None:
+            s.resonate(P, opp, c)
         s.resolve(P, c, opp, from_cmd, evoked=(mode in ("evoke", "pitch") and c["creature"]))
+        if mode == "warp":  # exiled at the end step, castable from exile later: it waits in hand, marked
+            b = next((b for b in P.board if b["card"] is c), None)
+            if b is not None:
+                b["warp"] = True
         return P.untapped, True
 
     def try_sweeper(s, P, opp, srcs):
         def bval(b):
             if swapped_victim(b) and b in P.board:
                 return -3  # our creature wearing Deadpool's text: losing it is a gain
-            return threat_value(b["card"], b["cmd"]) if not b["token"] else b["p"] + 0.5 * b["t"]
+            return board_worth(b) if not b["token"] else b["p"] + 0.5 * b["t"]
 
         best = None
         for c in P.hand:
@@ -3909,7 +6022,9 @@ class Game:
                 options = [(0, "odd"), (0, "even")]
             elif c.get("sweep"):
                 sw = c["sweep"]
-                if sw[0] == "sweep":
+                if c.get("x_life"):
+                    options = [(0, f"mv{x}", x) for x in range(1, 7) if P.life - x > P.floor]  # Vicious Rivalry
+                elif sw[0] == "sweep":
                     options = [(0, ("flt", sw[2], sw[1]))]
                 elif isinstance(sw[1], int):
                     options = [(0, sw[1])]
@@ -3947,7 +6062,7 @@ class Game:
                     ok = gain >= 4
                 if ok and (best is None or gain > best[0]):
                     best = (gain, c, r, dies, life, dmg)
-        if best is None:
+        if best is None or s.single_first(P, opp, srcs, best):
             return srcs
         gain, c, r, dies, life, dmg = best
         srcs = spend(srcs, r[0])
@@ -3970,6 +6085,8 @@ class Game:
         if k is not None:
             return srcs
         s._tokens_gone = []
+        if kind != "exile":
+            s.nursery_save(opp)
         for X in (opp, P):
             for b in list(X.board):
                 if dies(b) and not (s.stack_fights and s.shielded(X, b, c, kind)):
@@ -4008,7 +6125,7 @@ class Game:
 
     def has_threat(s, P):
         return any(
-            not b["token"] and (b["card"]["creature"] or b["card"]["pw"]) and threat_value(b["card"], b["cmd"]) >= 4
+            not b["token"] and (b["card"]["creature"] or b["card"]["pw"]) and board_worth(b) >= 4
             for b in P.board
         )
 
@@ -4023,33 +6140,38 @@ class Game:
         return 0
 
     def resolve(s, P, c, opp, from_cmd=False, evoked=False):
+        if c.get("ritual"):
+            P.untapped = P.untapped + [x + "~" for x in c["ritual"]]
+            s.bury(P, c)
+            return
+        if AUTO.get(c["face"], {}).get("uncreature"):
+            s.locked.pop(id(c), None)
+            if s.recon_on is not None:  # on our own creature: Devoted Druid
+                b = s.recon_on
+                b["card"] = dict(b["card"], creature=False, types=("Artifact",), sub=("Vehicle",), orig=b["card"])
+                s.tell(P, "turns", b["card"]["face"], "into an artifact that isn't a creature", kind="trigger")
+            else:
+                s.apply_removal(P, opp, c)
+            P.exile.append(c)
+            return
         if (
             c["creature"]
             or c["pw"]
             or ("threat" in c["roles"] and not c["inst_sorc"])
             or c.get("ramp")
+            or c.get("one_shot")
             or SPECIAL.get(c["face"], {}).get("ramp")
         ):
             s.evoking = evoked
-            s.enter(P, c, opp, cmd=from_cmd)
+            s.enter(P, c, opp, cmd=from_cmd or bool(c.get("was_cmd")))
             s.evoking = False
-            if evoked:
+            if "Aura" in (c.get("sub") or ()):
+                s.aura_resolved(P, c, opp)
+            if evoked and any(b["card"] is c for b in P.board):  # its own trigger may have exiled it already
                 P.board = [b for b in P.board if b["card"] is not c]
                 s.bury(P, c)
             if from_cmd and any(b["cmd"] for b in P.board) or from_cmd and c["face"] == "Uro, Titan of Nature's Wrath":
                 s.m.setdefault(f"{P.name}_cmd_resolved_turn", P.turn)
-            return
-        if c["face"] == "Animate Dead":
-            t = s.reanimate_target(P)
-            if t is not None:
-                owner = P if t in P.gy else opp
-                owner.gy.remove(t)
-                s.tell(P, "reanimates", t["face"], "with Animate Dead", kind="reanimate")
-                s.enter(P, t, opp)
-                if P.board and P.board[-1]["card"] is t:
-                    P.board[-1]["p"] = max(0, P.board[-1]["p"] - 1)
-            else:
-                s.bury(P, c)
             return
         if c.get("forge"):
             s.forge_resolve(P, opp, c)  # on the stack while it resolves: Flow State doesn't count itself
@@ -4093,9 +6215,17 @@ class Game:
             seen.sort(key=lambda x: -card_value(P, x))
             P.hand += seen[:k]
             P.lib += seen[k:]
-            s.tell(P, "looks at", _names([x["face"] for x in seen]) + ", then", s.v(P, "takes"),
-                   _names([x["face"] for x in seen[:k]]), kind="draw")
+            s.tell(
+                P,
+                "looks at",
+                _names([x["face"] for x in seen]) + ", then",
+                s.v(P, "takes"),
+                _names([x["face"] for x in seen[:k]]),
+                kind="draw",
+            )
         nm = c["face"]
+        if nm == combos.PACT:
+            s.pact(P, opp)
         if nm == "Siphon Insight":
             P.hand.append(STOLEN)
         elif c.get("tutor") and P.lib:
@@ -4108,7 +6238,10 @@ class Game:
             vals = [card_value(P, x, opp) for x in seen]
             best = None
             for mask in range(1 << len(seen)):
-                piles = ([i for i in range(len(seen)) if mask >> i & 1], [i for i in range(len(seen)) if not mask >> i & 1])
+                piles = (
+                    [i for i in range(len(seen)) if mask >> i & 1],
+                    [i for i in range(len(seen)) if not mask >> i & 1],
+                )
                 ours = max(piles, key=lambda ix: sum(vals[i] for i in ix))
                 v = sum(vals[i] for i in ours)
                 if best is None or v < best[0]:
@@ -4117,21 +6250,16 @@ class Game:
             for i, x in enumerate(seen):
                 if i not in best[1]:
                     s.bury(P, x)
-        elif nm == "Winternight Stories":  # its draw three is c["draw"], above; then discard two, or one creature card
-            cr = [x for x in P.hand if x["creature"]]
-            two = sorted(card_value(P, x) for x in P.hand)[:2]
-            if cr and min(card_value(P, x) for x in cr) <= sum(two):
-                w = min(cr, key=lambda x: card_value(P, x))
-                s.tell(P, "discards", w["face"], "(a creature card, so just the one)", kind="discard")
-                P.hand.remove(w)
-                s.bury(P, w)
-            else:
-                s.discard_worst(P, 2)
 
     # ---- combat
     def combat(s, A, D):
         A.tap_dorks()
         s.refresh_goyfs()
+        s.refresh_auras(A)
+        s.refresh_auras(D)
+        s.before_attackers(A, D)
+        s.crew_up(A, D)
+        s.before_combat(A, D)
         attackers = [
             b
             for b in A.board
@@ -4139,35 +6267,56 @@ class Game:
             and not kw_has(b, "defender")
         ]  # fmt: skip
         for b in list(A.board):
+            if s.phased(A, b):
+                continue
             if AUTO.get(b["card"]["face"], {}).get("combat"):
                 s.run_atoms(A, D, AUTO[b["card"]["face"]]["combat"], b, b["card"])
+        attackers = [b for b in attackers if b in A.board]
+        for a, _b, X in statics(A):  # Ensnaring Bridge
+            if a[0] == "bridge":
+                attackers = [b for b in attackers if b["p"] <= len([x for x in X.hand if x is not X.cmd])]
         aragorn_lock = A.monarch and any(b["card"]["face"] == "Aragorn, King of Gondor" for b in attackers)
-        blockers = [b for b in D.board if b["card"]["creature"] and not b.get("tapped") and not s.phased(D, b)]
-        lethal = sum(
-            a["p"] * (2 if kw_has(a, "double strike") else 1)
-            for a in attackers
-            if s.attack_outcome(A, a, blockers, aragorn_lock)[0] == "hits"
-        ) >= D.life
+        blockers = [b for b in D.board if b["card"]["creature"] and not b.get("tapped") and not s.phased(D, b)
+                    and not AUTO.get(b["card"]["face"], {}).get("cant_block")]  # fmt: skip
+        lethal = (
+            sum(
+                a["p"] * (2 if kw_has(a, "double strike") else 1)
+                for a in attackers
+                if s.attack_outcome(A, a, blockers, aragorn_lock)[0] == "hits"
+            )
+            >= D.life
+        )
         s.joined_attack = []
-        declared = []
-        for a in attackers:  # declare attackers, all at once (CR 508.1)
-            how, blk, through = s.attack_outcome(A, a, blockers, aragorn_lock)
-            if how == "stay":
-                continue
-            if not lethal and s.needed_home(A, declared, a):
-                A.stats["held_back_to_block"] += 1
-                continue
-            declared.append(a)
+        if not lethal:
+            attackers = s.spare_dorks(A, attackers)
+        declared = s.choose_attack(A, D, attackers, blockers, aragorn_lock)  # all at once (CR 508.1)
+        if not lethal and len(declared) < len(attackers):
+            A.stats["held_back_to_block"] += len(attackers) - len(declared)
         for a in declared:  # declaring taps the attackers (CR 508.1f)
             if not kw_has(a, "vigilance"):
+                if any(a is d for d in A.dorks()):  # a mana creature that attacks makes no mana after combat
+                    left = list(A.untapped)
+                    for x in A.dork_mana(a):
+                        if x in left:
+                            left.remove(x)
+                    A.untapped = left
                 a["tapped"] = True
             a["attacking"] = s.turn_id
         if declared:
             s.tell(A, "attacks with", _names([_pt(x) for x in declared]), kind="attack")
+        if declared:
+            s.attackers = declared
+            for b in list(A.board):
+                atoms = AUTO.get(b["card"]["face"], {}).get("attack_any")
+                if atoms and b in A.board and not s.phased(A, b):
+                    s.run_atoms(A, D, atoms, b, b["card"])
+            s.attack_begun(A, D, declared)
+            s.attack_declared(A, D, declared)
         for a in list(declared):  # then the attack triggers (CR 508.2)
             nm = a["card"]["face"]
             if a not in A.board:
                 continue
+            s.attack_token(A, D, a)
             if SPECIAL.get(nm, {}).get("kefka"):
                 s.kefka(A, D)
                 A.stats["kefka_triggers"] += 1
@@ -4181,8 +6330,15 @@ class Game:
                 stop = max(blockers, key=lambda b: b["p"] + b["t"])  # up to one target creature can't block
                 if not (s.stack_fights and kw_has(stop, "hexproof")):
                     stop["cant_block"] = s.turn_id
-                    s.tell_card(A, "Aragorn", "stops", s.whose(D, False, stop["card"]["face"]), stop["card"]["face"],
-                                "from blocking", kind="trigger")
+                    s.tell_card(
+                        A,
+                        "Aragorn",
+                        "stops",
+                        s.whose(D, False, stop["card"]["face"]),
+                        stop["card"]["face"],
+                        "from blocking",
+                        kind="trigger",
+                    )
             if AUTO.get(nm, {}).get("attack") and a in A.board:
                 s.run_atoms(A, D, AUTO[nm]["attack"], a, a["card"])
             declared += [t for t in s.joined_attack if t not in declared]  # put onto the battlefield attacking
@@ -4194,16 +6350,43 @@ class Game:
             if blk is not None:
                 blockers = [b for b in blockers if b is not blk]
             plan.append([a, how, blk, through])
+        blockers = s.gang_blocks(A, D, plan, blockers, aragorn_lock)
         s.chump_if_lethal(A, D, plan, blockers, aragorn_lock)
         if plan and (s.trace or s.record):
             for a, how, blk, _t in plan:
                 if blk is not None:
-                    s.tell(D, "blocks", _face(a), "with", _pt(blk) + (" (chump)" if how == "chump" else ""),
-                           kind="block")
+                    by = (
+                        _names([_pt(b) for b in blk])
+                        if how == "gang"
+                        else _pt(blk) + (" (chump)" if how == "chump" else "")
+                    )
+                    s.tell(D, "blocks", _face(a), "with", by, kind="block")
+        s.blocks_made(A, D, plan)
+        s.tricks(A, D, plan)
         for a, how, blk, through in plan:
             nm = a["card"]["face"]
+            if a not in A.board or blk is not None and how != "gang" and blk not in D.board:
+                continue  # it's gone, or what blocked it is: a blocked attacker deals nothing
             if not kw_has(a, "vigilance"):
                 a["tapped"] = True  # attacking taps it: it can't block on their turn
+            if how == "gang":  # two blockers
+                a_dies, dead, through = s.gang_result(a, blk)
+                if kw_has(a, "lifelink"):
+                    A.life += a["p"]
+                for b in blk:
+                    if kw_has(b, "lifelink"):
+                        D.life += b["p"]
+                s._src = a["card"]["face"]
+                if through:
+                    s.tell_card(A, _face(a), "tramples over for", through, kind="combat")
+                    s.expect(D, -through)
+                    D.life -= through
+                D.stats["gang_blocks"] += 1
+                if a_dies:
+                    s.kill(A, a)
+                for b in dead:
+                    s.kill(D, b)
+                continue
             if blk is not None:  # blocked: damage by the rules, deaths by exchange()
                 a_dies, b_dies, _t, dealt, dealt_back = exchange(a, blk)
                 if kw_has(a, "lifelink"):
@@ -4225,18 +6408,31 @@ class Game:
             a["attacked_turn"] = A.turn
             dmg = a["p"] * (2 if kw_has(a, "double strike") else 1)
             # unless the attack is lethal, an attacker that can finish a planeswalker attacks it instead
-            walkers = [w for w in D.board if w["card"]["pw"] and 0 < (w.get("loyalty") or 0) <= dmg]
+            walkers = [w for w in D.board if w["card"]["pw"] and 0 < (w.get("loyalty") or 0) <= dmg
+                       and not (w["token"] and w["loyalty"] < 3)]  # fmt: skip
             if walkers and not lethal:
-                w = max(walkers, key=lambda w: threat_value(w["card"], w["cmd"]))
+                w = max(walkers, key=lambda w: board_worth(w))
                 w["loyalty"] -= dmg
                 if kw_has(a, "lifelink"):
                     A.life += dmg
-                s.tell_card(A, _face(a), "attacks", s.whose(D, False, w["card"]["face"]), w["card"]["face"], f"for {dmg}", kind="combat")
+                s.tell_card(
+                    A,
+                    _face(a),
+                    "attacks",
+                    s.whose(D, False, w["card"]["face"]),
+                    w["card"]["face"],
+                    f"for {dmg}",
+                    kind="combat",
+                )
                 A.stats["walkers_attacked"] += 1
                 s.kill(D, w)
                 continue
+            dmg = s.lash(D, dmg)
+            if dmg <= 0:
+                continue
             s.tell_card(A, _face(a), "hits", s.obj(D), "for", dmg, kind="combat")
             s._src = a["card"]["face"]
+            s.hit_damage = dmg
             if kw_has(a, "lifelink"):
                 A.life += dmg  # lifelink and the damage happen together
             s.expect(D, -dmg)
@@ -4245,10 +6441,23 @@ class Game:
                 D.monarch = False
                 A.monarch = True
                 s.tell(A, "becomes the monarch", kind="monarch")
+            elif getattr(A, "monarch_on_hit", None) == s.turn_id and dmg > 0 and not A.monarch:
+                A.monarch = True
+                s.tell(A, "becomes the monarch", kind="monarch")
+            if D.initiative and dmg > 0:
+                s.take_initiative(A, D)
             if SPECIAL.get(nm, {}).get("hit_draw"):
                 A.draw(1, D)
             if AUTO.get(nm, {}).get("hit"):
                 s.run_atoms(A, D, AUTO[nm]["hit"], a, a["card"])
+            for b in list(A.board):
+                if AUTO.get(b["card"]["face"], {}).get("any_hit") and not s.phased(A, b):  # Enduring Curiosity
+                    s.run_atoms(A, D, AUTO[b["card"]["face"]]["any_hit"], b, b["card"])
+            s.jitte(A, D, a)
+            for eq in list(a.get("equips", ())):
+                if AUTO.get(eq["card"]["face"], {}).get("equip_hit"):
+                    s.run_atoms(A, D, AUTO[eq["card"]["face"]]["equip_hit"], eq, eq["card"])
+            s.staple_hit(A, D, a, dmg)
             if SPECIAL.get(nm, {}).get("hit_loot"):
                 A.draw(1, D)
                 s.discard_worst(A, 1)
@@ -4265,27 +6474,33 @@ class Game:
             if a["cmd"]:
                 s.persistence(A)
         for tk in [b for b in A.board if b.get("after_combat")]:
+            s.let_go(A, tk)
             A.board.remove(tk)  # Geist's Angel: exiled at end of combat
         for b in A.board:
             b.pop("attacking", None)  # combat is over
+        s.kaito_down(A)
 
     def on_attack_value(s, A, a):
-        return True
+        return not a.get("ninja")  # Kaito doesn't attack into anything that kills him
 
     def chump_if_lethal(s, A, D, plan, blockers, lock=False):
         """Facing lethal, D blocks what it otherwise wouldn't: its cheapest creatures in front of the biggest
         unblocked hits, until the rest isn't lethal."""
+
         def hit(row):
             a = row[0]
             return a["p"] * (2 if kw_has(a, "double strike") else 1) if row[1] == "hits" else row[3]
 
         free = list(blockers)
+        dead = sum(hit(r) for r in plan) >= D.life
+        if (dead or s.pain(D, sum(hit(r) for r in plan)) >= PANIC) and not lock and s.block_to_live(D, plan, free):
+            return
         while free and sum(hit(r) for r in plan) >= D.life:
             open_ = sorted((r for r in plan if r[1] == "hits"), key=hit, reverse=True)
             for r in open_:
                 legal = [b for b in free if s.can_chump(r[0], b)]
                 if legal:
-                    b = min(legal, key=lambda b: threat_value(b["card"], b["cmd"]) if not b["token"] else b["p"])
+                    b = min(legal, key=lambda b: board_worth(b) if not b["token"] else b["p"])
                     free.remove(b)
                     r[1], r[2], r[3] = "chump", b, exchange(r[0], b)[2]
                     break
@@ -4296,13 +6511,15 @@ class Game:
         """b can legally block a alone (evasion only: facing lethal, whether it's a good block doesn't matter).
         Menace needs two blockers, so a menace attacker isn't chumped here."""
         nm = a["card"]["face"]
-        if protected_from(a, b["card"]):
+        if protected_from(a, b["card"]) or a.get("slip") == s.turn_id:
             return False
         if SPECIAL.get(b["card"]["face"], {}).get("blocks_fliers_only") and not kw_has(a, "flying"):
             return False
-        if "Shadow" in a["kw"]:
-            return "Shadow" in b["kw"]
+        if ("Shadow" in a["kw"]) != ("Shadow" in b["kw"]):
+            return False
         if SPECIAL.get(nm, {}).get("unblockable"):
+            return False
+        if AUTO.get(nm, {}).get("skulks_up") and b["p"] < a["p"]:
             return False
         if kw_has(a, "flying") and not (kw_has(b, "flying") or kw_has(b, "reach")):
             return False
@@ -4328,19 +6545,19 @@ class Game:
         kw = a["kw"]
 
         def can_block(b):
-            if aragorn_lock or protected_from(a, b["card"]):
+            if aragorn_lock or protected_from(a, b["card"]) or a.get("slip") == s.turn_id:
                 return False
             if SPECIAL.get(b["card"]["face"], {}).get("blocks_fliers_only") and not kw_has(a, "flying"):
                 return False
-            if "Shadow" in kw:
-                return "Shadow" in b["kw"]
+            if ("Shadow" in kw) != ("Shadow" in b["kw"]):
+                return False
             if SPECIAL.get(nm, {}).get("unblockable"):
+                return False
+            if AUTO.get(nm, {}).get("skulks_up") and b["p"] < a["p"]:
                 return False
             if "Flying" in kw and not ({"Flying", "Reach"} & b["kw"]):
                 return False
-            if "Menace" in kw and len(blockers) < 2:
-                return False
-            return True
+            return "Menace" not in kw  # one creature can't block it: gang_blocks finds two
 
         legal = [b for b in blockers if can_block(b)]
         if not legal:
@@ -4361,15 +6578,14 @@ class Game:
         if safe:
             if not committed and not swapped_victim(a):
                 return "stay", None, 0
-            blk = min(safe, key=lambda b: (ex[id(b)][2], threat_value(b["card"])))
+            blk = min(safe, key=lambda b: (ex[id(b)][2], board_worth(b)))
             return "blocked", blk, ex[id(blk)][2]
         trades = [b for b in killers if ex[id(b)][1]]
         # a defender playing the control role takes even trades too: its life is the resource it protects
         even = getattr(s.other(A), "posture", "") in ("defend", "protect", "control", "survive")
-        worth = threat_value(a["card"])
-        if trades and (worth > min(threat_value(b["card"]) for b in trades)
-                       or even and worth >= min(threat_value(b["card"]) for b in trades)):  # fmt: skip
-            blk = min(trades, key=lambda b: threat_value(b["card"]))
+        value, low = board_worth(a), min(map(board_worth, trades), default=0)
+        if trades and (value > low or even and value >= low):
+            blk = min(trades, key=board_worth)
             return "trade", blk, ex[id(blk)][2]
         return "hits", None, 0
 
@@ -4377,7 +6593,8 @@ class Game:
         """Damage the opponent's creatures would deal P next turn if P adds `extra` creatures (cards cast now)
         and the board entries in `gone` are dead before combat. Same attack rules as combat()."""
         A = s.other(P)
-        blockers = [b for b in P.board if b["card"]["creature"] and not b.get("tapped") and not any(b is x for x in away)]
+        blockers = [b for b in P.board if b["card"]["creature"] and not b.get("tapped") and not any(b is x for x in away)
+                    and not s.leaving(b)]  # fmt: skip
         for c in extra:
             if c["creature"]:
                 p = c["p"] if c["p"] is not None else 1
@@ -4440,13 +6657,38 @@ class Game:
             if any(k not in P.hand for k in kept):
                 P.stats["holds_used"] += 1
         P.kept_up = None
+        P.one_shot = [x for x in P.untapped if x.endswith("*") and x != TREASURE]
+        orb = any(a[0] == "orb" for a, _b, _X in statics(P))
+        lands_up = min(len(P.untapped), len(P.lands))
+        for b in opp.board:
+            if b.pop("detained", None):  # Tax Collector: only until its controller's next turn
+                b.pop("tapped", None)
         for b in P.board:
             b["sick"] = False
-            b.pop("tapped", None)
+            if b.get("stun"):  # a stun counter comes off instead of untapping
+                b["stun"] -= 1
+            else:
+                b.pop("tapped", None)
         # upkeep, then the draw step (CR 503, 504)
+        for X in (P, opp):
+            if X.draw_next:
+                n, X.draw_next = X.draw_next, 0
+                X.draw(n, s.other(X))
+        s.fading(P, opp)
+        s.lash_upkeep(P)
+        s.oculus(opp, P)
+        s.suspend_due(P, opp)
+        s.harnessed_upkeep(P, opp)
+        if P.initiative:
+            s.venture(P, opp)
         for b in list(P.board):
-            if AUTO.get(b["card"]["face"], {}).get("upkeep"):
+            if b in P.board and AUTO.get(b["card"]["face"], {}).get("upkeep"):
                 s.run_atoms(P, opp, AUTO[b["card"]["face"]]["upkeep"], b, b["card"])
+        for x in [x for x in P.gy if AUTO.get(x["face"], {}).get("gy_upkeep")]:  # Squee, Goblin Nabob
+            P.gy.remove(x)
+            P.hand.append(x)
+            s.left_gy(P)
+            s.tell(P, "returns", x["face"], "from the graveyard to hand", kind="draw")
         for b in list(P.board):
             loss = SPECIAL.get(b["card"]["face"], {}).get("upkeep_loss", 0)
             if loss:
@@ -4459,33 +6701,54 @@ class Game:
                     s.run_atoms(opp, P, AUTO[b["card"]["face"]]["opp_draw"], b, b["card"])
             P.draw(1, None if P.turn == 1 else opp, step=True)
         P.untapped = P.sources()
+        s.saga_lands(P, opp)
+        s.wires(P, orb, lands_up)
+        s.refresh_statics()
+        for b in list(P.board):  # "at the beginning of your first main phase"
+            if AUTO.get(b["card"]["face"], {}).get("main1") and b in P.board and not s.phased(P, b):
+                s.run_atoms(P, opp, AUTO[b["card"]["face"]]["main1"], b, b["card"])
+        if P.paradigm:
+            s.do_capstone(P, opp, None, None, None)
+        s.staple_upkeep(P, opp)
+        s.commander_step(P, opp)
+        s.cycle_step(P, opp)
         # land-light: cantrip first
         if not any(c["land"] or c["mdfc"] for c in P.hand):
             for c in list(P.hand):
                 if (
                     c in P.hand
+                    and "pump" not in c["roles"]
                     and ((c["inst_sorc"] and "draw" in c["roles"] and c["mv"] <= 1) or (c.get("eot") and c["mv"] <= 1))
                     and castable(P, c, P.untapped)
                 ):
                     P.untapped, _ = s.cast(P, c, P.untapped, opp)
-        before = collections.Counter(P.sources())
-        s.play_land(P, opp)
-        P.untapped = P.untapped + list((collections.Counter(P.sources()) - before).elements())  # the new land's mana
+        s.go_for_lethal(P, opp, before_land=True)
+        s.before_the_land(P, opp)
+        s.play_lands(P, opp)
+        s.go_for_lethal(P, opp, before_land=False)
+        s.prime(P, opp)
+        s.enable_discard(P, opp)
+        s.combo_step(P, opp)
+        s.burst(P, opp)
+        s.parallax(P, opp)
         for b in P.board:  # Vivi Ornitier: X mana where X is its power, on our turn
             if AUTO.get(b["card"]["face"], {}).get("mana_power") and b["p"] > 0 and not s.phased(P, b):
                 P.untapped += [VIVI] * b["p"]
                 P.stats["vivi_mana"] += b["p"]
-        P.posture = strategy.posture(s, P, s.style(P))
+        P.posture = strategy.posture(s, P, s.position(P))
         P.stats["posture_" + P.posture] += 1
         if P is s.us and "us_ft" not in s.m and any(
             not b["token"] and (b["card"]["creature"] or b["card"]["pw"]) and b["card"] is not None
             and "threat" in b["card"]["roles"] and not s.phased(P, b) for b in P.board
         ):  # fmt: skip
             s.m["us_ft"] = P.turn  # the fundamental turn: the first time we untap with a threat down
+        s.signature_first(P, opp)
+        s.storm_turn(P, opp)
         srcs = s.try_sweeper(P, opp, P.untapped)
         P.untapped = srcs
         srcs = s.main_phase(P, opp, srcs, first=True)
         s.walkers(P, opp, first=True)
+        s.storm_turn(P, opp)
         if s.pending_bounce:
             Q, bl, via = s.pending_bounce
             if bl in Q.lands:  # its mana was used first: the land returns once main phase 1 is done
@@ -4496,17 +6759,37 @@ class Game:
         s.transform(P, opp)
         s.bestow(P, opp)
         s.equip_step(P, opp)
+        s.staple_main(P, opp)
+        s.adventure(P, opp, "main")
+        s.side_adventures(P, opp, "main")
+        s.prepared_step(P, opp, "first")
         s.activate_step(P, opp)
+        s.wake_lands(P, opp)
+        s.land_abilities(P, opp, "attack")
         s._src = None
+        s.kaito_up(P)
         s.removal_window(opp, P, when="combat")  # their instant-speed removal at the beginning of combat
+        s.ambush(opp, P)
+        s.channel_step(opp, P, "attack")
         s.combat(P, opp)
-        before = collections.Counter(P.sources())
-        s.play_land(P, opp)  # a land drawn since main phase 1 (a cantrip, Kefka, a Frog's hit)
-        P.untapped = P.untapped + list((collections.Counter(P.sources()) - before).elements())
+        s.second_combat(P, opp)
+        s.activate_step(P, opp, after=True)
+        s.burn_out(P, opp, "main")
+        s.play_lands(P, opp)  # a land drawn since main phase 1 (a cantrip, Kefka, a Frog's hit)
+        s.combo_step(P, opp)
         P.untapped = s.main_phase(P, opp, P.untapped, first=False)
+        n = len(P.lands)
+        s.play_lands(P, opp)  # a land the spells of main phase 2 drew, and what it pays for
+        if len(P.lands) > n:
+            P.untapped = s.main_phase(P, opp, P.untapped, first=False)
         s.walkers(P, opp)
+        s.staple_main(P, opp, late=True)
+        s.spare_step(P, opp)
+        s.saga_construct(P, opp)
+        s.suspend_step(P, opp)
+        s.cycle_step(P, opp, late=True)
         P.tap_dorks()
-        P.untapped = [x for x in P.untapped if x != VIVI]  # unused, it empties at the end of the phase
+        P.untapped = [x for x in P.untapped if x != VIVI and not x.endswith("~")]  # unused, it empties with the phase
         srcs = P.untapped
         P.stats["mana_left"] += len(P.untapped)
         P.stats["main_phases"] += 1
@@ -4525,6 +6808,10 @@ class Game:
                     b["p"], b["t"] = b["card"]["p"], b["card"]["tough"]
         for V, card, was_cmd in s.flickered:  # Phelia's exile ends: back under its owner's control
             s.enter(V, card, s.other(V), cmd=was_cmd)
+            for b in V.board:
+                if b.pop("phelia_counter", None):  # it came back under her controller's control
+                    b["p"], b["t"] = b["p"] + 1, b["t"] + 1
+                    s.tell_card(V, "Phelia", "gets a +1/+1 counter", f"({b['p']}/{b['t']})", kind="trigger")
         s.flickered = []
         # the end step: "at the beginning of your end step" triggers (the monarch), then the opponent's
         # instant-speed removal and flash plays with what they kept up; then cleanup, down to seven cards
@@ -4532,16 +6819,25 @@ class Game:
             s._src = "the monarch"
             P.draw(1, opp)
         s._src = None
+        s.end_of_turn(P, opp)
         s.end_step(opp, P)
+        s.give_back(P)
+        s.park(P)
+        s.end_pumps()
+        s.rest_lands()
         for X in (P, opp):  # Expressive Iteration's card not played this turn stays in exile
-            gone = [c for c in X.hand if c.get("until_eot") is not None]
+            gone = [c for c in X.hand if c.get("until_eot") is not None and c["until_eot"] <= s.turn_id]
             for c in gone:
-                X.hand.remove(c)
-                X.exile.append(c)
-        if len(P.hand) > 7:
+                X.hand = [x for x in X.hand if x is not c]
+                if c.get("_gy"):  # Tablet of Discovery
+                    s.bury(X, c)
+                else:
+                    X.exile.append(c)
+        s.frog_cleanup(P)
+        if len(P.held()) > 7:
             gone = []
-            while len(P.hand) > 7:
-                w = min(P.hand, key=lambda c: card_value(P, c))
+            while len(P.held()) > 7:
+                w = min(P.held(), key=lambda c: card_value(P, c))
                 P.hand.remove(w)
                 s.bury(P, w)
                 gone.append(w["face"])
@@ -4551,16 +6847,43 @@ class Game:
         """Cast what P will this main phase. first: main phase 1, before combat, casts what bears on the attack
         (removal, discard, card draw, haste, creatures whose entering kills or taps a blocker, planeswalkers);
         creatures that only add a body wait for main phase 2, as a strong player casts them."""
+        kept = []
+        s.before_attack = first
+        ninja = s.hold_for_ninjutsu(P, opp, srcs) if first else None
+        if ninja:
+            kept += [srcs[i] for i in ninja[0]]
+            srcs = spend(srcs, ninja[0])
         for _ in range(8):
-            opts = [c for c in s.proactive(P) if castable(P, c, srcs, from_cmd=(c is P.cmd))]
+            P.untapped = srcs
+            while s.cast_from_gy(P, opp, first):
+                srcs = P.untapped
+            top = s.top_card(P)
+            opts = [c for c in s.proactive(P) + ([top] if top is not None and not top["land"] and not top["instant"] else [])
+                    if castable(P, c, srcs, from_cmd=(c is P.cmd))]  # fmt: skip
+            opts = [c for c in opts if not s.x_too_small(P, opp, c, srcs) and not s.suicidal(P, c)
+                    and not s.does_nothing(P, opp, c) and not s.spare_legend(P, c)]  # fmt: skip
+            if ninja:
+                opts = [c for c in opts if c["face"] != signatures.KAITO]
             if first:  # main phase 1: what changes combat; the rest waits for main phase 2 (CR 505)
                 opts = [c for c in opts if s.precombat(P, opp, c) and not s.starves(P, c, srcs)]
+            opts = [
+                c
+                for c in opts
+                if castable(P, c, srcs, from_cmd=(c is P.cmd))[2] != "pitch"
+                or c.get("pitch_sorcery_speed")
+                and P.turn <= 3
+                and len(P.hand) >= 5
+            ]  # fmt: skip  (cast refuses the rest)
             opts = [c for c in opts if s.aura_has_target(P, opp, c) and not s.etb_removal_idle(P, opp, c)]
-            opts = [c for c in opts if not any(a[0] == "keep_one_each" for a in AUTO.get(c["face"], {}).get("spell", ()))
-                    or s.mode_value(P, opp, AUTO[c["face"]]["spell"]) >= 3]  # Cataclysm when it costs them more
+            opts = [
+                c
+                for c in opts
+                if not any(a[0] == "keep_one_each" for a in AUTO.get(c["face"], {}).get("spell", ()))
+                or s.mode_value(P, opp, AUTO[c["face"]]["spell"]) >= 3
+            ]  # Cataclysm when it costs them more
             opts = [c for c in opts if not (c.get("discard") and not opp.hand)]
             opts = [c for c in opts if "reanimate" not in c["roles"] or s.worth_reanimating(P, c)]
-            opts = [c for c in opts if "modal" not in c["roles"] or s.modes_worth(P, c)]
+            opts = [c for c in opts if "modal" not in c["roles"] or c.get("spree") or s.modes_worth(P, c)]
             opts = [
                 c
                 for c in opts
@@ -4577,7 +6900,8 @@ class Game:
                     "removal" in c["roles"]
                     and not c["creature"]
                     and not c["pw"]
-                    and s.removal_target(P, opp, c) is None
+                    and (s.removal_target(P, opp, c) is None or not s.worth_card(P, opp, c))
+                    and not (c.get("modes") and "modal" in c["roles"] and s.modes_worth(P, c))
                 )
             ]
             opts = [c for c in opts if "sweeper" not in c["roles"]]
@@ -4598,13 +6922,13 @@ class Game:
             ]
             if s.deadpool_waiting(P):
                 opts = [c for c in opts if not s.exposed(P, c) or s.can_still_counter_deadpool(P, c, srcs)]
-            holding = s.policy == "hold" and P is s.us and s.has_threat(P)
-            must = P.posture == "defend" and strategy.clock_turns(s, opp) <= 3  # their clock forces a threat down
             # main phase 2 with more than seven cards: a card cast now beats a card discarded at cleanup
-            overflow = not first and len([x for x in P.hand if x is not P.cmd]) > 7
-            if overflow:
-                pass
-            elif holding or P.posture == "protect" or (P.posture == "defend" and not must) or s.deadpool_waiting(P):
+            overflow = not first and len(P.held()) > 7
+            if not overflow:
+                opts = s.pilot(P, opp, opts, srcs, first)
+            if not overflow and (s.pacing(P) == "cautious" or s.styles[P.name].guard):
+                opts = s.keep_answer_up(P, opp, opts, srcs, first)
+            if not overflow and s.deadpool_waiting(P):
                 ctr = [
                     k
                     for k in P.hand
@@ -4631,10 +6955,23 @@ class Game:
                     break
             else:
                 c = max(opts, key=lambda c: s.priority(P, c))
-            srcs, ok = s.cast(P, c, srcs, opp, from_cmd=(c is P.cmd))
+            if c is P.cmd and c["instant"] and c["creature"] and s.flash_plan(P, opp, first):
+                r = castable(P, c, srcs, from_cmd=True)  # cast at the end of their turn: keep its mana
+                kept += [srcs[i] for i in r[0]]
+                srcs = spend(srcs, r[0])
+                P.flash_cmd = s.turn_id
+                continue
+            key = s.key_spell(P, c)
+            if c is top:  # cast from the top of the library
+                P.lib.pop(0)
+                P.hand.append(c)
+                s.tell(P, "plays from the top of the library:", c["face"], kind="look")
+            srcs, ok = s.cast(P, c, srcs, opp, from_cmd=(c is P.cmd), prefer=s.saver(P, opp, c, srcs))
             if not ok:
                 break
-        return srcs
+            if key:
+                P.open_waits.clear()  # it went for it: the next one waits afresh
+        return srcs + kept
 
     def etb_removal_idle(s, P, opp, c):
         """A noncreature permanent that is only its entering removal (Portable Hole), with nothing to remove."""
@@ -4643,12 +6980,13 @@ class Game:
         etb = [a for a in AUTO.get(c["face"], {}).get("etb", ()) if a[0] == "removal"]
         if not etb:
             return False
-        return s.removal_target(P, opp, dict(c, removal=etb[0][1])) is None
+        t = s.removal_target(P, opp, dict(c, removal=etb[0][1]))
+        return t is None or board_worth(t) < 2.0  # Seam Rip isn't for a Map token
 
     def aura_has_target(s, P, opp, c):
         """An Aura that enchants a creature can't be cast with no creature to enchant (CR 303.4a)."""
-        if "Aura" not in (c.get("sub") or ()):
-            return True
+        if "Aura" not in (c.get("sub") or ()) or c.get("tether"):
+            return True  # Animate Dead enchants a card in a graveyard: worth_reanimating looks there
         land = re.search(r"Enchant (Forest|Island|Swamp|Mountain|Plains|land you control|land)\b", c.get("text") or "")
         if land:  # Utopia Sprawl: a Forest of P's to go on
             k = land.group(1)
@@ -4673,28 +7011,64 @@ class Game:
         waiting = [x for x in P.hand if x is not c and x["creature"] and "threat" in x["roles"]]
         if P.cmd is not None and P.cmd_zone and P.cmd is not c and P.cmd["creature"]:
             waiting.append(P.cmd)
-        return any(castable(P, x, srcs, from_cmd=(x is P.cmd)) and not castable(P, x, left, from_cmd=(x is P.cmd))
-                   and s.priority(P, x) > s.priority(P, c) for x in waiting)  # Sheoldred over Liliana
+        return any(
+            castable(P, x, srcs, from_cmd=(x is P.cmd))
+            and not castable(P, x, left, from_cmd=(x is P.cmd))
+            and s.priority(P, x) > s.priority(P, c)
+            for x in waiting
+        )  # Sheoldred over Liliana
 
     def precombat(s, P, opp, c):
         """Is c worth casting before combat this turn?"""
         if not c["creature"]:
-            return True
+            spell = AUTO.get(c["face"], {}).get("spell") or ()
+            return not (c["inst_sorc"] and spell and spell[0][0] == "blink")  # Daydream waits for the creature we warp in
+        if P.surge == s.turn_id:
+            return True  # The Naked Time: what enters this turn has haste
+        if AUTO.get(c["face"], {}).get("combat"):
+            return True  # Ouroboroid: "at the beginning of combat" counts this turn
+        if any(a[0] == "counters_all" for b in P.board for a in AUTO.get(b["card"]["face"], {}).get("combat", ())):
+            return True  # and with one in play already, whatever joins it grows too
         if "Haste" in c["kw"] or c.get("removal") or c["pw"]:
             return True
         sp = SPECIAL.get(c["face"], {})
         if sp.keys() & {"etb_ping", "wasp", "chaos", "bowmasters", "phelia"}:
             return True
         au = AUTO.get(c["face"], {})
-        return any(a[0] in ("removal", "ping", "burn", "vanilla", "tap") for a in au.get("etb", ()))
+        return any(a[0] in ("removal", "ping", "burn", "vanilla", "tap", "fight", "bounce_all", "cryomancer", "thorin", "if",
+                            "lynx") for a in au.get("etb", ()))  # fmt: skip
 
     def end_step(s, D, A):
         s.removal_window(D, A)
+        s.adventure(D, A, "end")
         s.flash_window(D, A)
+        s.spare_end(D, A)
+        s.channel_step(D, A, "end")
+
+    def pay_x(s, P, c, tgt=None):
+        """The X of a spell cast outside main_phase, its base cost already paid."""
+        s.pay_extras(P, s.other(P), c, tgt)
+        if c.get("x_life"):
+            return  # set by life_for_x, paid as life
+        s.x_paid = 0
+        if c.get("x_mv"):
+            s.x_paid = tgt["card"]["mv"] if tgt is not None else 0
+            P.untapped = P.untapped[s.x_paid :]
+        elif c.get("converge"):
+            P.untapped = P.untapped[max(0, (tgt["card"]["mv"] if tgt is not None else 1) - 1) :]
+        elif c.get("x_creature"):
+            s.x_paid, s.x_card = len(P.untapped) // c["x_creature"], c
+            P.untapped = P.untapped[s.x_paid * c["x_creature"] :]
+        elif c.get("x_spell") or c.get("x_etb"):
+            s.x_paid, P.untapped = len(P.untapped), []
 
     def removal_window(s, D, A, when="end"):
         """D's instant-speed removal on A's best creature: at the beginning of A's combat, or at A's end step."""
-        at = ("at the beginning of", s.whose(A, False), "combat") if when == "combat" else ("at the end of", s.whose(A, False), "turn")
+        at = (
+            ("at the beginning of", s.whose(A, False), "combat")
+            if when == "combat"
+            else ("at the end of", s.whose(A, False), "turn")
+        )
         fb = next((x for x in D.hand if x["face"] == "Flashback"), None)
         if fb is not None:
             for k in sorted(
@@ -4702,12 +7076,11 @@ class Game:
                 key=lambda c: c["mv"],
             ):
                 tgt = s.removal_target(D, A, k)
-                if tgt is None or threat_value(tgt["card"], tgt["cmd"]) < 3:
+                if tgt is None or board_worth(tgt) < 3:
                     continue
                 r = can_pay(D.untapped, k["g"], list(k["pips"]) + ["R"], True, D.life, D.floor)
                 if r:
-                    D.untapped = spend(D.untapped, r[0])
-                    D.life -= r[1]
+                    s.pay_mana(D, r)
                     D.hand.remove(fb)
                     s.bury(D, fb)
                     D.gy.remove(k)
@@ -4715,7 +7088,7 @@ class Game:
                     s.tell(D, "flashes back", k["face"], *at, kind="cast")
                     if (
                         not s.stack_fights
-                        or s.fight(D, k, False, threat_value(tgt["card"], tgt["cmd"]), target=tgt) is None
+                        or s.fight(D, k, False, board_worth(tgt), target=tgt) is None
                     ):
                         s.apply_removal(D, A, k)
                     break
@@ -4723,15 +7096,16 @@ class Game:
             if k not in D.hand:
                 continue
             tgt = s.removal_target(D, A, k)
-            if tgt is None or threat_value(tgt["card"], tgt["cmd"]) < 3:
+            if tgt is None or board_worth(tgt) < s.kill_bar(D, A, k):
                 continue
             r = castable(D, k, D.untapped, opp_turn=True)
             if not r:
                 continue
-            if r[2] == "pitch" and threat_value(tgt["card"], tgt["cmd"]) < 6:
+            if r[2] == "pitch" and board_worth(tgt) < 6:
                 continue
-            D.untapped = spend(D.untapped, r[0])
-            D.life -= r[1]
+            s.pay_mana(D, r)
+            s.pay_x(D, k, tgt)
+            tgt = s.removal_target(D, A, k) or tgt  # a gift changes what it can hit
             D.hand.remove(k)
             if r[2] == "pitch":
                 pitch = [x for x in D.hand if not x["land"] and k["pitch"] in x["colors"]]
@@ -4739,20 +7113,23 @@ class Game:
                 D.hand.remove(w)
                 D.exile.append(w)
             s.tell(D, "casts", k["face"] + _how(r[2]), *at, kind="cast")
-            if s.stack_fights and s.fight(D, k, False, threat_value(tgt["card"], tgt["cmd"]), target=tgt) is not None:
+            s.on_cast(D, k, A)
+            if s.stack_fights and s.fight(D, k, False, board_worth(tgt), target=tgt) is not None:
                 s.bury(D, k)
                 continue
             if k["creature"]:
                 s.evoking = r[2] in ("pitch", "evoke")
                 s.enter(D, k, A, sick=False)
                 s.evoking = False
-                if r[2] in ("pitch", "evoke"):
+                if r[2] in ("pitch", "evoke") and any(b["card"] is k for b in D.board):  # it may have left already
                     D.board = [b for b in D.board if b["card"] is not k]
                     s.bury(D, k)
             elif k.get("modes"):
                 s.bury(D, k)
                 s.locked.pop(id(k), None)
                 s.play_modes(D, A, k)
+            elif k.get("forge") and k["inst_sorc"] and k["face"] not in SPECIAL:
+                s.resolve(D, k, A)  # all of it: Swords to Plowshares gives them life
             else:
                 s.bury(D, k)
                 s.apply_removal(D, A, k)
@@ -4767,8 +7144,16 @@ class Game:
             big_body = b["p"] >= 4 and D.life > 10  # e.g. Murktide keeps its counters: keep swinging
             if D.life <= 9 or not (sweeper_coming or big_body):
                 D.untapped = D.untapped[3:]
-                s.tell(D, "pays {3} and sacrifices", b["card"]["_orig"]["face"], "(Deadpool's text):", s.obj(A), "draw" if s.obj(A) == "you" else "draws", "a card",
-                       kind="ability")
+                s.tell(
+                    D,
+                    "pays {3} and sacrifices",
+                    b["card"]["_orig"]["face"],
+                    "(Deadpool's text):",
+                    s.obj(A),
+                    "draw" if s.obj(A) == "you" else "draws",
+                    "a card",
+                    kind="ability",
+                )
                 s.kill(D, b)
                 A.draw(1, D)
         # tap-to-draw creatures that didn't attack on their controller's last turn (Doctor Doom, Unrivaled)
@@ -4778,14 +7163,20 @@ class Game:
                 D.draw(n, A)
                 D.life -= n
         # flash threats / flash card draw with what's left
+        if D.cmd is not None and D.cmd_zone and D.cmd["instant"] and D.cmd["creature"] and D.flash_cmd is not None:
+            if castable(D, D.cmd, D.untapped, from_cmd=True, opp_turn=True):
+                D.untapped, _ok = s.cast(D, D.cmd, D.untapped, A, from_cmd=True)
         for k in sorted(
             [
                 c
                 for c in D.hand
                 if c["instant"]
+                and not s.holds_piece(D, c)
                 and (
                     c.get("eot")
                     or c["creature"]
+                    or not c["inst_sorc"]
+                    and not sorcery_like(c)  # Disruptor Flute
                     or c["face"]
                     in ("Siphon Insight", "Sauron's Ransom", "Consult the Star Charts", "Vivi's Persistence")
                 )
@@ -4796,15 +7187,25 @@ class Game:
             if s.exposed(D, k):
                 continue
             r = castable(D, k, D.untapped, opp_turn=True)
+            if r and s.suicidal(D, k):
+                continue
+            kinds = {a[0] for a in AUTO.get(k["face"], {}).get("spell", ())}
+            if k["inst_sorc"] and kinds and kinds <= standard.ATOMS and s.spell_worth(D, A, k) < 1.0:
+                continue  # Evacuation with nothing to send back
+            if r and (k.get("x_spell") or k.get("x_creature") or k.get("x_etb")) and len(D.untapped) - len(r[0]) < 2:
+                continue  # Wan Shi Tong for X=0
             if r and r[2] == "normal" and k in D.hand:
-                D.untapped = spend(D.untapped, r[0])
+                s.pay_mana(D, r)
+                s.pay_x(D, k)
+                s.spent = len(r[0])
                 D.hand.remove(k)
                 D.stats["flex_plays"] += 1
                 s.tell(D, "casts", k["face"], "at the end of", s.whose(A, False), "turn", kind="cast")
+                s.on_cast(D, k, A)
                 if k["creature"] and s.stack_fights and s.fight(D, k, False, threat_value(k)) is not None:
                     s.bury(D, k)
                     continue
-                if k["creature"]:
+                if not k["inst_sorc"]:
                     s.enter(D, k, A, sick=False)
                 else:
                     if k["face"] == "Vivi's Persistence":
@@ -4816,8 +7217,7 @@ class Game:
                         take = 1
                         rk = can_pay(D.untapped, 1, ["U"], True, D.life, D.floor)  # kicker {1}{U} with what's left
                         if rk:
-                            D.untapped = spend(D.untapped, rk[0])
-                            D.life -= rk[1]
+                            s.pay_mana(D, rk)
                             take = 2
                             D.stats["consult_kicked"] += 1
                         s.bury(D, k)
@@ -4836,6 +7236,8 @@ class Game:
         s.m["kept_us"] = kept_us
         s.m["kept_op"] = kept_op
         first, second = (s.us, s.op) if s.on_play else (s.op, s.us)
+        s.caverns(second)
+        s.leylines()
         s.live = True
         try:
             s.play_turns(first, second, turns)
@@ -4851,10 +7253,10 @@ class Game:
         m["us_life"] = s.us.life
         m["op_life"] = s.op.life
         m["us_board"] = sum(
-            threat_value(b["card"], b["cmd"]) if not b["token"] else b["p"] + 0.5 * b["t"] for b in s.us.board
+            board_worth(b) if not b["token"] else b["p"] + 0.5 * b["t"] for b in s.us.board
         )
         m["op_board"] = sum(
-            threat_value(b["card"], b["cmd"]) if not b["token"] else b["p"] + 0.5 * b["t"] for b in s.op.board
+            board_worth(b) if not b["token"] else b["p"] + 0.5 * b["t"] for b in s.op.board
         )
         m["us_cards"] = len(s.us.hand) + len(s.us.board)
         m["op_cards"] = len(s.op.hand) + len(s.op.board)
@@ -4888,7 +7290,7 @@ class Game:
                 s.take_turn(P, s.other(P))
                 if P is s.us:
                     s.m[f"lands_t{P.turn}"] = len(P.lands)
-                    s.m[f"cols_t{P.turn}"] = "".join(sorted(set("".join(x["info"]["c"] for x in P.lands)) - {"C", "H"}))
+                    s.m[f"cols_t{P.turn}"] = "".join(sorted(set("".join(x["info"]["c"] for x in P.lands)) - {"C", "H", "K"}))
                     if s.has_threat(s.us):
                         s.m.setdefault("threat_turn", P.turn)
                     if P.turn >= 4:
@@ -4956,7 +7358,7 @@ def play(
     opp,
     profile,
     seed,
-    policy="greedy",
+    policy="aggro-tapout",
     turns=10,
     trace=False,
     adapt=False,
@@ -4967,6 +7369,7 @@ def play(
     stack=True,
     record=False,
     labels=None,
+    realistic=False,
 ):
     g = Game(
         us,
@@ -4982,6 +7385,7 @@ def play(
         plan_life=plan_life,
         stack=stack,
         record=record,
+        realistic=realistic,
     )
     g.expose_mv = expose_mv
     g.labels.update(labels or {})

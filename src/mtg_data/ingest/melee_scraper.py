@@ -31,7 +31,9 @@ import time
 from playwright.sync_api import TimeoutError as PWTimeout
 from playwright.sync_api import sync_playwright
 
+from mtg_data.core import events as event_index
 from mtg_data.core.paths import ROOT_DIR, resolve_data_dir, resolve_output_dir
+from mtg_data.core.stats import settle_decks
 from mtg_data.ingest.browser import launch as launch_browser
 from mtg_data.ingest.paging import row_key, set_paging
 from mtg_data.quality import combine_events
@@ -93,6 +95,7 @@ STANDING_FIELDS = [
 
 def dismiss_cookie_banner(page):
     for sel in [
+        "#necessaryOnlyButton", "button:has-text('Necessary cookies only')",
         "button:has-text('Accept All')", "button:has-text('Accept all')",
         "button:has-text('Accept')",     "button:has-text('I Agree')",
         "button:has-text('Agree')",      "button:has-text('OK')",
@@ -496,6 +499,22 @@ def _page_name_sources(page):
     return og, title, headings
 
 
+FACT_DATE_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\s+\d{1,2}:\d{2}\s*[AP]M", re.I)
+FACT_PLAYERS_RE = re.compile(r"([\d,]+)\s+(?:of\s+[\d,]+\s+)?Enrolled Players?", re.I)
+
+
+def page_facts(text):
+    """{date, players} from the header of an event's page, whatever it shows of them."""
+    out = {}
+    m = FACT_DATE_RE.search(text or "")
+    if m:
+        out["date"] = f"{m.group(3)}-{int(m.group(1)):02d}-{int(m.group(2)):02d}"
+    m = FACT_PLAYERS_RE.search(text or "")
+    if m:
+        out["players"] = int(m.group(1).replace(",", ""))
+    return out
+
+
 def _is_registration_only(page):
     try:
         return "registration only" in page.locator("body").inner_text().lower()
@@ -504,6 +523,38 @@ def _is_registration_only(page):
 
 
 # ── main tournament scraper ────────────────────────────────────────────────────
+
+def read_facts(page, tid):
+    """Record an event's name, date and size from the page that is open. Returns (name, facts)."""
+    name = pick_event_name(tid, *_page_name_sources(page))
+    print(f"  Name: {name}")
+    try:
+        facts = page_facts(page.locator("body").inner_text()[:6000])
+    except Exception:
+        facts = {}
+    event_index.record(DATA_DIR, _MTG_FORMAT, {tid: dict(facts, name=name)})
+    return name, facts
+
+
+def date_events(page, tids):
+    """Only the header of each event's page: what an event scraped before 4.0.0 needs to be placed in an era."""
+    dated = 0
+    for tid in tids:
+        print(f"\n→ {BASE_URL.format(tid)}")
+        try:
+            page.goto(BASE_URL.format(tid), wait_until="domcontentloaded", timeout=45000)
+            time.sleep(2)
+            dismiss_cookie_banner(page)
+            time.sleep(1)
+            _name, facts = read_facts(page, tid)
+        except Exception as e:
+            print(f"  ! {type(e).__name__}: {e}")
+            continue
+        dated += bool(facts.get("date"))
+        print(f"  Played: {facts.get('date') or 'no date on the page'}   players: {facts.get('players') or '?'}")
+    print(f"\nDated {dated} of {len(tids)} event(s). Run `python mtg.py validate-events` to place them.")
+    return dated
+
 
 def scrape_tournament(page, tid, debug=False, dump=False):
     url = BASE_URL.format(tid)
@@ -516,9 +567,7 @@ def scrape_tournament(page, tid, debug=False, dump=False):
     dismiss_cookie_banner(page)
     time.sleep(1)
 
-    # Tournament name
-    name = pick_event_name(tid, *_page_name_sources(page))
-    print(f"  Name: {name}")
+    name, _facts = read_facts(page, tid)
 
     # Click all tabs to trigger API calls and discover RoundIds
     tabs = visible_tabs(page)
@@ -632,7 +681,16 @@ def scrape_tournament(page, tid, debug=False, dump=False):
 
         print(f"matches={len(match_rows)}  standings={len(standing_rows)}")
 
+    drafts = settle_decks(all_pairings, all_standings)
+    if drafts:
+        names = ", ".join(sorted(drafts, key=_round_key))
+        print(f"  {len(drafts)} rounds were booster draft, so their decks are left out: {names}")
     return all_pairings, all_standings
+
+
+def _round_key(name):
+    m = re.search(r"\d+", name)
+    return (int(m.group()) if m else 999, name)
 
 
 # ── output ─────────────────────────────────────────────────────────────────────
@@ -781,6 +839,8 @@ def update_standings_only_bucket():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("ids",         nargs="+",        help="melee.gg tournament IDs")
+    parser.add_argument("--dates-only", action="store_true",
+                        help="Record each event's name, date and size, and scrape no rounds")
     parser.add_argument("--debug",     action="store_true", help="Print API activity")
     parser.add_argument("--dump-json", action="store_true", help="Save raw API JSON")
     args = parser.parse_args()
@@ -795,6 +855,11 @@ def main():
             viewport={"width": 1440, "height": 900},
         )
         page = ctx.new_page()
+
+        if args.dates_only:
+            date_events(page, args.ids)
+            browser.close()
+            return
 
         for tid in args.ids:
             # One failed tournament must never abort the whole run. Catch

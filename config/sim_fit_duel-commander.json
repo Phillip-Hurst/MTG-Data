@@ -1,0 +1,125 @@
+{
+ "_note": "Written by sim-check --save. sim and real: the deck's share of matches won over the same pairings.",
+ "version": "4.0.0",
+ "games": 300,
+ "results_from": "2026-10-30",
+ "results_to": "2026-11-01",
+ "matches": 1487,
+ "deck_miss": 0.0997,
+ "favourite": 0.6036,
+ "loglik": -150.2,
+ "best_loglik": 2.8,
+ "forecasts": false,
+ "decks": {
+  "Phelia, Exuberant Shepherd": {
+   "sim": 0.522,
+   "real": 0.507,
+   "matches": 302
+  },
+  "Slimefoot and Squee": {
+   "sim": 0.573,
+   "real": 0.521,
+   "matches": 284
+  },
+  "Brigid, Clachan's Heart": {
+   "sim": 0.649,
+   "real": 0.562,
+   "matches": 281
+  },
+  "Terra, Magical Adept": {
+   "sim": 0.384,
+   "real": 0.462,
+   "matches": 277
+  },
+  "Tifa Lockhart": {
+   "sim": 0.439,
+   "real": 0.477,
+   "matches": 239
+  },
+  "Glarb, Calamity's Augur": {
+   "sim": 0.354,
+   "real": 0.514,
+   "matches": 210
+  },
+  "Cloud, Midgar Mercenary": {
+   "sim": 0.508,
+   "real": 0.484,
+   "matches": 188
+  },
+  "Deadpool, Trading Card": {
+   "sim": 0.675,
+   "real": 0.489,
+   "matches": 184
+  },
+  "Aragorn, King of Gondor": {
+   "sim": 0.694,
+   "real": 0.525,
+   "matches": 181
+  },
+  "Emry, Lurker of the Loch": {
+   "sim": 0.191,
+   "real": 0.52,
+   "matches": 152
+  },
+  "Satya, Aetherflux Genius": {
+   "sim": 0.705,
+   "real": 0.514,
+   "matches": 140
+  },
+  "Atraxa, Grand Unifier": {
+   "sim": 0.44,
+   "real": 0.429,
+   "matches": 126
+  },
+  "Quintorius, History Chaser": {
+   "sim": 0.518,
+   "real": 0.415,
+   "matches": 123
+  },
+  "Light-Paws, Emperor's Voice": {
+   "sim": 0.565,
+   "real": 0.492,
+   "matches": 65
+  },
+  "Asmoranomardicadaistinaculdacar": {
+   "sim": 0.388,
+   "real": 0.5,
+   "matches": 52
+  },
+  "Ertai Resurrected": {
+   "sim": 0.388,
+   "real": 0.5,
+   "matches": 40
+  },
+  "Grist, the Hunger Tide": {
+   "sim": 0.364,
+   "real": 0.417,
+   "matches": 36
+  },
+  "Acererak the Archlich": {
+   "sim": 0.074,
+   "real": 0.4,
+   "matches": 35
+  },
+  "Aerid Konstrari": {
+   "sim": 0.608,
+   "real": 0.591,
+   "matches": 22
+  },
+  "Azusa, Lost but Seeking": {
+   "sim": 0.073,
+   "real": 0.714,
+   "matches": 21
+  },
+  "Aminatou, the Fateshifter": {
+   "sim": 0.275,
+   "real": 0.8,
+   "matches": 10
+  },
+  "Raph & Mikey, Troublemakers": {
+   "sim": 0.109,
+   "real": 0.5,
+   "matches": 6
+  }
+ }
+}

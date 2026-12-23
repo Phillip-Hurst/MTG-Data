@@ -28,7 +28,7 @@ import re
 import sys
 
 from mtg_data.core.paths import resolve_data_dir, resolve_output_dir
-from mtg_data.sim import cardpool, coverage, engine, formats, opponents
+from mtg_data.sim import cardpool, coverage, engine, formats, opponents, strategy
 from mtg_data.sim import forge as forgemod
 
 
@@ -41,23 +41,29 @@ def _args(argv=None):
     p.add_argument("--opponents", type=int, default=10, help="how many of the top decks to play (default 10)")
     p.add_argument("--min-lists", type=int, default=3, help="smallest pool worth playing (default 3)")
     p.add_argument("--games", type=int, default=1000, help="games per matchup per variant (default 1000)")
-    p.add_argument("--turns", type=int, default=10, help="turns each (default 10)")
+    p.add_argument("--turns", type=int, default=15, help="turns each (default 15; 10 before 4.0)")
     p.add_argument(
         "--policy",
-        choices=["greedy", "hold", "plan", "control", "adaptive", "both", "all"],
-        default="greedy",
-        help="greedy taps out; hold keeps counter mana up once a threat is down; plan weighs each turn's "
-        "casts against what holding an answer is worth; both = greedy and hold; all = all three",
+        default=strategy.DEFAULT,
+        help="position-pacing. Position: aggro, midrange (reads the role each turn), control. Pacing: tapout, "
+        "cautious (an answer up behind a threat), adaptive (weighs holding an answer each turn). "
+        "E.g. midrange-cautious. both = aggro tapout and cautious; all = aggro at the three pacings; "
+        "grid = all nine",
     )
     p.add_argument(
         "--hold-weight",
         default="1",
-        help="plan only: how much a held answer counts against casting now. A comma list sweeps it, e.g. 0.5,1,1.5,2",
+        help="adaptive pacing only: how much a held answer counts against casting now. A comma list sweeps it",
     )
     p.add_argument(
         "--one-layer",
         action="store_true",
         help="the 2.6.0 response window: one counter per spell, no counter wars, no protection spells",
+    )
+    p.add_argument(
+        "--simple-opponents",
+        action="store_true",
+        help="opponents tap out and attack every turn, as before 4.0, instead of playing as in coverage",
     )
     p.add_argument(
         "--opponents-plan",
@@ -74,7 +80,8 @@ def _args(argv=None):
         action="append",
         default=[],
         metavar="'OUT -> IN'",
-        help="a variant to compare against the list as it is; repeatable",
+        help="a variant to compare against the list as it is; '2 A -> 2 B' swaps two copies, 'A -> B; C -> D' "
+        "makes one variant of two swaps; repeatable",
     )
     p.add_argument("--since", help="only opponents' lists from this date (default: the era start)")
     p.add_argument("--pool", help="JSON opponent pool instead of the scrapes: {name: [{id, cards, commander}]}")
@@ -103,6 +110,8 @@ def _slug(s):
 
 def _weighted(results, shares, key):
     ws = [(shares[o], r[key]) for o, r in results.items() if r.get(key) is not None]
+    if not any(w for w, _ in ws):  # only decks nobody has played lately: weigh them alike
+        ws = [(1, v) for _, v in ws]
     tot = sum(w for w, _ in ws)
     return round(sum(w * v for w, v in ws) / tot, 2) if tot else None
 
@@ -177,39 +186,32 @@ def main(argv=None):
 
     variants = [("as is", ours)]
     for sw in a.swap:
-        if "->" not in sw:
-            print(f"deck-sim: --swap needs 'OUT -> IN', got {sw!r}", file=sys.stderr)
+        try:
+            variants.append(cardpool.swap_cards(ours, sw, prof, index, ident))
+        except ValueError as e:
+            print(f"deck-sim: {e}", file=sys.stderr)
             return 1
-        out_n, in_n = (x.strip() for x in sw.split("->", 1))
-        ok, ik = index.resolve(out_n), index.resolve(in_n)
-        if ok not in ours or not ik:
-            print(
-                f"deck-sim: can't swap {out_n!r} for {in_n!r}: "
-                f"{'not in the deck' if ok not in ours else 'no card data'}",
-                file=sys.stderr,
-            )
-            return 1
-        legal = (atomic[ik][0].get("legalities") or {}).get(prof["legality"])
-        if legal not in ("Legal", "Restricted"):
-            print(f"deck-sim: {in_n} is {legal or 'not legal'} in {prof['name']}", file=sys.stderr)
-            return 2
-        v = list(ours)
-        v[v.index(ok)] = ik  # same slot, so every variant sees the same shuffles
-        variants.append((f"{in_n} for {out_n}", v))
 
     pools, report = {}, {}
     if not a.goldfish:
-        since = a.since
-        if not since:
+        since, era, note = a.since, None, ""
+        if not since and not a.pool:
             try:
                 from mtg_data.core.era import resolve_era
 
-                since = resolve_era(prof["name"])["start_str"]
+                era = resolve_era(prof["name"])["start_str"]
             except Exception as e:  # the era is advice here, not a gate
                 print(f"deck-sim: no era for {prof['name']} ({e}); using every list on disk")
-        pools, report = opponents.load_pools(
-            prof, data_dir, index, since=since, top=a.opponents, min_lists=a.min_lists, pool_file=a.pool
-        )
+        if era:
+            pools, report, since, note = opponents.load_current(
+                prof, data_dir, index, era, top=a.opponents, min_lists=a.min_lists
+            )
+        else:
+            pools, report = opponents.load_pools(
+                prof, data_dir, index, since=since, top=a.opponents, min_lists=a.min_lists, pool_file=a.pool
+            )
+        if note:
+            print(f"deck-sim: {note}")
         print(
             f"deck-sim: {report['lists_read']} lists read since {since or 'the start'}, "
             f"{report['lists_in_pools']} in the top {len(pools)} pools; skipped {report['skipped'] or 'none'}"
@@ -243,7 +245,12 @@ def main(argv=None):
     if a.coverage:
         return _write_coverage(a, prof, cov_ours, cov_pools, {k: v["share"] for k, v in pools.items()})
 
-    policies = {"both": ["greedy", "hold"], "all": ["greedy", "hold", "plan"]}.get(a.policy, [a.policy])
+    sets = {"both": strategy.PLAYSTYLES[:2], "all": strategy.PLAYSTYLES[:3], "grid": strategy.PLAYSTYLES}
+    try:
+        policies = sets.get(a.policy) or [strategy.playstyle(a.policy)]
+    except ValueError as e:
+        print(f"deck-sim: {e}", file=sys.stderr)
+        return 1
     try:
         weights = [float(w) for w in str(a.hold_weight).split(",") if w.strip()]
     except ValueError:
@@ -253,11 +260,17 @@ def main(argv=None):
         weights = [1.0]
     runs = []
     for pol in policies:
-        if pol == "plan":
-            runs += [(f"plan w={w:g}" if len(weights) > 1 else "plan", pol, w) for w in weights]
+        if pol.endswith("-adaptive"):
+            runs += [(f"{pol} w={w:g}" if len(weights) > 1 else pol, pol, w) for w in weights]
         else:
             runs.append((pol, pol, 1.0))
-    kw = dict(turns=a.turns, adapt=a.respect_deadpool, opp_plan=a.opponents_plan, stack=not a.one_layer)
+    kw = dict(
+        turns=a.turns,
+        adapt=a.respect_deadpool,
+        opp_plan=a.opponents_plan,
+        stack=not a.one_layer,
+        realistic=not (a.simple_opponents or a.opponents_plan),
+    )
     results, traces = {}, []
     for label, cards in variants:
         us = {"cards": cards, "commander": cmd, "ident": ident}

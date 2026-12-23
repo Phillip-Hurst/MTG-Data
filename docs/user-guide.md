@@ -26,6 +26,8 @@ python3 scripts/setup_workspace.py      # macOS / Linux
 
 Setup is what makes the skills useful. Without it there's no workspace, no scrape script, and no archetype baseline, so every question comes back "no local data." Details in [Set up local scraping](#set-up-local-scraping) below.
 
+Then `python mtg.py status` says what you have, how old it is, and what to run next.
+
 Prefer a file? `python scripts/build_plugin.py` builds `mtg-data.plugin`, a zip of the plugin layout, for installing from a local checkout.
 
 ---
@@ -34,16 +36,23 @@ Prefer a file? `python scripts/build_plugin.py` builds `mtg-data.plugin`, a zip 
 
 The scrapers run on your own machine. They pull the cleanest, most complete data (full melee round data, MTGO Challenge and 5-0 lists), and Claude reads what they produce.
 
+| Source | What it gives | How it's fetched |
+|---|---|---|
+| melee.gg | Every round's pairings: win rates and matchups, on paper | A visible Chrome window |
+| MTGO | Challenge and league lists, each Challenge player's record, and the top 8 bracket | Plain HTTP; a browser only if that returns nothing |
+| mtgtop8 | Top finishers and their lists, paper and online | Plain HTTP |
+| Scryfall | The legal card pool, rarities, and the list of sets | Plain HTTP |
+
 What a session can fetch live, with no local data:
 
 - **mtgtop8** renders as plain HTML, so it's the reliable live source: archetype meta share, the current decks to beat, and aggregate decklists. `scripts/setup_workspace.py` seeds a per-format baseline from it.
-- **MTGO decklists and magic.gg results are JavaScript-rendered.** A plain fetch gets a loading shell instead of cards, so card-level data comes from the local MTGO scrape.
+- **MTGO decklists and magic.gg results are JavaScript-rendered.** A page reader gets a loading shell instead of cards. The local MTGO fetch reads the data the page embeds, so card-level data comes from there.
 - **melee.gg** pairings and standings, the data behind the matchup matrix and head-to-head win rates, are JavaScript-rendered and the API is OAuth-gated. They come only from the local scraper, which drives a real browser.
 
 ## Requirements
 
 - Python 3.10 or newer.
-- One third-party package: Playwright, which drives the browser for melee.gg and MTGO. Everything else is the standard library. `scripts/setup_workspace.py` offers to install it, or do it yourself:
+- One third-party package: Playwright, which drives the browser for melee.gg. Everything else is the standard library. `scripts/setup_workspace.py` offers to install it, or do it yourself:
 
   ```
   pip install -e .
@@ -60,7 +69,7 @@ What a session can fetch live, with no local data:
 Setup will:
 
 1. Check your Python version.
-2. Offer to install Playwright and Chromium (melee.gg needs it, MTGO doesn't).
+2. Offer to install Playwright and Chromium (melee.gg needs it, nothing else does).
 3. Let you pick which formats to track. Type numbers or names, comma-separated (`1,2` or `Standard, Modern`).
 4. Build a folder tree, one branch per format:
 
@@ -79,7 +88,9 @@ Setup will:
    ```
 
 5. Write an `mtg_workspace.json` manifest at the root so Claude knows where each format's data lives.
-6. Seed each format's archetype baseline from mtgtop8 (optional, asks first) so the classifier has references before your first scrape.
+6. Fill each format (optional, asks first): the legal card pool, mtgtop8's archetype baseline and newest events, and the last two weeks of MTGO. That's enough for the Format page to open with shares, lists and MTGO win rates.
+
+The workspace sits beside the clone by default, and every command run from the clone finds it there.
 
 Re-run `scripts/setup_workspace.py` any time to add a format. It won't clobber a config you've tuned.
 
@@ -92,7 +103,19 @@ scrape.bat          (Windows)
 ./scrape.sh         (macOS / Linux)
 ```
 
-It scrapes melee.gg, then MTGO, then validates what it got (below) and audits the archetype references. Data accumulates, so you don't re-scrape what you already have.
+It reads mtgtop8, then melee.gg, then MTGO, then validates what it got (below) and audits the archetype references. Data accumulates, so you don't re-scrape what you already have.
+
+melee.gg asks two things the first time a browser opens it, its cookie notice and your location. The scraper takes necessary cookies only and declines the location.
+
+**Events with more than one format** (the World Championship, a Pro Tour, a team event) aren't listed under any one format in melee's search, so add those by the number in the event's address:
+
+```
+python mtg.py melee-scraper 471980
+```
+
+Their draft rounds are recognised and left out.
+
+**Unattended, on Windows**: `scripts\run_scheduled.ps1` is the version for Task Scheduler. It logs every step and exits non-zero when a source fails or comes back empty.
 
 Under the hood the script sets three environment variables and calls the fetchers:
 
@@ -108,6 +131,45 @@ python mtg.py fetch-mtgo --format Modern
 ```
 
 `fetch-melee` flags: `--format`, `--since YYYY-MM-DD`, `--dry-run`, `--fetch-sets`.
+
+## Read the format
+
+```
+python mtg.py matchup-lab                               the page (Matchup Lab.bat on Windows), then Format
+python mtg.py format-view --format Standard             the same table in the terminal
+python mtg.py format-view --since last --csv out        this era and the one before, as CSV files
+python mtg.py format-view --level paper                 melee.gg alone; also top (pro and major) and mtgo
+python mtg.py card-use --sort rising                    the cards being picked up, and the decks they're in
+```
+
+How to read a row:
+
+| Column | What it is |
+|---|---|
+| Share | Of players, not matches. A deck that wins keeps playing, so a share of matches flatters it. |
+| Last 2 weeks | Share now, and its move on the weeks before. Of players when 300 or more are that recent, else of published lists. Start here: the window's share is dominated by whatever big event opened the set. |
+| Win % and range | The record, and where the true rate probably sits. The range counts a pilot's rounds as less than that many separate matches. |
+| Estimate | The win rate after allowing for the sample. A deck at 70% over 10 matches lands near the field; one at 56% over 400 barely moves. |
+| Over 50% | The chance the deck is a favourite against the field at all. |
+| Top 8s | Out of its pilots who played an event of 32 or more. |
+
+**Where a record comes from.** A deck's page splits it into paper and MTGO. An MTGO event counts for records when 90% or more of its players' lists are published. From a larger one, only the top 8 bracket counts, and the Events tab marks it. [Limitations](limitations.md#how-to-read-a-win-rate) has the reasons.
+
+**The test plan.** Set the field you expect on What to play, then pick your deck on Test plan and say how many matches you have time for. The split follows how often you'll meet a deck times how unsettled the matchup is. "Download the lists" saves one real list for each, the one most like the rest, in a format Arena, MTGO and Moxfield read. "Download a log sheet" saves a row per match.
+
+**Right after a set or a ban** the era has little in it. The page offers the previous era as well, and Matchup Lab borrows lists from the weeks before, leaves out any with cards that are no longer legal, and says so.
+
+### How far to trust the simulator
+
+Matchup Lab plays your list against these decks. Beside each one it shows how much of the deck the engine plays in full, when that's under 60%, and how its win rate there compares with real results, when that's been checked:
+
+```
+python mtg.py sim-check --format Standard --min-matches 1 --save
+```
+
+That plays the format's decks against each other and compares with the matches in your data folder. In December 2026 a Standard deck's win rate missed the real one by 11.7 points on average, and a Duel Commander deck's by 10.0. Single matchups are no better than a coin flip, so take those from the Format page.
+
+Use the simulator for questions about your own list: does a swap help, how often do you have your third land and a play on turn 2, does holding up mana pay. Compare two versions, run enough games that the margin is smaller than the change, and trust a change that shows up against most of the field over one that rests on a single opponent. A swap can move several copies: `2 Spell Pierce -> 2 Spell Snare`.
 
 ---
 
@@ -133,7 +195,7 @@ python mtg.py audit-refs --strict
 
 ## Format eras, and what happens when cards get banned
 
-The search window opens at the start of the current **era**: the later of the newest set release (`config/set_releases.json`) and the newest banned and restricted announcement (`config/bans.json`). A ban and a set release inside 14 days count as one reset, anchored on the earlier date.
+The search window opens at the start of the current **era**: the later of the newest set release (`config/set_releases.json`, topped up from Scryfall whenever the card pool refreshes) and the newest banned and restricted announcement (`config/bans.json`). A ban and a set release inside 14 days count as one reset, anchored on the earlier date.
 
 ```
 python mtg.py era
@@ -229,4 +291,6 @@ Point an alias at a name the manifest doesn't carry and you split a deck instead
 
 ## Data freshness
 
-Check the newest event date in `melee_<format>_all_pairings.csv` before trusting local data. More than 2 weeks old, run the scrape script. The skills will tell you when they're working from stale data, and that warning is worth reading.
+Run `python mtg.py status`. It reports, for each format, when each source last answered, the date of the newest results, whether the pool was validated for the current era, and the command that fixes anything stale. More than 2 weeks old, run the scrape script. The Format page prints the same warnings above its table.
+
+Data scraped before 4.0.0 has no event dates. A `fetch-melee` run dates most of it from melee's search; the Format page names what's left with the command for it (`melee-scraper --dates-only <ids>`).

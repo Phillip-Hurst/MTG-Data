@@ -10,7 +10,7 @@
 # only runs the two fetchers. This runs the whole chain the old vault wrapper
 # (Run-MtgScrapes.ps1) ran, against the 2.0 layout:
 #
-#   fetch-mtgo -> classify-decks -> fetch-melee (validate, corrections, audit)
+#   fetch-mtgtop8-events -> fetch-mtgo -> classify-decks -> fetch-melee (validate, corrections, audit)
 #   -> build-baseline -> update-archetypes -> build-refs-from-melee
 #
 # Every step is logged to <DataDir>\..\logs\mtg_scrape_<stamp>.log. Exit code
@@ -115,6 +115,9 @@ function Invoke-Mtg([string[]]$CmdArgs) {
     return $ec
 }
 
+# --- mtgtop8 (plain HTTP, labelled lists; its own failure stops nothing) ---
+[void](Invoke-Mtg @('fetch-mtgtop8-events', '--format', $Format))
+
 # --- MTGO ---
 $mtgoEc = Invoke-Mtg @('fetch-mtgo', '--format', $Format)
 if ($mtgoEc -eq 0) {
@@ -154,6 +157,7 @@ if ($mtgoEc -ne 0 -or $meleeEc -ne 0) {
 $quiet = @()
 $logText = Get-Content -LiteralPath $logFile -Raw -Encoding UTF8
 if ($logText -match 'Done\. 0 new deck entries logged') { $quiet += 'MTGO returned no new decks' }
+if ($logText -match '[1-9]\d* to fetch' -and $logText -match 'Done\. 0 event\(s\), 0 deck\(s\)') { $quiet += 'MTGO listed events but none could be read' }
 if ($logText -match 'Tournaments found: 0') { $quiet += 'melee discovery found no events' }
 if ($logText -match 'Discovery is incomplete') { $quiet += 'melee discovery stopped early' }
 if ($quiet.Count -gt 0) {

@@ -39,6 +39,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
 
 
 from mtg_data.classify import classifier, refs_store
+from mtg_data.core import cardnames, store
 from mtg_data.core.paths import default_data_dir, default_output_dir
 
 # Data is read from MTG_DATA_DIR (defaults to the checkout root, the flat
@@ -101,15 +102,11 @@ def load_events(*json_paths):
 
 
 def load_classifications():
-    if not os.path.exists(CLASS_FILE):
-        return {}
-    with open(CLASS_FILE, encoding="utf-8") as f:
-        return json.load(f)
+    return store.read(CLASS_FILE, {})
 
 
 def save_classifications(classifications):
-    with open(CLASS_FILE, "w", encoding="utf-8") as f:
-        json.dump(classifications, f, indent=2, ensure_ascii=False)
+    store.write(CLASS_FILE, classifications, indent=2)
 
 
 def normalize_card_name(name: str) -> str:
@@ -118,9 +115,10 @@ def normalize_card_name(name: str) -> str:
     MTGO exports double-faced cards as "Front // Back" (e.g.
     "Aang, Swift Savior // Aang and La, Ocean's Fury"), while
     melee.gg and our refs store only the front face name.
-    Stripping the back face lets match_score work across both sources.
+    Stripping the back face lets match_score work across both sources, and so
+    does giving MTGO's Omenpaths cards the names they have on paper.
     """
-    return name.split(" // ")[0].strip()
+    return cardnames.paper(name.split(" // ")[0].strip())
 
 
 def normalize_deck(card_dict: dict) -> dict:

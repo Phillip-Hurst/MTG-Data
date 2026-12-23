@@ -9,7 +9,7 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img src="icon.svg" alt="" width="22" height="22"><span>Matchup Lab</span></div>
+  <div class="brand"><img src="icon.svg" alt="" width="22" height="22"><span>Matchup Lab</span><a class="nav" href="format.html">Format</a></div>
   <div class="fmt">
     <label for="format">Format</label>
     <select id="format"></select>
@@ -65,12 +65,21 @@
       </div>
       <div class="grid2">
         <div class="field">
-          <label for="policy">Playstyle</label>
-          <select id="policy"></select>
+          <label for="position">Position</label>
+          <select id="position"></select>
+        </div>
+        <div class="field">
+          <label for="pacing">Pacing</label>
+          <select id="pacing"></select>
+        </div>
+        <p class="sub style-hint" id="style-hint"></p>
+        <div class="field wide">
+          <label for="opp-style">How opponents play</label>
+          <select id="opp-style"><option value="real">Realistic: as in coverage</option><option value="simple">Simple: tap out every turn</option></select>
         </div>
         <div class="field">
           <label for="turns">Turns each</label>
-          <input id="turns" type="number" min="4" max="20" value="10">
+          <input id="turns" type="number" min="4" max="20" value="15">
         </div>
         <div class="field">
           <label for="workers">Cores</label>
@@ -110,10 +119,10 @@
         </div>
       </div>
       <table class="grid opps" id="opps">
-        <thead><tr><th class="ck"></th><th>Opponent</th><th class="num">Share</th><th class="num">Lists</th><th>Playstyle</th></tr></thead>
+        <thead><tr><th class="ck"></th><th>Opponent</th><th class="num">Share</th><th class="num">Lists</th><th>Your playstyle</th></tr></thead>
         <tbody></tbody>
       </table>
-      <p class="foot">A playstyle set here applies to that matchup only. <b>adaptive</b> decides each turn whether you're the beatdown or the control; <b>control</b> holds back what your sweeper would kill. The deck-sim skill has the details.</p>
+      <p class="foot">A playstyle set here applies to that matchup only. <b>Position</b> is who attacks and who defends; <b>pacing</b> is whether you tap out or keep an answer up.</p>
     </div>
 
     <div class="tab" id="tab-results">

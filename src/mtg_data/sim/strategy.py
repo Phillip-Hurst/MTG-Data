@@ -2,23 +2,34 @@
 How a player plays this turn: a posture chosen each turn from the game in front of it, not fixed for
 the game. Playing Magic is fencing: the same list attacks one turn and parries the next.
 
-Playstyles are what a run is set to, per matchup:
+A playstyle is two choices, set per run or per matchup, and written "position-pacing" (midrange-cautious).
 
-    greedy    tap out every turn (the default through 3.1)
-    hold      keep counter mana up once a threat is down
-    plan      weigh each cast against holding an answer for their next turn (the planner)
-    control   with a sweeper in hand against a creature board: hold back what it would kill, wipe for 2+
-    adaptive  choose a posture every turn, below
+Position: who we are in the matchup. It decides who attacks, blocks and wipes the board.
 
-Postures (adaptive chooses one each turn; control is adaptive with only the control posture):
+    aggro     always the beatdown: deploy and attack
+    midrange  the role is read again every turn: attack when we're the beatdown, defend when we aren't
+    control   never the beatdown: creatures stay home, sweepers wait for two, the late game is ours
 
-    survive   their board kills us within two turns: answers and blockers first
+Pacing: what we do with our mana.
+
+    tapout    the best plays we can afford, every turn
+    cautious  a threat goes down with an answer still up behind it, and mana stays up once it's there
+    adaptive  each turn, score tapping out against keeping an answer or flash play up (the planner)
+
+An answer is a counterspell, or instant removal that kills something their list plays. A free one (Force of
+Will) needs no mana kept. Cautious waits at most MAX_WAIT turns for that: a threat held longer goes down
+bare, and so does one we need because their board kills within three turns.
+
+The names used through 3.2 still work (ALIASES). greedy and plan play the same games as before; hold,
+control and adaptive map to the nearest pair and don't.
+
+Postures (the position chooses one each turn):
+
+    survive   their board kills us within two turns: mana is spent now
     control   a sweeper in hand, they're the creature deck and their board is worth at least ours
-    protect   we're the control and have a threat that wins on its own: keep answers up for theirs
-    defend    we're the control without one: creatures stay home unless attacking costs no defence,
-              and a threat goes down with one answer still up, unless their clock forces it
-    race      we're the beatdown: everything in, attack, as greedy does
-    develop   nothing pressing (control playstyle): deploy, as greedy does
+    protect   we're the control and have a threat that wins on its own
+    defend    we're the control without one: creatures stay home unless attacking costs no defence
+    race      we're the beatdown: everything in, attack
 
 Role comes first (Mike Flores, "Who's the Beatdown?", docs/strategy-lens.md): the player whose board
 kills first is the beatdown, the other is the control, rechecked every turn. With no clock on either side
@@ -32,21 +43,132 @@ Threat assessment is the other half. A threat's worth isn't its size: Sheoldred 
 draining two a draw behind a 4/5 body; Malcolm needs a second threat beside him. threat_profile reads
 what a permanent does each turn (combat damage, drain, cards) and whether that wins unanswered.
 
-What each posture changes today: control holds creatures the sweeper would kill and wipes for two or
-more; protect keeps answers up like hold. survive, race and develop play as greedy and are recorded, so
-a report shows how often a list is in each; they get behaviours of their own next.
+What each posture changes: control holds creatures the sweeper would kill and wipes for two or more;
+defend keeps attackers home; every posture but race takes even trades on blocks.
 """
 
 import math
+from collections import namedtuple
 
 from mtg_data.sim import engine
 
-PLAYSTYLES = ("greedy", "hold", "plan", "control", "adaptive")
-POSTURES = ("survive", "control", "protect", "defend", "race", "develop")
+POSITIONS = {
+    "aggro": "You're the beatdown every turn: deploy and attack.",
+    "midrange": "Decides each turn: attack when you're ahead on the race, defend when you aren't.",
+    "control": "Defends: creatures stay home, sweepers wait for two or more.",
+}
+PACINGS = {
+    "tapout": "Spends its mana on the best plays every turn.",
+    "cautious": "Plays a threat with a counterspell or removal still up. Waits up to 2 turns for that.",
+    "adaptive": "Each turn, weighs tapping out against keeping an answer up.",
+}
+PLAYSTYLES = tuple(f"{p}-{q}" for p in POSITIONS for q in PACINGS)
+DEFAULT = "aggro-tapout"
+ALIASES = {
+    "greedy": "aggro-tapout",
+    "hold": "aggro-cautious",
+    "plan": "aggro-adaptive",
+    "control": "control-tapout",
+    "adaptive": "midrange-cautious",
+}
+POSTURES = ("survive", "control", "protect", "defend", "race")
+MAX_WAIT = 2  # turns a cautious player holds a castable threat for want of an answer behind it
 ROLES = ("beatdown", "control")
 
 WINS_ALONE_TURNS = 4  # a threat that kills from 20 in this many turns unanswered wins on its own
 CREATURE_DECK = 0.30  # share of an opponent's nonland cards that are creatures for "the creature deck"
+
+
+# ------------------------------------------------------------------ how the opponents are piloted (4.0.0)
+#
+# Style is a playstyle plus three habits pilots of these decks show in coverage and primers
+# (docs/opponent-playstyles.md has the evidence, deck by deck):
+#
+#   patience   turns a key spell (the commander, a planeswalker, a threat of 3+ mana) waits while we have
+#              mana up for a counterspell our list plays. It's cast at once when we tap out. Free counters
+#              (Force of Will, Subtlety) aren't played around, and a player who is behind waits for nothing.
+#   guard      once a threat is down, mana for a protection spell in hand stays up (Tifa, Light-Paws)
+#   hold_back  creatures on the board after which the rest stay in hand against a list with sweepers
+Style = namedtuple("Style", "position pacing patience guard hold_back")
+COUNTER_ODDS = 0.35  # chance we hold a castable counterspell from which a patient pilot waits
+KEY_MV = 3
+SWEEPERS = 2  # sweepers in the other list that make a creature deck hold back
+
+OPPONENTS = {
+    "Aragorn, King of Gondor": Style("midrange", "adaptive", 1, False, 3),
+    "Asmoranomardicadaistinaculdacar": Style("aggro", "tapout", 0, False, 3),
+    "Atraxa, Grand Unifier": Style("control", "adaptive", 2, False, None),
+    "Brigid, Clachan's Heart": Style("midrange", "tapout", 1, False, 3),
+    "Cloud, Midgar Mercenary": Style("aggro", "tapout", 0, False, 3),
+    "Deadpool, Trading Card": Style("aggro", "tapout", 0, False, 3),
+    "Glarb, Calamity's Augur": Style("midrange", "adaptive", 1, False, None),
+    "Light-Paws, Emperor's Voice": Style("aggro", "tapout", 1, True, None),
+    "Phelia, Exuberant Shepherd": Style("aggro", "tapout", 0, False, 2),
+    "Quintorius, History Chaser": Style("control", "tapout", 1, False, None),
+    "Satya, Aetherflux Genius": Style("midrange", "adaptive", 1, False, 3),
+    "Slimefoot and Squee": Style("midrange", "tapout", 0, False, 3),
+    "Terra, Magical Adept": Style("midrange", "tapout", 0, False, 3),
+    "Tifa Lockhart": Style("aggro", "tapout", 1, True, None),
+}
+
+
+def pilot(commander, cards):
+    """The Style for an opponent: OPPONENTS by commander, else read off the list (card dicts, lands included):
+    how many counterspells, sweepers, creatures and protection spells it plays, and what its creatures cost. Cheap
+    creatures make a beatdown deck however few there are (Izzet Prowess has 11); a deck whose creatures cost 4 and 5
+    is trading until they land, however many there are."""
+    if commander in OPPONENTS:
+        return OPPONENTS[commander]
+    spells = [c for c in cards if not c["land"]]
+    if not spells:
+        return Style("aggro", "tapout", 0, False, None)
+    n = len(spells)
+    share = lambda f: sum(1 for c in spells if f(c)) / n  # noqa: E731
+    counters = share(lambda c: "counter" in c["roles"])
+    creatures = share(lambda c: c["creature"])
+    sweepers = share(lambda c: "sweeper" in c["roles"])
+    guard = share(lambda c: c["instant"] and "protect" in c["roles"])
+    costs = [c["mv"] for c in spells if c["creature"]]
+    cost = sum(costs) / len(costs) if costs else 0
+    if creatures < 0.25 and (counters >= 0.2 or sweepers >= 0.03):
+        position = "control"
+    elif counters >= 0.1 or cost >= 3.5 or creatures < 0.25 or (creatures < 0.4 and cost > 2):
+        position = "midrange"
+    else:
+        position = "aggro"
+    return Style(
+        position,
+        "adaptive" if counters >= 0.1 else "tapout",
+        0 if position == "aggro" else 1,
+        guard >= 0.06,
+        3 if creatures >= 0.4 else None,
+    )
+
+
+def describe(style):
+    """A Style in words, for the page: 'Midrange, Adaptive; waits 1 turn for you to tap out'."""
+    bits = []
+    if style.patience:
+        bits.append(f"waits up to {style.patience} turn{'s' if style.patience > 1 else ''} for you to tap out")
+    if style.guard:
+        bits.append("keeps protection up")
+    if style.hold_back:
+        bits.append(f"holds creatures past {style.hold_back} if you play sweepers")
+    return "; ".join([label(f"{style.position}-{style.pacing}"), *bits])
+
+
+def playstyle(name):
+    """The playstyle's full name, from it or a name used through 3.2. ValueError when it's neither."""
+    key = str(name or "").strip().lower()
+    key = ALIASES.get(key, key)
+    if key not in PLAYSTYLES:
+        raise ValueError(f"playstyle must be one of {', '.join(PLAYSTYLES)}, got {name!r}")
+    return key
+
+
+def label(name):
+    """'midrange-cautious' -> 'Midrange, Cautious'."""
+    return ", ".join(x.capitalize() for x in playstyle(name).split("-"))
 
 
 def threat_profile(g, P, b):
@@ -96,7 +218,7 @@ def sweeper_ready(g, P):
 
 def board_value(P):
     return sum(
-        engine.threat_value(b["card"], b["cmd"]) if not b["token"] else b["p"] + 0.5 * b["t"]
+        engine.board_worth(b) if not b["token"] else b["p"] + 0.5 * b["t"]
         for b in P.board
         if b["card"]["creature"]
     )
@@ -120,19 +242,18 @@ def role(g, P):
     return "beatdown" if pressure(P) > pressure(opp) else "control"
 
 
-def posture(g, P, style):
-    """The posture P takes this turn under playstyle `style`."""
-    if style not in ("control", "adaptive"):
-        return "develop"
+def posture(g, P, position):
+    """The posture P takes this turn from its position."""
+    if position == "aggro":
+        P.role = "beatdown"
+        return "race"
     opp = g.other(P)
-    if style == "adaptive" and clock_turns(g, opp) <= 2:
+    if clock_turns(g, opp) <= 2:
         return "survive"
     theirs = [b for b in opp.board if b["card"]["creature"]]
     if sweeper_ready(g, P) and creature_deck(opp) and theirs and board_value(opp) >= board_value(P):
         return "control"  # something to wipe, and our own board isn't the bigger loss
-    if style == "control":
-        return "develop"
-    P.role = role(g, P)
+    P.role = "control" if position == "control" else role(g, P)
     if P.role == "beatdown":
         return "race"
     if any(threat_profile(g, P, b)["wins_alone"] for b in P.board):
