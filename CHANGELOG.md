@@ -18,6 +18,8 @@ and gives you one command to keep that data current.
   unnamed. It's 9%.
 - **The review queue shows what the page calls each deck,** with a table at the top, so you
   can rule on a few dozen names instead of 1,500 decks.
+- **Three decks stop being split in two.** Jund Aggro is Jund Sacrifice, UW Control is Azorius
+  Control, and Orzhov Amalia is Orzhov Lifegain.
 - **`data-check` tests all of that.** On its first run it found 2 league lists nothing was
   reading: a player with two 5-0s in one league has two lists at one address, and the pool
   kept the first.

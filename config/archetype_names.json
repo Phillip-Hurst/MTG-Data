@@ -1,6 +1,7 @@
 {
  "_comment": "Canonical Standard archetype names. Every source's spelling resolves onto one of these through mtg_stats.ARCHETYPE_ALIASES. Add a name here when deck-check names a new archetype.",
  "names": [
+  "Azorius Control",
   "Azorius Flash",
   "Azorius Momo",
   "Bant Airbending",

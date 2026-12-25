@@ -92,6 +92,12 @@ ARCHETYPE_ALIASES = {
     "Orzhov": "Orzhov Lifegain",
     "Orzhov Combo": "Orzhov Lifegain",
     "Orzhov Midrange": "Orzhov Lifegain",
+
+    # 2026-12-25, Phill's rulings: each pair is one deck with slight differences.
+    # They shared 84 to 86% of their cards in the Star Trek pool.
+    "Orzhov Amalia": "Orzhov Lifegain",
+    "Jund Aggro": "Jund Sacrifice",
+    "UW Control": "Azorius Control",
 }
 
 
