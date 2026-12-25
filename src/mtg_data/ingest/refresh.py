@@ -16,6 +16,7 @@ to 21 December 2026 failed, and said so only in a log.
 
 import argparse
 import datetime as dt
+import importlib.util
 import json
 import os
 import subprocess
@@ -41,6 +42,12 @@ class Step(NamedTuple):
     needs: tuple = ()  # steps that have to have worked
     soft: bool = False  # a failure is worth saying and doesn't spoil the rest
     look: tuple = ()  # exit codes that mean "read this", not "broken"
+    fine: tuple = (0,)  # exit codes that mean it worked
+
+
+def can_browse():
+    """melee.gg only answers a real browser window, which takes Playwright. Nothing else here does."""
+    return importlib.util.find_spec("playwright") is not None
 
 
 def steps(fmt, notes_dir, today=None):
@@ -60,7 +67,8 @@ def steps(fmt, notes_dir, today=None):
     return [
         Step("fetch-mtgtop8-events", soft=True),
         Step("fetch-mtgo"),
-        Step("fetch-melee"),
+        # Without a browser, the events on file still have to be judged: a new set or a ban changes which ones count.
+        Step("fetch-melee") if can_browse() else Step("validate-events", fine=(0, 2)),
         # After melee.gg, whose fetch rebuilds the pool these read. They stand on MTGO alone when it fails.
         Step("build-refs-from-melee", ("--max-per-arch", "10"), needs=("fetch-melee",), soft=True),
         Step("classify-decks", needs=("fetch-mtgo",)),
@@ -108,13 +116,15 @@ def one_format(fmt, dry_run=False, runner=run):
             print(f"  {fmt}: {' '.join(argv)}")
             continue
         unmet = [n for n in s.needs if n not in worked]
+        if unmet == ["fetch-melee"] and not can_browse():
+            continue  # said once, below
         if unmet:
             print(f"--- {fmt}: {s.cmd} skipped, because {', '.join(unmet)} failed ---", flush=True)
             out.append((s.cmd, "skipped", f"{', '.join(unmet)} failed"))
             continue
         print(f"\n--- {fmt}: {' '.join(argv)} ---", flush=True)
         code = runner(argv, env)
-        if code == 0:
+        if code in s.fine:
             worked.add(s.cmd)
             out.append((s.cmd, "ok", ""))
         elif code in s.look:
@@ -123,6 +133,8 @@ def one_format(fmt, dry_run=False, runner=run):
         else:
             out.append((s.cmd, "look" if s.soft else "failed", f"exit code {code}"))
     if not dry_run:
+        if not can_browse() and any(s == "validate-events" for s, _state, _t in out):
+            out.append(("melee.gg", "look", "not read: Playwright isn't installed on this PC, so paper events are as old as the last run on one that has it"))
         for source, st in sorted(event_index.load_status(data).items()):
             if st.get("gap"):
                 out.append((source, "look", st["gap"]))

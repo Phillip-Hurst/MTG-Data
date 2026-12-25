@@ -311,7 +311,12 @@ def main():
             baseline["ban"] = {k: era["ban"].get(k) for k in
                                ("effective", "banned", "restricted", "decks_hit", "url")}
 
-    if any(s.get("date") == args.date for s in baseline.get("snapshots", [])):
+    # One counted from melee.gg alone, before 4.1.0, describes another field: this day's is taken again.
+    same = [s for s in baseline.get("snapshots", []) if s.get("date") == args.date]
+    if same and all(s.get("pool") != snap["pool"] for s in same):
+        baseline["snapshots"] = [s for s in baseline["snapshots"] if s not in same]
+        print(f"\nReplacing the {args.date} snapshot, which counted melee.gg alone.")
+    elif same:
         print(f"\nA snapshot dated {args.date} already exists — not appending. "
               f"Use --date to disambiguate or edit the file.")
         return

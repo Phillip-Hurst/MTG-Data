@@ -23,6 +23,7 @@ FMT, SINCE = "Standard", "2026-11-10"
 def _quiet(monkeypatch, tmp_path):
     monkeypatch.setattr(era, "DATA_DIR", str(tmp_path))
     monkeypatch.setattr(mj.time, "sleep", lambda s: None)
+    monkeypatch.setattr(refresh, "can_browse", lambda: True)  # other tests put a stand-in for Playwright in sys.modules
     for k in ("MTG_DATA_DIR", "MTG_OUTPUT_DIR", "MTG_FORMAT"):
         monkeypatch.delenv(k, raising=False)
 
@@ -84,6 +85,22 @@ def test_two_lists_at_one_address_are_two_and_one_list_twice_is_one(tmp_path):
     ds = [dict(url=f"{url}#deck_P", player="P", place=str(i), mainboard=m) for i, m in enumerate(({"A": 60}, {"A": 60}, {"B": 60}))]
     (tmp_path / "mtgo_5-0_latest.json").write_text(json.dumps([dict(url=url, name="Standard League", date="2026-12-01", decks=ds)]))
     assert len(pools.load(str(tmp_path), FMT, SINCE).lists) == 2
+
+
+def test_a_days_melee_only_snapshot_is_taken_again_and_its_successor_isnt(tmp_path, monkeypatch):
+    _event(tmp_path, "1", "2026-12-01", _round_robin())
+    monkeypatch.setattr(build_baseline, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(build_baseline, "BASELINE_DIR", str(tmp_path / "baselines"))
+    now = dict(era.resolve_era(FMT), start_str=SINCE)
+    monkeypatch.setattr(build_baseline, "current_era", lambda: now)
+    monkeypatch.setattr(format_view, "windows", lambda f, d=None: [dict(id="era", since=SINCE, label="x", why="")])
+    path = tmp_path / "baselines" / f"meta_baseline_{now['slug']}.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(dict(snapshots=[dict(date="2026-12-02", label="old")])))
+    for label in ("new", "again"):
+        monkeypatch.setattr("sys.argv", ["x", "--label", label, "--date", "2026-12-02", "--skip-validation-check"])
+        build_baseline.main()
+    assert [s["label"] for s in json.loads(path.read_text(encoding="utf-8"))["snapshots"]] == ["new"]
 
 
 # ------------------------------------------------------------------------------------------------- the review queue
@@ -198,6 +215,14 @@ def test_a_scheduled_run_for_one_format_sends_the_other_to_its_own_folder(two_fo
     ran = []
     refresh.one_format("Duel Commander", runner=lambda argv, env: ran.append((argv[0], env["MTG_DATA_DIR"], env["MTG_FORMAT"])) or 0)
     assert {r[1:] for r in ran} == {(two_formats["Duel Commander"]["scrapes"], "Duel Commander")} and ran[-1][0] == "fetch-mtgo-json"
+
+
+def test_a_pc_without_a_browser_does_the_rest_and_says_so(two_formats, monkeypatch):
+    monkeypatch.setattr(refresh, "can_browse", lambda: False)
+    ran = []
+    rows = refresh.one_format(FMT, runner=lambda argv, env: ran.append(argv[0]) or 2 * (argv[0] == "validate-events"))
+    assert "fetch-melee" not in ran and "build-refs-from-melee" not in ran and "update-archetypes" in ran
+    assert [s for s, state, _t in rows if state != "ok"] == ["melee.gg"] and refresh.summary({FMT: rows})[0] == 2
 
 
 def test_one_source_down_doesnt_stop_what_rests_on_the_other(two_formats):
