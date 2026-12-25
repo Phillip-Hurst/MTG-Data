@@ -25,6 +25,7 @@ Usage
 
 import argparse
 import csv
+import functools
 import json
 import os
 import re
@@ -44,7 +45,7 @@ from mtg_data.ingest.run_notes import append_run_note
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 COMMANDER_FORMATS = {"duel-commander", "commander", "cedh"}
-PASSES = 4
+PASSES = ((2, 10), (2, 10), (1, 40), (1, 40))  # (goes at a page, seconds to wait for each), pass by pass
 LISTING_WAITS = (60, 120, 180)  # seconds between goes at a month that wouldn't list
 LOG_FIELDS = ["date", "event", "event_type", "place", "deck_name", "player", "wins", "url"]
 
@@ -191,13 +192,14 @@ def event_type(name):
     return "other"
 
 
-def read_event(url, commander, tries=2):
+def read_event(url, commander, tries=2, timeout=10):
     """One event with its decks, or None. mtgo.com often hangs on the first request for a page, or answers it with the
     event's name and none of its decks, and gives it in full a second or a few minutes later. So: short waits, ask
     twice, and let main() come back to the ones that didn't answer. Until 4.0.0 an empty answer was logged as "no
-    data": 22 of 46 Standard events on 2026-12-23."""
+    data": 22 of 46 Standard events on 2026-12-23. On a bad evening a page takes 16 seconds, and the site gives up on
+    one after 30, so the last passes wait that out."""
     for i in range(tries):
-        ev = parse_event(url, get(url, tries=1, timeout=10, quiet=True), commander)
+        ev = parse_event(url, get(url, tries=1, timeout=timeout, quiet=True), commander)
         if ev and ev["decks"]:
             return ev
         if i < tries - 1:
@@ -328,8 +330,8 @@ def main():
     print(f"  {len(events) - len(todo) - never} already on file, {len(todo)} to fetch"
           + (f", {never} left alone (mtgo.com never put lists on them; --refetch asks again)" if never else ""))
 
-    def read_one(e):
-        ev = read_event(e["url"], slug in COMMANDER_FORMATS)
+    def read_one(e, tries, timeout):
+        ev = read_event(e["url"], slug in COMMANDER_FORMATS, tries, timeout)
         time.sleep(args.delay)
         return e, ev
 
@@ -344,11 +346,11 @@ def main():
     # has often built them.
     with ThreadPoolExecutor(max_workers=max(1, min(6, args.workers))) as pages:
         def read_all(todo):
-            for again in range(PASSES):
+            for again, (tries, timeout) in enumerate(PASSES):
                 if again and todo:
                     print(f"  {len(todo)} came back empty: asking again", flush=True)
                 failed = []
-                for e, ev in pages.map(read_one, todo):
+                for e, ev in pages.map(functools.partial(read_one, tries=tries, timeout=timeout), todo):
                     if not ev:
                         failed.append(e)
                         continue
@@ -405,7 +407,8 @@ def main():
     if gap:
         print(f"  ! {gap}. Run it again in an hour or so.")
     if failed:
-        print(f"  {len(failed)} event(s) had no decks on the page after {2 * PASSES} tries; the next run asks again:")
+        asked = sum(tries for tries, _wait in PASSES)
+        print(f"  {len(failed)} event(s) had no decks on the page after {asked} tries; the next run asks again:")
         for e in failed[:10]:
             print(f"    {e['url']}")
         if len(failed) > 10:
