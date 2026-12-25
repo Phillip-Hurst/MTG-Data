@@ -158,16 +158,18 @@ def load_deck_cache(data_dir):
 
 
 def banned_as_of(fmt, cutoff_dt):
-    """Every card banned in this format on or before the window start.
+    """Every card banned in this format at the window start: the announcements up to it, played oldest first, so a card
+    that was banned and then let back in is in. Until 4.1.0 unbans were ignored, and Duel Commander's Uro decks were
+    turned away for a month after Uro came back.
 
     mtg_era.load_bans returns (datetime, announcement) pairs, newest first.
     """
     banned = set()
-    for eff, ann in mtg_era.load_bans(fmt):
+    for eff, ann in reversed(mtg_era.load_bans(fmt)):
         if cutoff_dt and eff > cutoff_dt:
             continue
-        for card in ann.get("banned", []):
-            banned.add(str(card).strip().lower())
+        banned |= {str(card).strip().lower() for card in ann.get("banned") or []}
+        banned -= {str(card).strip().lower() for card in ann.get("unbanned") or []}
     return banned
 
 

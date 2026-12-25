@@ -396,10 +396,14 @@ def main():
           f"On file: {len(m5)} league(s), {len(mc)} other event(s).")
     ok = bool(got or have)
     what = f"{len(got)} new event(s), {len(m5) + len(mc)} on file" if ok else "no event could be read"
-    gap = f"mtgo.com wouldn't list {_months(missing)}, so newer events may be missing" if missing else None
+    gaps = [f"mtgo.com wouldn't list {_months(missing)}, so newer events may be missing"] if missing else []
+    late = sum(e["date"] < f"{datetime.now():%Y-%m-%d}" and e["url"] not in left_alone(blank) for e in failed)
+    if late:  # today's may not be up yet
+        gaps.append(f"{late} event(s) mtgo.com lists wouldn't load")
+    gap = "; ".join(gaps) or None
     event_index.note_status(data_dir, "mtgo.com", ok, what, len(got), gap=gap)
     if gap:
-        print(f"  ! {gap}. Run it again in an hour.")
+        print(f"  ! {gap}. Run it again in an hour or so.")
     if failed:
         print(f"  {len(failed)} event(s) had no decks on the page after {2 * PASSES} tries; the next run asks again:")
         for e in failed[:10]:

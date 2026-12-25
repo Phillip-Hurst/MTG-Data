@@ -35,9 +35,11 @@ and gives you one command to keep that data current.
 - **A missing month looked like a quiet one.** mtgo.com's December listing came back empty 6
   times on 24 December. The run left 6 events and 140 decks behind and `status` said ok. It
   now tries the listing's second address, comes back for it later in the run, and says so
-  if it never arrives.
+  if it never arrives. An event that's listed and won't load gets the same treatment.
 - **Four dead pages failed every run.** A league page that's still empty a week later, on 3
   different days, is left alone.
+- **Unbanned cards stayed banned.** Uro and Geist of Saint Traft came back to Duel Commander
+  on 30 November, and references built around them were still being thrown out.
 - **An untouched review queue would have been applied as 1,426 rulings.** The reader looked
   for "(closest match:" and the writer had been putting "(closest:". If you've ever run
   `classify-decks --apply-reviews`, look for references with names starting "(closest".

@@ -170,6 +170,18 @@ def test_a_month_that_lists_late_is_read_in_the_same_run(tmp_path, monkeypatch):
     assert {e["date"] for e in kept} == {"2026-11-25", "2026-12-20"}
 
 
+def test_a_listed_event_that_wouldnt_load_is_a_gap_until_its_left_alone(tmp_path, monkeypatch):
+    def get(url, **kw):
+        return "" if "11-25" in url else _event_html(url) if "/decklist/" in url else _page("2026-11-25", "2026-11-26", "2026-12-20")
+
+    for i in range(3):
+        day = dt.datetime(2026, 12, 24 + i)
+        monkeypatch.setattr(mj, "datetime", type("D", (dt.datetime,), {"now": classmethod(lambda c, d=day: d)}))
+        assert _fetch(tmp_path, monkeypatch, get) == 0
+        gap = events.load_status(str(tmp_path))["mtgo.com"]["gap"]
+        assert (gap == "1 event(s) mtgo.com lists wouldn't load") is (i < 2) and (gap is None) is (i == 2)
+
+
 def test_this_months_page_is_asked_for_at_both_addresses(monkeypatch):
     monkeypatch.setattr(mj, "get", lambda url, **kw: _page("2026-12-20") if url.endswith("/decklists") else "")
     assert mj.listing(2026, 12, today=dt.datetime(2026, 12, 24))
@@ -191,6 +203,19 @@ def test_a_page_that_never_has_lists_is_left_alone_after_three_days(tmp_path):
     assert mj.left_alone(blank) == {"old"}  # the new one may still be on its way
     mj.note_blank(path, blank, [], [dict(url="old")], "2026-12-24")
     assert set(json.loads(open(path, encoding="utf-8").read())) == {"new"}
+
+
+# ------------------------------------------------------------------------------------------------- bans
+
+
+def test_an_unbanned_card_is_legal_again(monkeypatch):
+    from mtg_data.quality import validate_events as ve
+
+    d = dt.datetime
+    newest_first = [(d(2026, 11, 30), dict(banned=["Card C"], unbanned=["Card A"])), (d(2026, 7, 1), dict(banned=["Card A", "Card B"]))]
+    monkeypatch.setattr(era, "load_bans", lambda fmt=None: newest_first)
+    assert ve.banned_as_of(FMT, d(2026, 12, 1)) == {"card b", "card c"}
+    assert ve.banned_as_of(FMT, d(2026, 8, 1)) == {"card a", "card b"}
 
 
 # ------------------------------------------------------------------------------------------------- refresh
