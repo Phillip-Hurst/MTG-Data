@@ -49,8 +49,8 @@ allow for one pilot playing many rounds, and its estimates pull a small sample t
 the field, so the top of the table isn't whoever got lucky in 12 matches.
 
 **One pool.** The Format page, `format-view`, `card-use`, Matchup Lab and the simulator
-read one module (`analyze/pool.py`), which decides what each source can support. The older
-reports read the paper half of it, and `card-signal` reads MTGO's lists. A
+read one module (`analyze/pool.py`), which decides what each source can support. So do the
+written reports and `card-signal` since 4.1.0, and `python mtg.py data-check` tests that they agree. A
 melee.gg event has every pairing, so it counts for everything. MTGO prints the top 32: in
 a 32-player event that's the whole field and every record counts, and in a 90-player one
 those records would flatter every deck, so only the top 8 bracket does.

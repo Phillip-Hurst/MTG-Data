@@ -8,8 +8,11 @@ the decks people most want a number for got the most flattened one. A mirror
 now counts toward a deck's games and meta share and toward neither its win rate
 nor its match-win %.
 """
-from mtg_data.analyze import update_archetypes, winrate_analysis
-from mtg_data.core import stats
+import pytest
+from test_format_view import _event
+
+from mtg_data.analyze import format_view, update_archetypes, winrate_analysis
+from mtg_data.core import era, stats
 
 DECK = "Placeholder Deck A"
 OTHER = "Placeholder Deck B"
@@ -49,39 +52,28 @@ def test_a_non_mirror_is_unchanged():
     assert stats.classify_row(pairing(DECK, OTHER, "p1")) == (DECK, OTHER, "p1")
 
 
-# ── the win-rate tracker ─────────────────────────────────────────────────────
+# ── the reports, which all read format_view.tables ───────────────────────────
 
-def _field():
-    # DECK: 3 wins and 1 loss against OTHER, plus 2 mirrors and a drawn mirror
-    rows = [pairing(DECK, OTHER, "p1")] * 3 + [pairing(DECK, OTHER, "p2")]
-    rows += [pairing(DECK, DECK, "p1"), pairing(DECK, DECK, "p2"), pairing(DECK, DECK, "draw")]
-    return rows
+@pytest.fixture
+def view(tmp_path, monkeypatch):
+    """DECK: 3 wins and 1 loss against OTHER, plus 2 mirrors and a drawn mirror."""
+    monkeypatch.setattr(era, "DATA_DIR", str(tmp_path))
+    rows = [(DECK, OTHER, 1)] * 3 + [(DECK, OTHER, 2), (DECK, DECK, 1), (DECK, DECK, 2), (DECK, DECK, 0)]
+    _event(tmp_path, "1", "2026-12-01", [(f"A{i}", a, f"B{i}", b, won) for i, (a, b, won) in enumerate(rows)])
+    return format_view.report("Standard", str(tmp_path), "2026-11-10")[0]
 
 
-def test_mirrors_move_neither_the_win_rate_nor_the_record():
-    games, wins, losses, draws, mirrors, matchups = winrate_analysis.compute_winrates(_field())
+def test_mirrors_move_neither_the_win_rate_nor_the_record(view):
+    games, wins, losses, draws, mirrors, beat = format_view.tables(view)
     assert (wins[DECK], losses[DECK], draws[DECK]) == (3, 1, 0)
-    assert stats.win_pct(wins[DECK], losses[DECK]) == 75.0
-
-
-def test_mirrors_count_toward_games_once_per_seat():
-    games, wins, losses, draws, mirrors, matchups = winrate_analysis.compute_winrates(_field())
     assert mirrors[DECK] == 6, "three mirror matches, two seats each"
-    assert games[DECK] == 4 + 6
-    assert sum(games.values()) // 2 == 7, "seven matches in, seven out"
+    assert games[DECK] == 4 + 6 and sum(games.values()) // 2 == 7, "seven matches in, seven out"
+    assert DECK not in beat[DECK] and beat[DECK][OTHER] == 3
 
 
-def test_the_matchup_table_has_no_mirror_cell():
-    *_, matchups = winrate_analysis.compute_winrates(_field())
-    assert DECK not in matchups[DECK]
-
-
-def test_the_report_leaves_mirrors_out_of_match_win(tmp_path, monkeypatch):
+def test_the_report_leaves_mirrors_out_of_match_win(view, tmp_path, monkeypatch):
     monkeypatch.setattr(winrate_analysis, "VAULT_NOTE", str(tmp_path / "tracker.md"))
-    monkeypatch.setattr(winrate_analysis, "MIN_DECK_GAMES", 1)
-    games, wins, losses, draws, mirrors, matchups = winrate_analysis.compute_winrates(_field())
-    winrate_analysis.write_report(games, wins, losses, draws, mirrors, matchups,
-                                  {"1": ("Test RCQ", 7)}, 7)
+    winrate_analysis.write_report(view)
     text = (tmp_path / "tracker.md").read_text(encoding="utf-8")
     line = next(ln for ln in text.splitlines() if ln.startswith(f"| {DECK} |"))
     cells = [c.strip() for c in line.strip("|").split("|")]
@@ -91,13 +83,8 @@ def test_the_report_leaves_mirrors_out_of_match_win(tmp_path, monkeypatch):
     assert cells[8] == "75.0%", "match-win % over the 4 non-mirror games"
 
 
-# ── the archetype notes ──────────────────────────────────────────────────────
-
-def test_archetype_notes_count_mirrors_the_same_way():
-    games, wins, losses, draws, mirrors, matchups, events = update_archetypes.compute(_field())
-    assert stats.win_pct(wins[DECK], losses[DECK]) == 75.0
-    section = update_archetypes.matchup_section(DECK, games, wins, losses, draws, matchups,
-                                                7, 1, mirrors)
+def test_archetype_notes_count_mirrors_the_same_way(view):
+    section = update_archetypes.matchup_section(DECK, view)
     assert "3W-1L-0D" in section
     assert "3 mirror match(es), counted in games only" in section
     assert "Win rate 75.0%" in section

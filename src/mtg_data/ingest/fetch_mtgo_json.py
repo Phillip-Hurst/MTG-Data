@@ -45,6 +45,7 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 COMMANDER_FORMATS = {"duel-commander", "commander", "cedh"}
 PASSES = 4
+LISTING_WAITS = (60, 120, 180)  # seconds between goes at a month that wouldn't list
 LOG_FIELDS = ["date", "event", "event_type", "place", "deck_name", "player", "wins", "url"]
 
 
@@ -112,16 +113,31 @@ def append_log(path, events):
         w.writerows(rows)
 
 
-def list_events(slug, since, until):
-    out, seen = [], set()
-    for y, m in month_range(since, until):
-        page = ""
-        for attempt in range(6):
-            page = get(f"https://www.mtgo.com/decklists/{y}/{m:02d}", timeout=20) or ""
-            if "/decklist/" in page:
-                break
-            print(f"  listing {y}-{m:02d} came back empty, asking again ({attempt + 1} of 6)", flush=True)
-            time.sleep(3 + 2 * attempt)
+def listing(y, m, tries=6, today=None):
+    """One month's listing page, or "" when the site wouldn't give it. For minutes at a time mtgo.com answers a listing
+    with the page and none of its events. /decklists is this month's page at a second address, and often answers when
+    the first doesn't."""
+    today = today or datetime.now()
+    urls = [f"https://www.mtgo.com/decklists/{y}/{m:02d}"]
+    if (y, m) == (today.year, today.month):
+        urls.append("https://www.mtgo.com/decklists")
+    for attempt in range(tries):
+        page = get(urls[attempt % len(urls)], timeout=20) or ""
+        if f"-{y}-{m:02d}-" in page and "/decklist/" in page:
+            return page
+        print(f"  listing {y}-{m:02d} came back empty, asking again ({attempt + 1} of {tries})", flush=True)
+        time.sleep(3 + 2 * attempt)
+    return ""
+
+
+def list_events(slug, since, until, months=None):
+    """(events, months whose listing never came). A month that's missing isn't a quiet month: on 2026-12-24 December's
+    page came back empty 6 times, the run said mtgo.com was fine, and 6 events with 140 decks were left behind."""
+    out, seen, missing = [], set(), []
+    for y, m in months or month_range(since, until):
+        page = listing(y, m)
+        if not page and (y, m, 1) != (until.year, until.month, until.day):  # a month's first day may have nothing yet
+            missing.append((y, m))
         for href in re.findall(r'href="(/decklist/' + re.escape(slug) + r'-[^"]+)"', page):
             if href in seen:
                 continue
@@ -133,7 +149,37 @@ def list_events(slug, since, until):
             if not (since.strftime("%Y-%m-%d") <= d <= until.strftime("%Y-%m-%d")):
                 continue
             out.append({"url": "https://www.mtgo.com" + href, "date": d})
-    return sorted(out, key=lambda e: e["date"], reverse=True)
+    return sorted(out, key=lambda e: e["date"], reverse=True), missing
+
+
+# ------------------------------------------------------------------------------------------------- pages with no lists
+
+SETTLED_DAYS = 7  # an event this old has its lists up, if it's ever going to
+ASKED_DAYS = 3  # asked on this many different days before a page is left alone
+
+
+def blank_path(data_dir, tag):
+    return os.path.join(data_dir, f"mtgo_{tag}blank_pages.json")
+
+
+def left_alone(blank):
+    """The pages not worth asking for again: listed by mtgo.com, over a week old, and empty on three different days."""
+    return {u for u, b in blank.items() if len(b["asked"]) >= ASKED_DAYS and b["settled"]}
+
+
+def note_blank(path, blank, failed, got, today):
+    """Remember which pages had no lists today, and forget the ones that have them now."""
+    before = json.dumps(blank, sort_keys=True)
+    for ev in got:
+        blank.pop(ev["url"], None)
+    for e in failed:
+        b = blank.setdefault(e["url"], {"date": e["date"], "asked": []})
+        if today not in b["asked"]:
+            b["asked"].append(today)
+        old = datetime.strptime(today, "%Y-%m-%d") - datetime.strptime(e["date"], "%Y-%m-%d")
+        b["settled"] = old.days > SETTLED_DAYS
+    if json.dumps(blank, sort_keys=True) != before:
+        store.write(path, blank)
 
 
 def event_type(name):
@@ -244,6 +290,10 @@ def merge(path, events):
     return merged
 
 
+def _months(months):
+    return ", ".join(f"{y}-{m:02d}" for y, m in months)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--format", default=os.environ.get("MTG_FORMAT", "Standard"))
@@ -262,7 +312,7 @@ def main():
     since = datetime.strptime(args.since, "%Y-%m-%d")
     until = datetime.strptime(args.until, "%Y-%m-%d") if args.until else datetime.now()
 
-    events = list_events(slug, since, until)
+    events, missing = list_events(slug, since, until)
     print(f"{args.format}: {len(events)} MTGO event(s) {args.since} .. {until:%Y-%m-%d}")
     if not events:
         event_index.note_status(data_dir, "mtgo.com", False, f"no {args.format} events listed since {args.since}", 0)
@@ -271,15 +321,19 @@ def main():
     p5 = os.path.join(data_dir, f"mtgo_{tag}5-0_latest.json")
     pc = os.path.join(data_dir, f"mtgo_{tag}challenge_latest.json")
     have = {e["url"] for p in (p5, pc) for e in store.read(p, []) if not args.refetch and complete(e)}
-    todo = [e for e in events if e["url"] not in have]
-    print(f"  {len(events) - len(todo)} already on file, {len(todo)} to fetch")
+    blank = {} if args.refetch else store.read(blank_path(data_dir, tag), {})
+    skip = left_alone(blank)
+    todo = [e for e in events if e["url"] not in have and e["url"] not in skip]
+    never = sum(e["url"] in skip for e in events)
+    print(f"  {len(events) - len(todo) - never} already on file, {len(todo)} to fetch"
+          + (f", {never} left alone (mtgo.com never put lists on them; --refetch asks again)" if never else ""))
 
     def read_one(e):
         ev = read_event(e["url"], slug in COMMANDER_FORMATS)
         time.sleep(args.delay)
         return e, ev
 
-    got, failed, unsaved = [], [], []
+    got, unread, unsaved = [], [], []
 
     def save():  # as we go, so a killed run keeps what it fetched
         for path, leagues in ((p5, True), (pc, False)):
@@ -289,7 +343,7 @@ def main():
     # A few pages at a time, like a browser with a few tabs, then back to the ones that came up empty: by then the site
     # has often built them.
     with ThreadPoolExecutor(max_workers=max(1, min(6, args.workers))) as pages:
-        try:
+        def read_all(todo):
             for again in range(PASSES):
                 if again and todo:
                     print(f"  {len(todo)} came back empty: asking again", flush=True)
@@ -304,9 +358,25 @@ def main():
                         save()
                     print(f"  {ev['date']}  {ev['name'][:34]:34s} {len(ev['decks'])} deck(s)", flush=True)
                 todo = failed
+            unread.extend(todo)
+
+        try:
+            read_all(todo)
+            for wait in LISTING_WAITS:  # a listing that failed while the events were read has often come back by now
+                if not missing:
+                    break
+                print(f"  no listing for {_months(missing)} yet: waiting {wait}s", flush=True)
+                time.sleep(wait)
+                late, missing = list_events(slug, since, until, months=missing)
+                late = [e for e in late if e["url"] not in have and e["url"] not in skip]
+                if late:
+                    print(f"  {len(late)} more to fetch")
+                    read_all(late)
         finally:
             pages.shutdown(wait=False, cancel_futures=True)
             save()
+    failed = unread
+    note_blank(blank_path(data_dir, tag), blank, failed, got, f"{datetime.now():%Y-%m-%d}")
     m5, mc = merge(p5, []), merge(pc, [])
 
     append_log(os.path.join(data_dir, f"mtgo_{tag}deck_log.csv"), got)
@@ -326,7 +396,10 @@ def main():
           f"On file: {len(m5)} league(s), {len(mc)} other event(s).")
     ok = bool(got or have)
     what = f"{len(got)} new event(s), {len(m5) + len(mc)} on file" if ok else "no event could be read"
-    event_index.note_status(data_dir, "mtgo.com", ok, what, len(got))
+    gap = f"mtgo.com wouldn't list {_months(missing)}, so newer events may be missing" if missing else None
+    event_index.note_status(data_dir, "mtgo.com", ok, what, len(got), gap=gap)
+    if gap:
+        print(f"  ! {gap}. Run it again in an hour.")
     if failed:
         print(f"  {len(failed)} event(s) had no decks on the page after {2 * PASSES} tries; the next run asks again:")
         for e in failed[:10]:

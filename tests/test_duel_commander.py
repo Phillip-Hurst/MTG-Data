@@ -428,7 +428,7 @@ def test_a_run_comes_back_to_the_pages_that_were_empty(tmp_path, monkeypatch, ca
 
     events = [dict(url=f"https://x/{n}-2026-12-01", date="2026-12-01") for n in ("fast", "slow", "never")]
     monkeypatch.setattr(mj, "get", get)
-    monkeypatch.setattr(mj, "list_events", lambda *a: events)
+    monkeypatch.setattr(mj, "list_events", lambda *a, **kw: (events, []))
     monkeypatch.setattr(mj.time, "sleep", lambda s: None)
     monkeypatch.setenv("MTG_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("MTG_OUTPUT_DIR", str(tmp_path / "out"))

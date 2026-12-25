@@ -25,6 +25,8 @@ from mtg_data.core.paths import CONFIG_DIR
 # (command, module, summary), grouped by pipeline stage.
 STAGES = {
     "ingest": [
+        ("refresh", "mtg_data.ingest.refresh",
+         "Bring every format's data and reports up to date; what the scheduled task runs"),
         ("fetch-melee", "mtg_data.ingest.fetch_melee",
          "Find this era's melee.gg events and scrape them, then validate"),
         ("melee-scraper", "mtg_data.ingest.melee_scraper",
@@ -47,6 +49,8 @@ STAGES = {
     "quality": [
         ("status", "mtg_data.quality.status",
          "Is this install working, and is each format's data fresh enough to quote?"),
+        ("data-check", "mtg_data.quality.data_check",
+         "Do the page, the reports, the card report and the ledger agree with each other?"),
         ("era", "mtg_data.core.era",
          "Print the current format era: where results stop being comparable"),
         ("validate-events", "mtg_data.quality.validate_events",

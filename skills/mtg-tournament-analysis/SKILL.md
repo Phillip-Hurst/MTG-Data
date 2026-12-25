@@ -89,7 +89,7 @@ Run `status` before quoting anything. A line marked BROKEN means the pool can't 
 
 **Paper and MTGO.** Records count both. `--level paper`, `top` or `mtgo` reads one. MTGO records come only from events whose whole field is published, include mirrors, and rest on deck names given by likeness (the output says how often that's right). When a deck's paper and MTGO records disagree, say which one you're quoting.
 
-The user can see the same thing in Matchup Lab's Format page (`python mtg.py matchup-lab`). `matchup-matrix`, `winrate-analysis` and `update-archetypes` still write the notes.
+The user can see the same thing in Matchup Lab's Format page (`python mtg.py matchup-lab`). `matchup-matrix`, `winrate-analysis`, `update-archetypes` and `build-baseline` write the same numbers out as notes. If two tools ever give different ones, run `python mtg.py data-check` before quoting either.
 
 ---
 ## Card-level signal
@@ -379,17 +379,16 @@ The scraper produces two CSVs:
 `tournament_id, tournament_name, round, rank, player, deck_name, deck_url, match_record, game_record, points, omw_pct, tgw_pct, ogw_pct`
 
 To build the matchup matrix, run `python mtg.py matchup-matrix`. It reads the
-validated pool through `combine_events.load_pool` and names every deck through
-`deck_labels`, so the matrix speaks the same vocabulary as the meta-share table
-instead of whatever each organizer typed. It prints the pool line and the label
-provenance first; pass both on rather than skipping to the grid.
+Format page's pool, paper matches and MTGO top 8 brackets, under the names the
+page uses. It prints a line saying which events and how recent; pass that on
+rather than skipping to the grid.
 
 What the numbers mean:
 
-1. Deck labels come from `deck_labels`: override, then a confident classifier
-   verdict off the cached list, then the organizer's aliased text. The run
-   reports how many seats came from each, and **a matrix built mostly on
-   organizer text should say so in the write-up.**
+1. A deck's name is a ruling, then a confident classifier verdict, then what the
+   organizer or mtgtop8 called it, then the closest named list of the same era.
+   `format-view` says how many lists were named that last way and how often it's
+   right; repeat that when it bears on the question.
 2. A cell needs n ≥ 10 decided games (`MIN_MATCHUP_GAMES`); below that it prints
    as a dot and should be reported as absent rather than as a small number.
 3. Win% is from the row deck's perspective, over decided games. Draws are
@@ -530,7 +529,7 @@ The baseline file for the current era (`baselines/meta_baseline_[era_slug].json`
 
 When running Layer 1, compare the most recent snapshot against the previous one. The `label` field is how you know what kind of events each snapshot covers.
 
-**Re-run `python mtg.py build-baseline --label "..."`** after any major scrape. It reads the combined standings file (`melee_<format>_all_standings.csv`) and appends a new snapshot entry to the current era's baseline file, stamping each snapshot with its era slug and start date.
+**Re-run `python mtg.py build-baseline --label "..."`** after any major scrape. It counts the Format page's players, paper and MTGO, and appends a new snapshot entry (`refresh` does this too) to the current era's baseline file, stamping each snapshot with its era slug and start date.
 
 ### Goto-list baseline check
 

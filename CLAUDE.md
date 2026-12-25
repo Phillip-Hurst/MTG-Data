@@ -22,6 +22,8 @@ hyphens: `card_signal.py` is `card-signal`.
 | What's winning, what moved, what's the matchup matrix | `mtg-tournament-analysis` | It reads the field. It never names a deck. |
 | The numbers for that, at a glance | `mtg-tournament-analysis` | `format-view` prints them, `--csv` exports, and the Format page in Matchup Lab shows them. Its ranges and estimates allow for sample size |
 | Is the data fresh, did a scrape break | any skill | `python mtg.py status`: what's stale or broken, and the command that fixes it |
+| Bring the data up to date | any skill | `python mtg.py refresh`: every format, the steps the scheduled task runs |
+| Do the tools agree | any skill | `python mtg.py data-check`: one pool behind the page, the reports, the card report and the ledger |
 | Which cards are quietly performing | `mtg-tournament-analysis` | `card-signal`, five lenses: rogue, deviation, trend, adoption, unnamed |
 | What the field is boarding, week by week | `mtg-tournament-analysis` | `card-signal --lens adoption`. Reads sideboards, which nothing did before 2026-09-08 |
 | This deck is under the wrong name | `deck-check` | It's the only thing that writes a label into the files the numbers read |
@@ -68,14 +70,14 @@ duelcommander.org ──> check-dc-banlist  compares config/bans.json, --audit c
                                           rebuilds from the per-event files,
                                           verdicts applied, never in place
                                    |
-    build-baseline    ──> baselines/meta_baseline_<era_slug>.json
-    matchup-matrix   ─┐
-    winrate-analysis  ├─> combine_events.load_pool(..., resolve_names=True)
-    update-archetypes┘    one pool, one vocabulary
-    card-signal       ──> the MTGO dumps, main and side
     format-view      ─┐
-    card-use          ├─> analyze/pool.py: melee.gg events with their verdicts, MTGO records,
-    matchup-lab       │   every published list, one name per deck and per card
+    winrate-analysis  │
+    matchup-matrix    │
+    update-archetypes ├─> analyze/pool.py: melee.gg events with their verdicts, MTGO records,
+    build-baseline    │   every published list, one name per deck and per card.
+    card-signal       │   The reports print format_view's numbers and do no counting of their own.
+    card-use          │
+    matchup-lab       │
     deck-sim          │
     sim-check        ─┘
 ```
@@ -105,14 +107,11 @@ by. That is a `melee_scraper.py` gap, not a naming one.
 
 | Consumer | Reads |
 |---|---|
-| `matchup-matrix`, `winrate-analysis`, `update-archetypes` | the pool via `combine_events.load_pool(..., resolve_names=True)` |
-| `build-baseline` | `melee_<fmt>_all_standings.csv`, plus `deck_labels` for every deck name |
 | `combine-events` | the per-event `melee_<fmt>_<id>_*.csv`, live and `.quarantined.csv` |
 | `deck_labels` | `melee_deck_cache.json`, `archetype_refs.json`, `archetype_overrides.json` |
 | `build-refs-from-melee` | `melee_deck_cache.json` |
 | MTGO shares | `mtgo_classifications.json` |
-| `format-view`, the Format page, `card-use`, Matchup Lab, `deck-sim`, `sim-check` | `analyze/pool.py`, which reads the per-event files with their verdicts, `melee_events_<fmt>.json` for dates, `melee_deck_cache.json`, both kinds of published list, and `mtgo_classifications.json` |
-| `card-signal` | `mtgo_*_latest.json` mainboards **and** sideboards, plus `card_pool_<fmt>.json` for colour and type |
+| `format-view`, the Format page, `winrate-analysis`, `matchup-matrix`, `update-archetypes`, `build-baseline`, `card-signal`, `card-use`, Matchup Lab, `deck-sim`, `sim-check` | `analyze/pool.py`, which reads the per-event files with their verdicts, `melee_events_<fmt>.json` for dates, `melee_deck_cache.json`, both kinds of published list, and `mtgo_classifications.json` |
 | `play-profile` | `play_log.jsonl`, split on `format`, and it rewrites `[C] Play Profile.md` |
 
 **This table is the whole point.** Fixing data means fixing the file the consumer

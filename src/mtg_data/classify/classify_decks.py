@@ -256,6 +256,20 @@ def _previous_first_seen(path):
     return seen
 
 
+def page_names(to_review):
+    """{deck uid: the name the Format page files it under}, for the queued decks it has one for. The page names a list
+    by the closest named one of its era and the queue never said so, which left a person to work out 1,426 names on
+    2026-12-24 that another tool already had a good guess at."""
+    from mtg_data.analyze import pool as pools  # here, because the pool reads this module's output
+
+    since = min((d["event_date"] for d in to_review if d.get("event_date")), default=None)
+    if since is None:
+        return {}
+    fmt = os.environ.get("MTG_FORMAT", "").strip() or "Standard"
+    named = {x.url.lower(): x.name for x in pools.load(DATA_DIR, fmt, since).lists if x.name}
+    return {d["uid"]: named[u] for d in to_review if (u := d["uid"].partition(";")[2].lower()) in named}
+
+
 def write_review_queue(to_review, run_date_str):
     """
     One rolling queue, not one note per run.
@@ -312,6 +326,18 @@ def write_review_queue(to_review, run_date_str):
     }
     for why, n in by_reason.most_common():
         lines.append(f"- **{n} × {why}** — {fixes.get(why, '')}")
+    likely = page_names(to_review)
+    if likely:
+        lines += [
+            "",
+            f"The Format page already files {len(likely)} of these {len(to_review)} under a name, from the closest "
+            "named list of the same era. Each is on the deck's `format_page:` line. It's a good guess and not a "
+            "ruling: nothing here is applied until you fill in `archetype:`.",
+            "",
+            "| Format page name | Queued decks |",
+            "|---|---:|",
+            *[f"| {n} | {k} |" for n, k in sorted(Counter(likely.values()).items(), key=lambda kv: (-kv[1], kv[0]))],
+        ]
     lines += [
         "",
         "Fill in `archetype:` for each deck below.",
@@ -353,6 +379,7 @@ def write_review_queue(to_review, run_date_str):
             f"deck_uid: {d.get('uid','')}",
             f"first_seen: {first_seen}",
             f"queued_because: {d.get('reason','?')}",
+            f"format_page: {likely.get(d.get('uid'), 'no name')}",
             "",
             f"archetype: {hint}",
             "",
@@ -407,8 +434,9 @@ def parse_review_file(path):
         if not arch_m:
             continue
         archetype_raw = arch_m.group(1).strip()
-        # Strip the hint comment "(closest match: ...)"
-        archetype = re.sub(r'\s*\(closest match:.*\)', '', archetype_raw).strip()
+        # Strip the hint write_review_queue leaves on the line. It has said "(closest: ...)" since the scoring rewrite
+        # while this looked for "(closest match: ...)", so an untouched queue read as a ruling on every deck in it.
+        archetype = re.sub(r'\s*\(closest( match)?:.*$', '', archetype_raw).strip()
         if not archetype or archetype in ('?', ''):
             continue
 

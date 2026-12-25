@@ -10,9 +10,6 @@ Fixture names are deliberately fake (guardrail 10) so a real archetype gaining
 an alias can't quietly change what these assert.
 """
 import os
-import sys
-
-import pytest
 
 from mtg_data.classify import deck_labels
 
@@ -174,92 +171,3 @@ def test_delta_refused_when_a_snapshot_predates_event_ids():
 def test_no_previous_snapshot_is_not_a_delta():
     ok, why = deck_labels.delta_is_honest(None, snap(300, range(0, 20)))
     assert ok is False
-
-
-# ── the snapshot itself ──────────────────────────────────────────────────────
-
-def standings_row(tid, player, url, deck, rank="1", points="9"):
-    return {"tournament_id": tid, "tournament_name": f"Event {tid}",
-            "player": player, "deck_url": url, "deck_name": deck,
-            "rank": rank, "points": points}
-
-
-def test_snapshot_counts_only_players_with_a_cached_decklist():
-    from mtg_data.analyze import build_baseline
-    rows = [
-        standings_row("t1", "Player One", "u1", "Untitled Pile"),
-        standings_row("t1", "Player Two", "u2", "Placeholder Aggro"),
-    ]
-    r = resolver(cache={"u1": {"mainboard": CACHED_MAIN}})
-    s, _tournaments, res = build_baseline.build_snapshot(rows, "2026-09-07", "test", r)
-    assert s["total_players_with_deck"] == 1
-    assert s["archetypes"]["Placeholder Aggro"]["player_count"] == 1
-    assert s["label_provenance"]["dropped_no_decklist"] == 1
-    assert res.dropped == 1
-
-
-def test_snapshot_records_only_events_that_contributed_a_player():
-    from mtg_data.analyze import build_baseline
-    rows = [
-        standings_row("t1", "Player One", "u1", "Untitled Pile"),
-        standings_row("t2", "Player Two", "u2", "Placeholder Aggro"),
-    ]
-    r = resolver(cache={"u1": {"mainboard": CACHED_MAIN}})
-    s, tournaments, _res = build_baseline.build_snapshot(rows, "2026-09-07", "test", r)
-    assert s["events_covered"] == 1
-    assert s["events_in_pool"] == 2
-    assert s["event_ids"] == ["t1"]
-    assert set(tournaments) == {"t1", "t2"}
-
-
-def test_snapshot_folds_three_organizer_names_into_one_deck():
-    """44 labels for 78 players was the defect. This is it in miniature."""
-    from mtg_data.analyze import build_baseline
-    rows = [
-        standings_row("t1", "Player One", "u1", "Whatever"),
-        standings_row("t1", "Player Two", "u2", "Something Else"),
-        standings_row("t1", "Player Three", "u3", "A Third Name"),
-    ]
-    cache = {u: {"mainboard": CACHED_MAIN} for u in ("u1", "u2", "u3")}
-    s, _t, _r = build_baseline.build_snapshot(rows, "2026-09-07", "test",
-                                              resolver(cache=cache))
-    assert list(s["archetypes"]) == ["Placeholder Aggro"]
-    assert s["archetypes"]["Placeholder Aggro"]["meta_share_pct"] == 100.0
-
-
-def test_snapshot_tracks_which_layer_named_each_deck():
-    from mtg_data.analyze import build_baseline
-    rows = [
-        standings_row("t1", "Player One", "u1", "Whatever"),
-        standings_row("t1", "Player Two", "u2", "Placeholder Aggro"),
-    ]
-    r = resolver(
-        cache={"u1": {"mainboard": CACHED_MAIN},
-               "u2": {"mainboard": CACHED_MAIN}},
-        overrides={"u2": {"archetype": "Placeholder Aggro"}},
-    )
-    s, _t, _res = build_baseline.build_snapshot(rows, "2026-09-07", "test", r)
-    by = s["archetypes"]["Placeholder Aggro"]["by_source"]
-    assert by == {"classifier": 1, "override": 1}
-
-
-def test_second_run_produces_the_same_snapshot(tmp_path):
-    """Guardrail 4: run it twice."""
-    from mtg_data.analyze import build_baseline
-    rows = [standings_row("t1", "Player One", "u1", "Whatever")]
-    cache = {"u1": {"mainboard": CACHED_MAIN}}
-    a, _, _ = build_baseline.build_snapshot(rows, "2026-09-07", "test", resolver(cache=cache))
-    b, _, _ = build_baseline.build_snapshot(rows, "2026-09-07", "test", resolver(cache=cache))
-    assert a == b
-
-
-def test_empty_standings_produce_an_empty_snapshot_not_a_crash():
-    from mtg_data.analyze import build_baseline
-    s, t, r = build_baseline.build_snapshot([], "2026-09-07", "test", resolver())
-    assert s["total_players_with_deck"] == 0
-    assert s["archetypes"] == {}
-    assert t == {}
-
-
-if __name__ == "__main__":
-    sys.exit(pytest.main([__file__, "-q"]))

@@ -83,7 +83,8 @@ needs melee's say-so first.
 
 **The classifier falls behind a new set.** Six weeks after Star Trek it was sure of 62 of
 1,488 MTGO Standard lists. The Format page and Matchup Lab name lists by likeness instead,
-so they don't wait for it, but `card-signal` and the review queue do. Merging two names for
+so they don't wait for it, and so does `card-signal` since 4.1.0. The review queue still waits, and now shows the name
+the page uses beside each deck. Merging two names for
 one deck is `deck-check`'s job, and a person's call. The page points out the likely pairs.
 
 **One matchup is a small sample.** Star Trek's first six weeks had 917 matches between known
@@ -112,10 +113,9 @@ than one deck, and the page marks them.
 search doesn't list an event with several formats under any one of them. See the
 [user guide](user-guide.md#pull-data).
 
-**The win-rate reports trust the pool they're given.** `winrate-analysis` and
-`matchup-matrix` warn when an event has no verdict, but they don't check that the
-pool was validated for the current era. `build-baseline` does, and refuses. Until
-the reports do the same, the era check is the skill's job.
+**mtgo.com goes quiet for minutes at a time.** A month's listing can come back with no events
+in it, and then every new event is missing. A run asks for up to 6 minutes, at both of the
+listing's addresses, and says so if it never came. It can't get what the site won't serve.
 
 **The classifier hasn't been tested on held-out data.** Its 93% agreement figure
 was measured on the same decks its thresholds were tuned on. See

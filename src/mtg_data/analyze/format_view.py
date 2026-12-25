@@ -183,9 +183,44 @@ def read(fmt, data_dir=None, since=None, until=None, level="all"):
     return pools.load(data_dir, fmt, window(fmt, data_dir, since)[0]["since"], until, level)
 
 
-def build(fmt, data_dir=None, since=None, until=None, level="all", today=None, pool=None):
+def slug(fmt):
+    return fmt.lower().replace(" ", "-")
+
+
+def tables(view):
+    """The counts behind a view, by deck, for the reports that print them: (games, wins, losses, draws, mirrors, beat).
+    games counts seats, so a mirror is two; beat[a][b] is how often a beat b."""
+    games, wins, losses, draws, mirrors = ({} for _ in range(5))
+    for r in view["decks"]:
+        d = r["name"]
+        wins[d], losses[d], draws[d], mirrors[d] = r["wins"], r["losses"], r["draws"], 2 * r["mirrors"]
+        games[d] = r["wins"] + r["losses"] + r["draws"] + mirrors[d]
+    beat = {a: collections.Counter({b: c[0] for b, c in row.items() if a != b and c[0]}) for a, row in view["grid"].items()}
+    return games, wins, losses, draws, mirrors, beat
+
+
+def report(fmt, data_dir=None, since=None):
+    """The view the written reports are made from: the Format page's own, with every deck in it. Until 4.1.0
+    winrate-analysis, matchup-matrix, update-archetypes and build-baseline counted melee.gg alone, by their own
+    arithmetic: on 2026-12-24 they had Boros Pixie as the most played deck of a 679-match format, while the page had it
+    at 0.5% of the last two weeks of a 2,276-match one."""
+    data_dir = data_dir or resolve_data_dir(fmt, ROOT_DIR)
+    pool = read(fmt, data_dir, since)
+    return build(fmt, data_dir, since, pool=pool, every=True), pool
+
+
+def sources_line(view):
+    """One line saying what a report was made from."""
+    t = view["totals"]
+    line = (f"{t['matches']:,} decided {view['format']} matches from {t['events']} events since {view['window']['since']}: "
+            f"{t['paper']['events']} paper (newest {t['paper']['newest'] or 'none'}) and {t['mtgo']['events']} MTGO "
+            f"(newest {t['mtgo']['newest'] or 'none'})")
+    return line + ". The same pool and the same numbers as the Format page."
+
+
+def build(fmt, data_dir=None, since=None, until=None, level="all", today=None, pool=None, every=False):
     """Everything the page shows, as plain data. since: a date, or a window id from windows(). level: whose results, one of
-    pool.SOURCES."""
+    pool.SOURCES. every: keep the decks too rare for the page."""
     data_dir = data_dir or resolve_data_dir(fmt, ROOT_DIR)
     today = today or dt.date.today().isoformat()
     win, ws = window(fmt, data_dir, since)
@@ -278,7 +313,7 @@ def build(fmt, data_dir=None, since=None, until=None, level="all", today=None, p
         share = 100 * base[d] / total
         # a deck that's all over MTGO belongs in the table before it has a paper result
         popular = online and 100 * seen_lists[d] / online >= SHOW_LISTS or now and now["share"].get(d, 0) >= SHOW_LISTS
-        if share < SHOW_SHARE and w + l < SHOW_MATCHES and not popular:
+        if not every and share < SHOW_SHARE and w + l < SHOW_MATCHES and not popular:
             continue
         e, se = est.get(d, (0.5, math.sqrt(tau2)))
         lo, hi = interval(w, l, n)
@@ -294,7 +329,7 @@ def build(fmt, data_dir=None, since=None, until=None, level="all", today=None, p
             cuts=cuts[d][0], cut_of=cuts[d][1], weeks=[x.get(d, 0) for _w, _n, x in weeks],
         ))  # fmt: skip
     rows.sort(key=lambda r: (-r["share"], -r["lists"], r["name"]))
-    rows = rows[:MAX_DECKS]
+    rows = rows if every else rows[:MAX_DECKS]
     shown = [r["name"] for r in rows]
 
     k = _matchup_prior(head, est, shown)
@@ -400,6 +435,8 @@ def _warnings(v, data_dir, today):
         if not st.get("ok"):
             since = f" Its last good run was {st['last_ok'][:10]}." if st.get("last_ok") else ""
             out.append(dict(kind="bad", text=f"The last {source} fetch failed on {st.get('ran', '')[:10]}: {st.get('detail')}.{since}"))
+        elif st.get("gap"):
+            out.append(dict(kind="warn", text=f"On {st.get('ran', '')[:10]} {st['gap']}. Run: python mtg.py refresh --format \"{v['format']}\""))
     for name in v["unreadable"]:
         out.append(dict(kind="bad", text=f"{name} is on disk but can't be read, so nothing in it is counted here. Restore it, or move "
                                          "it aside and scrape again."))  # fmt: skip
@@ -542,11 +579,11 @@ def against(view, field):
 def write_csv(view, folder):
     """decks.csv, matchups.csv and events.csv, for a spreadsheet."""
     os.makedirs(folder, exist_ok=True)
-    slug = view["format"].lower().replace(" ", "-")
+    tag = slug(view["format"])
     paths = []
 
     def write(kind, head, rows):
-        path = os.path.join(folder, f"{slug}_{kind}.csv")
+        path = os.path.join(folder, f"{tag}_{kind}.csv")
         with open(path, "w", newline="", encoding="utf-8-sig") as fh:  # the mark tells Excel it's UTF-8
             w = csv.writer(fh)
             w.writerow(head)

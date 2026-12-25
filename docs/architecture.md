@@ -43,9 +43,7 @@ flowchart TD
         pool["pool: every result and list, named and filtered once"]
         fv["format-view, card-use, the Format page"]
         sim["Matchup Lab, deck-sim, sim-check"]
-        wr["winrate-analysis and matchup-matrix"]
-        bb["build-baseline"]
-        cs["card-signal"]
+        wr["winrate-analysis, matchup-matrix, update-archetypes, build-baseline, card-signal"]
     end
 
     melee --> fm
@@ -69,9 +67,7 @@ flowchart TD
     fo --> pool
     pool --> fv
     pool --> sim
-    dl --> wr
-    dl --> bb
-    fo --> cs
+    pool --> wr
 ```
 
 `review/` sits beside this pipeline and shares only `core/` with it. It reads a
@@ -164,12 +160,9 @@ that looks canonical.
 
 | Consumer | Reads |
 |---|---|
-| `winrate-analysis`, `matchup-matrix`, `update-archetypes` | the pool via `combine_events.load_pool(..., resolve_names=True)` |
-| `build-baseline` | `melee_<fmt>_all_standings.csv`, and `deck_labels` for every deck name |
 | `combine-events` | the per-event `melee_<fmt>_<id>_*.csv`, live and quarantined |
 | `deck_labels` | `melee_deck_cache.json`, `archetype_refs.json`, `archetype_overrides.json` |
-| `format-view`, the Format page, `card-use`, Matchup Lab, `deck-sim`, `sim-check` | `analyze/pool.py`: the per-event files with their verdicts, `melee_events_<fmt>.json`, `melee_deck_cache.json`, both kinds of published list, and `mtgo_classifications.json` |
-| `card-signal` | `mtgo_*_latest.json` mainboards and sideboards, plus `card_pool_<fmt>.json` |
+| `format-view`, the Format page, `winrate-analysis`, `matchup-matrix`, `update-archetypes`, `build-baseline`, `card-signal`, `card-use`, Matchup Lab, `deck-sim`, `sim-check` | `analyze/pool.py`: the per-event files with their verdicts, `melee_events_<fmt>.json`, `melee_deck_cache.json`, both kinds of published list, and `mtgo_classifications.json` |
 | `play-profile` | `play_log.jsonl`, and it rewrites the play profile notes |
 
 ## Repository layout

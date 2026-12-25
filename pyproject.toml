@@ -83,6 +83,9 @@ ignore = [
 "src/mtg_data/analyze/format_view.py" = ["E501", "E741", "E731"]  # report wording kept whole, as above
 "src/mtg_data/sim/lab_server.py" = ["E501"]
 "src/mtg_data/quality/status.py" = ["E501"]
+"src/mtg_data/quality/data_check.py" = ["E501"]
+"src/mtg_data/ingest/refresh.py" = ["E501"]
+"tests/test_one_pool.py" = ["E501"]
 "src/mtg_data/sim/sim_check.py" = ["E501", "E741", "E731", "B905"]
 # HTML fixtures are pasted whole, and each section imports what it tests.
 "tests/test_duel_commander.py" = ["E501", "E402"]  # fixtures are read inline; the files are tiny and short-lived

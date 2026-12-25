@@ -107,6 +107,8 @@ REQUIRED = {
     # cleanly and then fails at import on the first run.
     "combined pool writer": lambda p: p == Path("src/mtg_data/quality/combine_events.py"),
     # The one place a result becomes an archetype name.
+    "one pool": lambda p: p == Path("src/mtg_data/analyze/pool.py"),
+    "refresh": lambda p: p == Path("src/mtg_data/ingest/refresh.py"),
     "deck label resolver": lambda p: p == Path("src/mtg_data/classify/deck_labels.py"),
 }
 

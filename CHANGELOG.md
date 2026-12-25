@@ -1,5 +1,50 @@
 # Changelog
 
+## 4.1.0 - 2026-12-24
+
+The Format page said Jund Sacrifice was the deck to beat. The weekly note said Boros
+Pixie. Both came out of this tool on the same afternoon.
+
+The page was reading everything. The written reports still counted melee.gg alone, which
+hadn't listed a new event with results in a month. 4.1.0 puts every tool on the same data,
+and gives you one command to keep that data current.
+
+### One set of numbers
+
+- **The reports print the Format page's numbers.** `winrate-analysis`, `matchup-matrix`,
+  `update-archetypes`, and `build-baseline` had 679 Standard matches to work with. They have
+  2,276 now, the same as the page.
+- **`card-signal` reads every list, under the page's names.** It called 67% of Standard
+  unnamed. It's 9%.
+- **The review queue shows what the page calls each deck,** with a table at the top, so you
+  can rule on a few dozen names instead of 1,500 decks.
+- **`data-check` tests all of that.** On its first run it found 2 league lists nothing was
+  reading: a player with two 5-0s in one league has two lists at one address, and the pool
+  kept the first.
+
+### One refresh
+
+- **`python mtg.py refresh` updates every format,** and the scheduled task runs the same
+  thing. The schedule used to cover Standard and leave Duel Commander to whoever remembered.
+- **One source going down doesn't stop the rest.** From 26 November to 21 December every
+  scheduled run lost melee.gg and skipped the reports with it.
+- **The result goes in your notes,** in `[C] Data Refresh.md`.
+
+### Fixed
+
+- **A missing month looked like a quiet one.** mtgo.com's December listing came back empty 6
+  times on 24 December. The run left 6 events and 140 decks behind and `status` said ok. It
+  now tries the listing's second address, comes back for it later in the run, and says so
+  if it never arrives.
+- **Four dead pages failed every run.** A league page that's still empty a week later, on 3
+  different days, is left alone.
+- **An untouched review queue would have been applied as 1,426 rulings.** The reader looked
+  for "(closest match:" and the writer had been putting "(closest:". If you've ever run
+  `classify-decks --apply-reviews`, look for references with names starting "(closest".
+
+Snapshots from before this count different events, so the first one after it shows no
+week-over-week change and says why.
+
 ## 4.0.0 - 2026-12-23
 
 You've got an event coming up and a few evenings to test. What will you face, and

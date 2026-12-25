@@ -55,6 +55,7 @@ RUNS = [
     ["refine-refs", "--signatures"],
     ["migrate-play-log-format", "--dry-run"],
     ["classify-decks"],
+    ["data-check"],
 ]
 
 TIMESTAMP = re.compile(rb"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?")

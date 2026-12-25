@@ -149,9 +149,9 @@ python mtg.py apply-corrections --backfill
 | Written to | Read by |
 |---|---|
 | `archetype_overrides.json` | This script, on every `--reapply` |
-| **`melee_*_pairings.csv` / `*_standings.csv`** | **`matchup-matrix`, `winrate-analysis`, `build-baseline`** |
+| **`melee_*_pairings.csv` / `*_standings.csv`** | **`analyze/pool.py`, and so the Format page, every report, Matchup Lab and `deck-sim`** |
 | `melee_deck_cache.json` | `build-refs-from-melee`, archetype references |
-| `mtgo_classifications.json` | MTGO archetype shares |
+| `mtgo_classifications.json` | `analyze/pool.py`, for the MTGO half of the same numbers |
 
 The bolded row is the point of this skill. `mtg_stats.classify_row` reads `player1_deck` / `player2_deck` straight off the CSV row and never touches the decklist cache, so a correction that only reaches the cache leaves the matchup matrix reporting the old label forever.
 
@@ -208,6 +208,10 @@ The archetype notes in `skills/mtg-tournament-analysis/reference/archetypes/` ar
 So naming a new deck is two steps, not one: write the note, then add the alias.
 
 A collision the aliases don't resolve is a real question about what a deck *is*, and that's the user's call. Report it; don't invent an answer.
+
+## Clearing the MTGO review queue
+
+`[C] MTGO Review Queue.md` opens with a table of the names the Format page already uses for the queued decks, and each deck carries its own on a `format_page:` line. Work from the table: a ruling on one name settles dozens of decks. The line is a guess from the closest named list, right about 9 times in 10, so the user confirms it before it goes on the `archetype:` line. Nothing is applied from a deck whose `archetype:` line still has only the hint.
 
 ## Naming an unnamed shell
 

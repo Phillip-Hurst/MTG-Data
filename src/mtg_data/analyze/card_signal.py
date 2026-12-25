@@ -50,15 +50,13 @@ What it finds, on the pool as it stood 2026-09-08 (4 weeks, n = 286/260/132/149)
     negate              22.7% ->  8.1%
     soul-guide lantern  29.4% -> 14.8%
 
-Why MTGO only
--------------
-The melee deck cache holds 393 more lists with sideboards and they are not read
-here. Cache entries carry no event date and no finishing position, so they can
-join neither a weekly bucket nor anything that ranks by placing. Bucketing them
-by `scraped_at` would put a deck in the week we happened to fetch it, which is
-the kind of quiet wrongness this project keeps paying for. Open problem 1 (no
-date column on the melee CSVs) is the fix, and this lens gets 393 more decks
-for free the day it lands.
+Whose lists
+-----------
+Every published list in analyze/pool.py, under the name the pool gives it: MTGO,
+mtgtop8 and melee.gg. Until 4.1.0 this read MTGO's files alone and only the
+classifier's names, so on 2026-12-24 it called 67% of Standard unnamed while the
+Format page had a name for 90% of the same lists. Finishes are still compared
+within MTGO Challenges only, where every list has a place out of a known field.
 
 Usage
 -----
@@ -79,10 +77,12 @@ import statistics
 import sys
 from datetime import date, timedelta
 
+from mtg_data.analyze import pool as pools
 from mtg_data.core import cardnames
 from mtg_data.core import era as mtg_era
 from mtg_data.core.paths import CONFIG_DIR, ROOT_DIR, resolve_data_dir, resolve_output_dir
 from mtg_data.ingest import build_card_pool
+from mtg_data.ingest.fetch_mtgo_json import event_type
 
 DEFAULT_MIN_PILOTS = 3
 # A card in more than this share of the field is a staple. Staples are not
@@ -137,48 +137,34 @@ def iso_week(date_str):
     return (d - timedelta(days=d.weekday())).isoformat()
 
 
-def collect_decks(data_dir, since):
+def collect_decks(data_dir, since, fmt="Standard"):
     """
-    Every MTGO deck in the window, with its archetype if the classifier named one.
+    Every published list in the window, under the pool's name for it.
 
     `cards`/`counts` stay mainboard-only so the lenses that predate the
     sideboard behave exactly as they did. The board is carried alongside in
     `side`/`side_counts`, with `all_cards`/`all_counts` for the 75.
     """
-    classifications = load_json(os.path.join(data_dir, "mtgo_classifications.json")) or {}
     decks = []
-    for fname in ("mtgo_challenge_latest.json", "mtgo_5-0_latest.json"):
-        for ev in load_json(os.path.join(data_dir, fname)) or []:
-            if since and ev.get("date", "") < since:
-                continue
-            for d in ev.get("decks", []):
-                cls = classifications.get(f"{ev.get('url')};{d.get('url')}")
-                try:
-                    place = int(str(d.get("place", "")).strip() or 0)
-                except ValueError:
-                    place = 0
-                mb = cardnames.board(d.get("mainboard"))
-                sb = cardnames.board(d.get("sideboard"))
-                main_counts = {str(c).strip().lower(): n for c, n in mb.items()}
-                side_counts = {str(c).strip().lower(): n for c, n in sb.items()}
-                all_counts = dict(main_counts)
-                for c, n in side_counts.items():
-                    all_counts[c] = all_counts.get(c, 0) + n
-                decks.append({
-                    "date": ev.get("date", ""),
-                    "week": iso_week(ev.get("date", "")),
-                    "event": ev.get("name", ""),
-                    "type": ev.get("event_type", ""),
-                    "place": place,
-                    "player": d.get("player", ""),
-                    "cards": set(main_counts),
-                    "counts": main_counts,
-                    "side": set(side_counts),
-                    "side_counts": side_counts,
-                    "all_cards": set(all_counts),
-                    "all_counts": all_counts,
-                    "archetype": (cls or {}).get("archetype"),
-                })
+    for x in pools.load(data_dir, fmt, since).lists:
+        main_counts = {c.strip().lower(): n for c, n in cardnames.board(x.main).items()}
+        side_counts = {c.strip().lower(): n for c, n in cardnames.board(x.side).items()}
+        all_counts = collections.Counter(main_counts) + collections.Counter(side_counts)
+        decks.append({
+            "date": x.date,
+            "week": iso_week(x.date),
+            "event": x.event,
+            "type": event_type(x.event) if x.site == "mtgo" else x.site,
+            "place": int(x.place) if x.place.strip().isdigit() else 0,
+            "player": x.player,
+            "cards": set(main_counts),
+            "counts": main_counts,
+            "side": set(side_counts),
+            "side_counts": side_counts,
+            "all_cards": set(all_counts),
+            "all_counts": dict(all_counts),
+            "archetype": x.name,
+        })
     return decks
 
 
@@ -751,9 +737,9 @@ def main():
                               since_override=args.since)
     since = args.since or era.get("start_str")
 
-    decks = collect_decks(data_dir, since)
+    decks = collect_decks(data_dir, since, fmt)
     if not decks:
-        print(f"No MTGO decks in {data_dir} since {since}. Run python mtg.py fetch-mtgo first.")
+        print(f"No lists in {data_dir} since {since}. Run python mtg.py refresh first.")
         return 1
 
     baseline = field_baseline(decks)

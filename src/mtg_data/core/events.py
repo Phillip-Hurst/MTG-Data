@@ -52,13 +52,14 @@ def load_status(data_dir):
     return got if isinstance(got, dict) else {}
 
 
-def note_status(data_dir, source, ok, detail, found=None):
+def note_status(data_dir, source, ok, detail, found=None, gap=None):
     """Remember how a source's last fetch went, so a scrape that stopped working shows up where the numbers are read.
-    melee.gg moved its event search in late November 2026 and every run after it failed into a log nobody opened."""
+    melee.gg moved its event search in late November 2026 and every run after it failed into a log nobody opened.
+    gap: what a fetch that otherwise worked couldn't get."""
     now = datetime.now().isoformat(timespec="seconds")
     all_ = load_status(data_dir)
     mine = all_.setdefault(source, {})
-    mine.update(ran=now, ok=bool(ok), detail=detail, found=found)
+    mine.update(ran=now, ok=bool(ok), detail=detail, found=found, gap=gap)
     if ok:
         mine["last_ok"] = now
     try:

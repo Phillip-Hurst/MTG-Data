@@ -347,9 +347,12 @@ def _published_lists(data_dir, since, until, commander, notes):
                 continue
             for d in map(cardnames.deck, ev.get("decks", [])):
                 url = d.get("url") or f"{ev.get('url')}&d={d.get('d_id')}"
-                if url.lower() in seen:
+                # A player with two 5-0s in one league has two lists at one address: the same list twice is one, and a
+                # different one is another.
+                this = (url.lower(), frozenset((d.get("mainboard") or {}).items()))
+                if this in seen:
                     continue
-                seen.add(url.lower())
+                seen.add(this)
                 if commander:
                     cmds = d.get("commanders") or []
                     name = " + ".join(sorted(cmds)) if cmds else None  # partners come in either order

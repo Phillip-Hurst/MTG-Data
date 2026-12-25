@@ -69,6 +69,8 @@ def one_format(fmt, data_dir, today=None):
         if not st.get("ok"):
             good = f" (last worked {st['last_ok'][:10]})" if st.get("last_ok") else ""
             out.append(("broken", f"{source}: the last fetch, {st.get('ran', '')[:10]}, failed{good}: {st.get('detail')}"))
+        elif st.get("gap"):
+            out.append(("stale", f"{source}, {st.get('ran', '')[:10]}: {st['gap']}: python mtg.py refresh --format \"{fmt}\""))
     for path in sorted(glob.glob(os.path.join(data_dir, "*.json"))):
         try:
             store.read(path, None)

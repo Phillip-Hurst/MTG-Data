@@ -6,20 +6,9 @@ Recreated 2026-06-10. The original lived in a Cowork session outputs folder
 and was lost when the session was wiped. This version lives next to the
 scrapers so it survives.
 
-2026-09-07: deck names now come from deck_labels.Resolver rather than from the
-CSV's deck_name column. The share table used to be built on organizer free
-text, so one deck appeared under three names and the tier order was wrong: the
-2026-09-07 snapshot carried 44 labels for 78 players, 27 of them singletons,
-and aliasing alone moved Izzet Spellementals from 6.4% and fifth to 10.3% and
-first. A result whose decklist isn't cached is now dropped rather than counted
-under whatever the organizer typed.
-
-Reads:
-  melee_all_standings.csv  (player/deck/rank per round, built by melee_scraper.py)
-  set_releases.json        (current set name + release date)
-  melee_deck_cache.json    (cards per decklist URL, via deck_labels)
-  archetype_refs.json      (classification references, via deck_labels)
-  archetype_overrides.json (human rulings, via deck_labels)
+The players, their decks' names and their finishes come from the pool every
+other tool reads (analyze/pool.py): paper events and the MTGO events that
+publish everybody. Until 4.1.0 this counted the melee.gg standings alone.
 
 Writes:
   baselines/meta_baseline_<set_slug>.json — appends one entry to snapshots[]
@@ -37,23 +26,20 @@ same file; a new week starts a new file. The vault accumulates one note per
 week for week-over-week comparison.
 
 Notes:
-  - melee_all_standings.csv holds one final-standings row per player per
-    tournament (rebuilt 2026-06-10 with exact-dupe removal). If multiple
-    rows per player ever reappear, the max-points row is treated as final.
-  - Top 8 = final rank <= 8, deduped per player per tournament.
-  - Junk labels ("Decklist", "Unknown", blank) are excluded; the share
-    denominator is players with a real deck name — same convention as the
-    2026-05-04 snapshot (total_players_with_deck).
+  - Top 8 = final rank <= 8.
+  - The share's denominator is players whose deck has a name.
+  - A snapshot from before 4.1.0 covers other events, so the first delta
+    after it is refused rather than printed (deck_labels.delta_is_honest).
 """
 
 import argparse
-import csv
 import json
 import os
 import re
 import sys
 from datetime import date, datetime, timedelta
 
+from mtg_data.analyze import format_view
 from mtg_data.classify import deck_labels
 from mtg_data.core import era as mtg_era
 from mtg_data.core.paths import default_data_dir
@@ -77,10 +63,6 @@ DATA_DIR = default_data_dir()
 _FMT_SLUG = (os.environ.get("MTG_FORMAT", "Standard").strip() or "Standard").lower()
 STANDINGS = os.path.join(DATA_DIR, f"melee_{_FMT_SLUG}_all_standings.csv")
 BASELINE_DIR = os.path.join(DATA_DIR, "baselines")
-
-# Kept as a re-export: the junk-name filter now lives at the point of
-# resolution, so it applies to organizer text wherever it's read from.
-JUNK_DECKS = deck_labels.JUNK_DECKS
 
 
 def slugify(name):
@@ -106,64 +88,27 @@ def current_era():
     return mtg_era.resolve_era(fmt=fmt)
 
 
-def load_standings():
-    if not os.path.exists(STANDINGS):
-        sys.exit(f"Not found: {STANDINGS} — run python mtg.py fetch-melee first.")
-    with open(STANDINGS, encoding="utf-8", errors="replace") as f:
-        return list(csv.DictReader(f))
-
-
-def _num(val):
-    try:
-        return float(val)
-    except (TypeError, ValueError):
-        return -1.0
-
-
-def build_snapshot(rows, snap_date, label, resolver=None):
+def build_snapshot(pool, snap_date, label):
     """
-    One meta-share snapshot from the standings rows.
+    One meta-share snapshot from the pool (analyze/pool.py): every player in an event whose whole field is known, paper
+    and MTGO, under the name the Format page gives their deck. A player with no name for their deck leaves the sample.
 
-    Deck names come from `deck_labels.Resolver`, not from the CSV's `deck_name`
-    column, so the share table speaks the same vocabulary as the classifier and
-    the archetype notes. A player whose decklist isn't cached leaves the sample
-    entirely — see the module docstring in deck_labels.py for why.
-
-    `resolver` is injectable so a test can drive it without a data folder.
+    Until 4.1.0 this counted the melee.gg standings alone, under names of its own.
     """
-    resolver = resolver if resolver is not None else deck_labels.Resolver(DATA_DIR)
-
-    # Final standings row per (tournament, player) = the max-points row
-    final = {}        # (tid, player) -> row
-    tournaments = {}  # tid -> name
-
-    for r in rows:
-        tid = (r.get("tournament_id") or "").strip()
-        player = (r.get("player") or "").strip()
-        if not tid or not player:
+    archetypes, counted, names = {}, set(), {}
+    unnamed = no_list = 0
+    for (tid, _player), e in pool.entries.items():
+        names[tid] = pool.events[tid]["name"]
+        if not e["deck"]:
+            unnamed += 1
             continue
-        tournaments.setdefault(tid, (r.get("tournament_name") or "").strip())
-        key = (tid, player)
-        if key not in final or _num(r.get("points")) > _num(final[key].get("points")):
-            final[key] = r
-
-    # Aggregate by resolved archetype
-    archetypes = {}
-    counted_events = set()
-    for (tid, _player), r in final.items():
-        typed = re.sub(r"\s+", " ", (r.get("deck_name") or "")).strip()
-        resolved = resolver.resolve(r.get("deck_url"), typed)
-        if resolved.name is None:
-            continue
-        rank_raw = (r.get("rank") or "").strip()
-        in_top8 = rank_raw.isdigit() and 1 <= int(rank_raw) <= 8
-        a = archetypes.setdefault(resolved.name, {
-            "player_count": 0, "top8_appearances": 0, "by_source": {}})
+        no_list += not e["main"]
+        where = "mtgo" if pool.events[tid]["level"] == "mtgo" else "paper"
+        a = archetypes.setdefault(e["deck"], {"player_count": 0, "top8_appearances": 0, "by_source": {}})
         a["player_count"] += 1
-        a["by_source"][resolved.source] = a["by_source"].get(resolved.source, 0) + 1
-        if in_top8:
-            a["top8_appearances"] += 1
-        counted_events.add(tid)
+        a["by_source"][where] = a["by_source"].get(where, 0) + 1
+        a["top8_appearances"] += 1 <= (e.get("rank") or 99) <= 8
+        counted.add(tid)
 
     total = sum(a["player_count"] for a in archetypes.values())
     for a in archetypes.values():
@@ -172,16 +117,15 @@ def build_snapshot(rows, snap_date, label, resolver=None):
     return {
         "date": snap_date,
         "label": label,
-        # Events that contributed a counted player, not every event in the CSV.
-        # An event whose decklists are all uncached contributes nothing and
-        # should not inflate the coverage this snapshot claims.
-        "events_covered": len(counted_events),
-        "events_in_pool": len(tournaments),
-        "event_ids": sorted(counted_events),
+        # Events that contributed a counted player, not every event in the pool.
+        "events_covered": len(counted),
+        "events_in_pool": len(names),
+        "event_ids": sorted(counted),
         "total_players_with_deck": total,
-        "label_provenance": resolver.provenance(),
+        "pool": "format-page",  # tells these from the melee-only snapshots before 4.1.0
+        "label_provenance": {"unnamed": unnamed, "named_without_a_list": no_list},
         "archetypes": dict(sorted(archetypes.items())),
-    }, tournaments, resolver
+    }, names
 
 
 def week_monday(d):
@@ -229,10 +173,7 @@ def write_weekly_md(md_dir, snap, baseline, set_name, era=None):
         ]
 
     prov = snap.get("label_provenance") or {}
-    dropped = (prov.get("dropped_no_decklist", 0) + prov.get("dropped_no_deck_url", 0)
-               + prov.get("dropped_unnamed", 0))
-
-    top = sorted(snap["archetypes"].items(), key=lambda kv: -kv[1]["player_count"])[:12]
+    top = sorted(snap["archetypes"].items(), key=lambda kv: (-kv[1]["player_count"], kv[0]))[:12]
     lines += [
         "",
         f"## {snap['date']} ({snap['label']})",
@@ -240,16 +181,14 @@ def write_weekly_md(md_dir, snap, baseline, set_name, era=None):
         f"Events: {snap['events_covered']} of {snap.get('events_in_pool', snap['events_covered'])} "
         f"in the pool | players counted: {snap['total_players_with_deck']}",
         "",
-        f"Labels: {prov.get('classifier', 0)} from the classifier, "
-        f"{prov.get('override', 0)} from a ruling, "
-        f"{prov.get('organizer', 0)} from organizer text. "
-        f"{dropped} result(s) dropped for having no cached decklist.",
+        f"{prov.get('unnamed', 0)} player(s) left out, their deck unknown. "
+        f"{prov.get('named_without_a_list', 0)} counted on the organizer's name for a deck whose list isn't on file.",
     ]
     if not comparable:
         lines += ["", f"No share deltas this run: {why_not}."]
     lines += [
         "",
-        "| Archetype | Players | Share | vs prev | Top 8 | Label source |",
+        "| Archetype | Players | Share | vs prev | Top 8 | Players from |",
         "|---|---|---|---|---|---|",
     ]
     for name, a in top:
@@ -332,25 +271,23 @@ def main():
     # the pre-ban stretch they actually cover.
     baseline_path = os.path.join(BASELINE_DIR, f"meta_baseline_{era['slug']}.json")
 
-    rows = load_standings()
-    snap, tournaments, resolver = build_snapshot(rows, args.date, args.label)
+    pool = format_view.read(os.environ.get("MTG_FORMAT", "").strip() or "Standard", DATA_DIR)
+    snap, tournaments = build_snapshot(pool, args.date, args.label)
     snap["era"] = era["slug"]
     snap["era_start"] = era["start_str"]
 
     print(f"Set: {cs['name']} (released {cs['release_date']})")
     print(f"Era: {era['label']} — data from {era['start_str']} onward")
-    print(f"Standings rows: {len(rows)} | events contributing: "
+    print("Events contributing: "
           f"{snap['events_covered']} of {snap['events_in_pool']} | "
           f"players counted: {snap['total_players_with_deck']}")
-    for line in resolver.report_lines():
-        print(line)
 
     if snap["total_players_with_deck"] == 0:
-        print("\nNo result had a cached decklist, so there is nothing to snapshot.")
-        print("  Run:  python mtg.py melee-scraper   (then re-run this)")
+        print("\nNo event in this era has a field on file, so there is nothing to snapshot.")
+        print("  Run:  python mtg.py refresh   (then re-run this)")
         sys.exit(2)
 
-    top = sorted(snap["archetypes"].items(), key=lambda kv: -kv[1]["player_count"])[:10]
+    top = sorted(snap["archetypes"].items(), key=lambda kv: (-kv[1]["player_count"], kv[0]))[:10]
     for name, a in top:
         print(f"  {name:30s} {a['player_count']:4d} players  "
               f"{a['meta_share_pct']:5.1f}%  top8 {a['top8_appearances']}")

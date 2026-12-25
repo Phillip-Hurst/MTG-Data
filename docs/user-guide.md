@@ -96,7 +96,16 @@ Re-run `scripts/setup_workspace.py` any time to add a format. It won't clobber a
 
 ## Pull data
 
-Open a format's folder and run its scrape script:
+One command brings every format in your workspace up to date, data and reports:
+
+```
+python mtg.py refresh
+python mtg.py refresh --format Standard     # or just one
+```
+
+It ends with what worked and what didn't, and writes the same thing to `[C] Data Refresh.md` in your notes. Exit code 0 means everything came, 1 that a step failed, and 2 that it ran and something's missing.
+
+To run the fetchers alone, open a format's folder and use its scrape script:
 
 ```
 scrape.bat          (Windows)
@@ -115,7 +124,7 @@ python mtg.py melee-scraper 471980
 
 Their draft rounds are recognised and left out.
 
-**Unattended, on Windows**: `scripts\run_scheduled.ps1` is the version for Task Scheduler. It logs every step and exits non-zero when a source fails or comes back empty.
+**Unattended, on Windows**: `scripts\run_scheduled.ps1` is the version for Task Scheduler. It finds Python, keeps a log, and runs `refresh`: the format you give it first, then the others in the workspace.
 
 Under the hood the script sets three environment variables and calls the fetchers:
 
@@ -236,7 +245,7 @@ On one run it took the unnamed share of a post-ban field from 42% to 24%.
 python mtg.py build-baseline --label "Week 4, post-Spotlight"
 ```
 
-Reads the standings CSV from `MTG_DATA_DIR` and appends a snapshot to `baselines/meta_baseline_<era_slug>.json`. A ban starts a new baseline file, so a week-over-week delta can't compare live decks against banned ones.
+Takes every player whose event's whole field is known, paper and MTGO, and appends a snapshot to `baselines/meta_baseline_<era_slug>.json`. A ban starts a new baseline file, so a week-over-week delta can't compare live decks against banned ones.
 
 ## Your play profile
 
