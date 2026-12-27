@@ -129,6 +129,8 @@ class FormatData:
             if commander:
                 parsed["commander"] = [commander]
                 parsed["main"].pop(commander, None)
+        else:
+            parsed = cardpool.split_trailing_sideboard(parsed)
         main = parsed["main"]
         if not main:
             raise LabError("no cards in the list")

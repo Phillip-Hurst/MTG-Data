@@ -9,7 +9,7 @@ description: Analyze Magic: The Gathering Standard tournament results from melee
 
 | Skill | What it's for | Hand off when |
 |---|---|---|
-| `deck-check` | Assigns the right archetype to mislabeled or uncategorized decks, and pushes that label into the win-rate and matchup data | A deck is under the wrong name, an unnamed shell from `python mtg.py card-signal` needs naming, or the user wants to clear the mislabel queue |
+| `deck-check` | Assigns the right archetype to mislabeled or uncategorized decks, and pushes that label into the win-rate and matchup data | A deck is under the wrong name, an unnamed shell from `python mtg.py card-signal` needs naming, or two decks are sharing one |
 | `vod-review` | Reviews the user's own games from an untapped.gg match log, a YouTube VOD, or a pasted log, and finds the decisions that decided them | The question moves from "what's good" to "how did I play it". Field data says a deck wins 55%; only a review says why this pilot didn't |
 | `rules-check` | Quotes the Comprehensive Rules. Priority, the stack, triggers, state-based actions, layers | An interaction needs a ruling. Never resolve one from memory inside an analysis write-up |
 | `deck-sim` | Plays the user's own list against the format's top decks, or goldfishes it, and compares swaps and play policies | The question moves from "what's good in the format" to "how does my list do against it" or "does this swap help" |
@@ -79,11 +79,14 @@ python mtg.py status                                 # what's stale or broken, a
 python mtg.py format-view --format Standard          # shares, records, ranges, estimates, top 8s
 python mtg.py format-view --since last --json        # this era and the one before, with the matchup grid
 python mtg.py card-use --format Standard --sort rising   # cards being picked up, main and side, and where
+python mtg.py prep --format Standard --deck "Azorius Momo"   # one player's view: matchups, what's moved, new results
 ```
 
 Run `status` before quoting anything. A line marked BROKEN means the pool can't be quoted: run the command it names, or say so.
 
 `format-view` is the first answer to "what's winning". Quote the **estimate** and the **range**, never the raw win rate alone. The range allows for one pilot playing many rounds, and the estimate is pulled toward the field by how little is behind it. When two decks' ranges overlap, say this data can't separate them. Repeat its warnings when they bear on the question: an old newest event, a thin window, lists named by likeness.
+
+**When someone names their deck, or pastes a list, start with `prep`.** `--deck` takes a name and `--list` a file, and with neither it reads the deck they gave the Prep tab. Worth is what a matchup adds to or takes from 50%: talk about the biggest ones first, and quote the ±. Most matchups' ranges cross 50%, so say the results lean a way and can't call it. Then their list beside the others, then what's moved. Don't tell them a card is wrong because few people play it. Say how many do, and ask.
 
 **Now** is the share of the last two weeks, with its move on the weeks before. **Share** is of every player in the window, and a set's first big event can dominate it for weeks: in late December 2026 Boros Pixie was 5% of Star Trek's players and 0.6% of the last fortnight's lists. Answer "what's being played" from **now**, and say so when the two disagree.
 

@@ -4,14 +4,16 @@ Names are placeholders."""
 
 import datetime as dt
 import json
+import os
 
 import pytest
 from test_format_view import _event, _round_robin
 
 from mtg_data.analyze import build_baseline, card_signal, format_view
 from mtg_data.analyze import pool as pools
-from mtg_data.classify import classify_decks
+from mtg_data.classify import card_rules, classify_decks, deck_labels
 from mtg_data.core import era, events
+from mtg_data.core.paths import CONFIG_DIR
 from mtg_data.ingest import fetch_mtgo_json as mj
 from mtg_data.ingest import refresh
 from mtg_data.quality import data_check, status
@@ -87,7 +89,7 @@ def test_two_lists_at_one_address_are_two_and_one_list_twice_is_one(tmp_path):
     assert len(pools.load(str(tmp_path), FMT, SINCE).lists) == 2
 
 
-def test_a_days_melee_only_snapshot_is_taken_again_and_its_successor_isnt(tmp_path, monkeypatch):
+def test_a_days_snapshot_is_the_last_one_taken_that_day_unless_a_person_labelled_it(tmp_path, monkeypatch):
     _event(tmp_path, "1", "2026-12-01", _round_robin())
     monkeypatch.setattr(build_baseline, "DATA_DIR", str(tmp_path))
     monkeypatch.setattr(build_baseline, "BASELINE_DIR", str(tmp_path / "baselines"))
@@ -97,10 +99,53 @@ def test_a_days_melee_only_snapshot_is_taken_again_and_its_successor_isnt(tmp_pa
     path = tmp_path / "baselines" / f"meta_baseline_{now['slug']}.json"
     path.parent.mkdir()
     path.write_text(json.dumps(dict(snapshots=[dict(date="2026-12-02", label="old")])))
-    for label in ("new", "again"):
-        monkeypatch.setattr("sys.argv", ["x", "--label", label, "--date", "2026-12-02", "--skip-validation-check"])
+    for label, players in (("Auto", 16), ("Auto", 24), ("Before the RCQ", 32)):  # a refresh, another with more in, and a person's
+        _mtgo(tmp_path, n=players)
+        monkeypatch.setattr("sys.argv", ["x", "--label", label, "--date", "2026-12-02", "--skip-validation-check", "--md-dir", str(tmp_path)])
         build_baseline.main()
-    assert [s["label"] for s in json.loads(path.read_text(encoding="utf-8"))["snapshots"]] == ["new"]
+    (snap,) = json.loads(path.read_text(encoding="utf-8"))["snapshots"]
+    assert snap["label"] == "Auto" and snap["archetypes"]["Red Deck"]["by_source"]["mtgo"] == 12
+    (note,) = tmp_path.glob("*Week of 2026-11-30.md")
+    assert note.read_text(encoding="utf-8").count("(Auto, taken again)") == 2  # over the old one, and over the first refresh's
+
+
+# ------------------------------------------------------------------------------------------------- card rules
+
+BOTH = {"Uldaros Theorix": 3, "Superior Spider-Man": 4, "Island": 53}
+
+
+@pytest.mark.parametrize(("name", "main", "is_"), [
+    ("Dimir Control", BOTH, "Dimir Uldaros"),
+    ("Dimir", BOTH, "Dimir Uldaros"),
+    ("Dimir Control", {"Uldaros Theorix": 1, "Island": 59}, "Dimir Control"),
+    ("Dimir Control", {"Superior Spider-Man": 4, "Island": 56}, None),  # not Control, and nobody's said what it is
+    ("Superior Reanimator", BOTH, "Superior Reanimator"),
+    (None, BOTH, None),
+    ("Dimir Control", {}, "Dimir Control"),
+])  # fmt: skip
+def test_the_cards_settle_which_dimir_deck_it_is(name, main, is_):
+    assert card_rules.settle(name, main) == is_
+
+
+def test_every_rule_is_about_a_name_the_manifest_has():
+    with open(os.path.join(CONFIG_DIR, "archetype_names.json"), encoding="utf-8") as fh:
+        assert {r["name"] for r in card_rules.shipped()} <= set(json.load(fh)["names"])
+
+
+def test_a_rule_reaches_a_sites_name_a_neighbours_name_and_a_paper_record(tmp_path):
+    """The three ways a list gets its name: an editor's, its closest neighbour's, and an organizer's."""
+    lists = [("e1", "Dimir Control", BOTH), ("e2", "Dimir Control", {"Placeholder": 60})]
+    top8 = [dict(url=u, d_id=u, player=u, label=n, mainboard=m, rank="1") for u, n, m in lists]
+    (tmp_path / "mtgtop8_standard_events.json").write_text(json.dumps([dict(url="x", name="Open", date="2026-12-01", decks=top8)]))
+    url = "https://www.mtgo.com/decklist/standard-league-2026-12-011"
+    (tmp_path / "mtgo_5-0_latest.json").write_text(json.dumps([dict(url=url, name="Standard League", date="2026-12-01", decks=[
+        dict(url=f"{url}#deck_P", player="P", place="1", mainboard=BOTH)])]))  # fmt: skip
+    got = {x.player: x.name for x in pools.load(str(tmp_path), FMT, SINCE).lists}
+    assert got == {"e1": "Dimir Uldaros", "e2": "Dimir Control", "P": "Dimir Uldaros"}
+    paper = deck_labels.Resolver(str(tmp_path), cache={"u": dict(mainboard=BOTH)}, overrides={}, refs={})
+    assert paper.resolve("u", "Dimir Control").name == "Dimir Uldaros"
+    ruled = deck_labels.Resolver(str(tmp_path), cache={"u": dict(mainboard=BOTH)}, overrides={"u": dict(archetype="Dimir Control")}, refs={})
+    assert ruled.resolve("u", "x").name == "Dimir Control"  # a person said so, about this list
 
 
 # ------------------------------------------------------------------------------------------------- the review queue
@@ -126,7 +171,7 @@ def test_an_untouched_queue_rules_on_nothing(tmp_path, monkeypatch):
 
 
 def _page(*days):
-    return "".join(f'<a href="/decklist/standard-challenge-16-{d}1">x</a>' for d in days)
+    return "".join(f'<a href="/decklist/standard-challenge-16-{d}{d.replace("-", "")}">x</a>' for d in days)
 
 
 def _fetch(tmp_path, monkeypatch, get, until="2026-12-24"):
@@ -138,7 +183,7 @@ def _fetch(tmp_path, monkeypatch, get, until="2026-12-24"):
 
 
 def _event_html(url):
-    data = dict(name="Standard Challenge 16", publish_date=url[-11:-1], player_count=dict(players="1"),
+    data = dict(name="Standard Challenge 16", publish_date=url[-18:-8], player_count=dict(players="1"),
                 decklists=[dict(loginid="1", player="P", main_deck=[dict(qty="60", card_attributes=dict(card_name="Island"))])])
     return "window.MTGO.decklists.data = " + json.dumps(data) + ";"
 
@@ -170,6 +215,75 @@ def test_a_month_that_lists_late_is_read_in_the_same_run(tmp_path, monkeypatch):
     assert {e["date"] for e in kept} == {"2026-11-25", "2026-12-20"}
 
 
+def test_a_league_is_read_again_until_its_page_has_stopped_growing(tmp_path, monkeypatch, capsys):
+    """The league of 2026-12-07 had 8 lists that afternoon and 10 three weeks later, and we had the 8."""
+    address, lists = "/decklist/standard-league-2026-12-2011361", ["A", "B"]
+
+    def html():
+        rows = [dict(loginid=p, player=p, wins=dict(wins="5", losses="0"),
+                     main_deck=[dict(qty="60", card_attributes=dict(card_name=f"Card {p}"))]) for p in lists]
+        return "window.MTGO.decklists.data = " + json.dumps(dict(name="Standard League", publish_date="2026-12-20", decklists=rows)) + ";"
+
+    asked = []
+
+    def get(url, **kw):
+        if "/decklist/" not in url:
+            return f'<a href="{address}">x</a>'
+        asked.append(url)
+        return html() if lists else ""
+
+    def run(day):
+        asked.clear()
+        monkeypatch.setattr(mj, "datetime", type("D", (dt.datetime,), {"now": classmethod(lambda c: dt.datetime(2026, 12, day))}))
+        assert _fetch(tmp_path, monkeypatch, get) == 0
+        (ev,) = json.loads((tmp_path / "mtgo_5-0_latest.json").read_text())
+        return [d["player"] for d in ev["decks"]], len(asked), capsys.readouterr().out
+
+    assert run(20)[:2] == (["A", "B"], 1)
+    lists.clear()  # the page won't load: what's on file stays, and it isn't an event we haven't got
+    had, tries, said = run(21)
+    assert had == ["A", "B"] and tries == 6 and "wouldn't load" not in said
+    assert not (tmp_path / "mtgo_blank_pages.json").exists()
+    lists.extend("ABC")
+    had, _tries, said = run(22)
+    assert had == ["A", "B", "C"] and "1 loaded, with 1 more list(s)" in said and "Done. 0 event(s)" in said
+    assert run(23)[1] == 0  # read two days after its day: that's all of it
+
+
+def test_an_event_that_moves_to_another_address_is_still_one_event(tmp_path, monkeypatch, capsys):
+    """mtgo.com lists a Challenge under the day it was posted, and later under the day it was played."""
+    ev = _mtgo(tmp_path, date="2026-12-10")
+    posted = ev["url"].replace("2026-12-10", "2026-12-15")
+    league = "https://www.mtgo.com/decklist/standard-league-2026-12-1{}11361"
+    assert mj.event_key(posted) == mj.event_key(ev["url"]) and mj.event_key(league.format(4)) != mj.event_key(league.format(5))
+    moved = dict(ev, url=posted, decks=[dict(d, url=d["url"].replace(ev["url"], posted)) for d in ev["decks"]])
+    bare = dict(moved, date="2026-12-15", players=None)
+    for a, b in ((ev, moved), (moved, ev), (ev, bare), (bare, ev)):  # the day it was played, and all there is to know
+        assert mj.one_each([a, b]) == [ev]
+    assert mj.one_each([bare, dict(bare, name="read again")]) == [dict(bare, name="read again")]
+    half = dict(ev, decks=ev["decks"][:5])  # a page can come half built, and it takes nothing away
+    assert mj.one_each([bare, half]) == [bare] and mj.one_each([half, ev]) == [ev] and mj.one_each([dict(url="x")]) == [dict(url="x")]
+    empty, short = dict(ev, decks=[dict(d, mainboard={}) for d in ev["decks"]]), dict(ev, decks=ev["decks"][1:])
+    assert mj.one_each([bare, empty]) == [bare] and mj.one_each([bare, short]) == [short]  # one list, for everyone's record
+
+    names = json.loads((tmp_path / "mtgo_classifications.json").read_text())
+    names.update({k.replace(ev["url"], posted): v for k, v in names.items()})
+    (tmp_path / "mtgo_classifications.json").write_text(json.dumps(names))
+    (tmp_path / "mtgo_challenge_latest.json").write_text(json.dumps([ev, moved]))
+    monkeypatch.setattr(format_view, "windows", lambda f, d=None: [dict(id="era", since=SINCE, label="x", why="")])
+    assert any(s == "broken" and "counted twice" in t for s, t in data_check.one_format(FMT, str(tmp_path), str(tmp_path)))
+    asked = []
+
+    def get(url, **kw):
+        asked.append(url)
+        return "" if "/decklist/" in url else f'<a href="{posted[len("https://www.mtgo.com"):]}">x</a>'
+
+    assert _fetch(tmp_path, monkeypatch, get) == 0 and "1 event(s) in mtgo_challenge_latest.json were there twice" in capsys.readouterr().out
+    assert not [u for u in asked if "/decklist/" in u]  # it's on file, whatever it's called this week
+    assert [e["url"] for e in json.loads((tmp_path / "mtgo_challenge_latest.json").read_text())] == [ev["url"]]
+    assert {s for s, _t in data_check.one_format(FMT, str(tmp_path), str(tmp_path))} == {"ok"}
+
+
 def test_a_listed_event_that_wouldnt_load_is_a_gap_until_its_left_alone(tmp_path, monkeypatch):
     def get(url, **kw):
         return "" if "11-25" in url else _event_html(url) if "/decklist/" in url else _page("2026-11-25", "2026-11-26", "2026-12-20")
@@ -179,7 +293,7 @@ def test_a_listed_event_that_wouldnt_load_is_a_gap_until_its_left_alone(tmp_path
         monkeypatch.setattr(mj, "datetime", type("D", (dt.datetime,), {"now": classmethod(lambda c, d=day: d)}))
         assert _fetch(tmp_path, monkeypatch, get) == 0
         gap = events.load_status(str(tmp_path))["mtgo.com"]["gap"]
-        assert (gap == "1 event(s) mtgo.com lists wouldn't load") is (i < 2) and (gap is None) is (i == 2)
+        assert (gap == "1 event on mtgo.com wouldn't load") is (i < 2) and (gap is None) is (i == 2)
 
 
 def test_this_months_page_is_asked_for_at_both_addresses(monkeypatch):
@@ -188,19 +302,65 @@ def test_this_months_page_is_asked_for_at_both_addresses(monkeypatch):
     assert not mj.listing(2026, 11, today=dt.datetime(2026, 12, 24))  # last month has the one address
 
 
+def test_a_month_thats_over_is_listed_once(tmp_path, monkeypatch, capsys):
+    """Six minutes of a run went on listings of September to November that never came, and every event in them was on file."""
+    asked = []
+
+    def get(url, **kw):
+        asked.append(url)
+        return _event_html(url) if "/decklist/" in url else _page("2026-11-25") if url.endswith("/11") else _page("2026-12-20")
+
+    def on(day):
+        monkeypatch.setattr(mj, "datetime", type("D", (dt.datetime,), {"now": classmethod(lambda c: dt.datetime(2026, 12, day))}))
+
+    for day in (21, 21, 22, 23):
+        on(day)
+        assert _fetch(tmp_path, monkeypatch, get) == 0
+        assert events.load_status(str(tmp_path))["mtgo.com"]["gap"] is None
+    listed = [u.rsplit("/", 1)[-1] for u in asked if "/decklists" in u]
+    assert listed == ["11", "12", "11", "12", "11", "12", "12"]  # until two days' answers agree
+    assert list(json.loads((tmp_path / "mtgo_listings.json").read_text())) == ["2026-11"]
+    # A month has a week after its end for the last of it to be posted.
+    keep = str(tmp_path / "other.json")
+    for day, kept in ((6, False), (9, True)):
+        on(day)
+        mj.list_events("standard", dt.datetime(2026, 11, 20), dt.datetime(2026, 12, 24), keep=keep)
+        assert (tmp_path / "other.json").exists() is kept
+    # The first answer was half built. The second has more, a third that doesn't come costs nothing and says so, and then two
+    # agree, though one event has moved to another day's address in between.
+    more, sure = _page("2026-11-25", "2026-11-28"), []
+    moved = more.replace("2026-11-2820261128", "2026-11-2720261128")
+    for day, page in ((10, more), (11, ""), (12, moved)):
+        on(day)
+        monkeypatch.setattr(mj, "get", lambda url, page=page, **kw: page if url.endswith("/11") else _page("2026-12-20"))
+        monkeypatch.setattr(mj.time, "sleep", lambda s: None)
+        got, missing = mj.list_events("standard", dt.datetime(2026, 11, 20), dt.datetime(2026, 12, 24), keep=keep)
+        assert {e["date"] for e in got} == {"2026-11-25", "2026-11-27" if day == 12 else "2026-11-28", "2026-12-20"}
+        assert missing == ([] if page else [(2026, 11)])
+        sure.append(json.loads((tmp_path / "other.json").read_text())["2026-11"]["sure"])
+    assert sure == [False, False, True]
+    # A file another version wrote is asked for again. One without the day stopped a run on 2026-12-27, 28 minutes in.
+    for old in (["/decklist/x"], dict(events=["/decklist/x"], sure=True), None):
+        (tmp_path / "other.json").write_text(json.dumps({"2026-11": old}))
+        got, missing = mj.list_events("standard", dt.datetime(2026, 11, 20), dt.datetime(2026, 12, 24), keep=keep)
+        assert len(got) == 3 and not missing
+
+
 def test_a_months_first_morning_isnt_a_gap(monkeypatch):
     monkeypatch.setattr(mj, "get", lambda url, **kw: "")
     assert mj.list_events("standard", dt.datetime(2027, 1, 1), dt.datetime(2027, 1, 1)) == ([], [])
 
 
-def test_a_page_that_never_has_lists_is_left_alone_after_three_days(tmp_path):
+def test_a_page_that_never_has_lists_is_asked_for_once_a_week_after_three_days(tmp_path):
     path, blank = str(tmp_path / "b.json"), {}
     old, new = dict(url="old", date="2026-12-01"), dict(url="new", date="2026-12-20")
     for day in ("2026-12-21", "2026-12-21", "2026-12-22"):
         mj.note_blank(path, blank, [old, new], [], day)
-    assert mj.left_alone(blank) == set()
+    assert mj.left_alone(blank, "2026-12-22") == set()
     mj.note_blank(path, blank, [old, new], [], "2026-12-23")
-    assert mj.left_alone(blank) == {"old"}  # the new one may still be on its way
+    assert mj.left_alone(blank, "2026-12-24") == {"old"}  # the new one may still be on its way
+    # The league of 2026-12-14 was empty on two days and there on the second evening. Three empty days aren't proof.
+    assert mj.left_alone(blank, "2026-12-29") == {"old"} and mj.left_alone(blank, "2026-12-30") == set()
     mj.note_blank(path, blank, [], [dict(url="old")], "2026-12-24")
     assert set(json.loads(open(path, encoding="utf-8").read())) == {"new"}
 
@@ -246,7 +406,7 @@ def test_a_pc_without_a_browser_does_the_rest_and_says_so(two_formats, monkeypat
     monkeypatch.setattr(refresh, "can_browse", lambda: False)
     ran = []
     rows = refresh.one_format(FMT, runner=lambda argv, env: ran.append(argv[0]) or 2 * (argv[0] == "validate-events"))
-    assert "fetch-melee" not in ran and "build-refs-from-melee" not in ran and "update-archetypes" in ran
+    assert "fetch-melee" not in ran and ran.index("validate-events") < ran.index("build-refs-from-melee") < ran.index("classify-decks")
     assert [s for s, state, _t in rows if state != "ok"] == ["melee.gg"] and refresh.summary({FMT: rows})[0] == 2
 
 
@@ -272,6 +432,47 @@ def test_the_exit_code_says_which_kind_of_trouble(tmp_path):
     assert "Something failed" in text and "failed  b: exit code 1" in text
 
 
+def test_what_mtgo_left_out_is_asked_for_again_later_in_the_run(two_formats):
+    data, ran = two_formats[FMT]["scrapes"], []
+
+    def runner(argv, env):
+        ran.append(argv[0])
+        if argv[0] == "fetch-mtgo":
+            left = 4 - 3 * (ran.count("fetch-mtgo") - 1)
+            events.note_status(data, "mtgo.com", True, "x", 1, gap=f"{left} events on mtgo.com wouldn't load" if left > 0 else None)
+        return 0
+
+    rows = refresh.one_format(FMT, runner=runner)
+    assert ran.count("fetch-mtgo") == 2 and ran.index("fetch-melee") < len(ran) - ran[::-1].index("fetch-mtgo") - 1 < ran.index("classify-decks")
+    assert [t for s, _state, t in rows if s == "mtgo.com"] == ["1 events on mtgo.com wouldn't load"]
+    def up_then_down(argv, env):
+        if argv[0] != "fetch-mtgo":
+            return 0
+        ran.append(argv[0])
+        events.note_status(data, "mtgo.com", len(ran) == 1, "x", 1, gap="3 events on mtgo.com wouldn't load" if len(ran) == 1 else None)
+        return len(ran) - 1
+
+    ran.clear()
+    rows = refresh.one_format(FMT, runner=up_then_down)
+    assert ("mtgo.com", "look", "3 events on mtgo.com wouldn't load") in rows and events.load_status(data)["mtgo.com"]["ok"]
+
+    def down_then_up(argv, env):
+        if argv[0] != "fetch-mtgo":
+            return 0
+        ran.append(argv[0])
+        events.note_status(data, "mtgo.com", len(ran) == 2, "x", 1)
+        return len(ran) != 2
+
+    ran.clear()
+    assert {s: state for s, state, _t in refresh.one_format(FMT, runner=down_then_up)} == dict.fromkeys(
+        ["fetch-mtgtop8-events", "fetch-named-lists", "fetch-melee", "build-refs-from-melee", "fetch-mtgo", "classify-decks",
+         "build-baseline", "update-archetypes"], "ok")  # fmt: skip
+    events.note_status(data, "mtgo.com", True, "x", 1, gap=None)
+    ran.clear()
+    refresh.one_format(FMT, runner=lambda argv, env: ran.append(argv[0]) or 0)
+    assert ran.count("fetch-mtgo") == 1
+
+
 def test_a_gap_in_a_source_reaches_the_summary(two_formats):
     events.note_status(two_formats[FMT]["scrapes"], "mtgo.com", True, "fine", 1, gap="mtgo.com wouldn't list 2026-12")
     rows = refresh.one_format(FMT, runner=lambda argv, env: 0)
@@ -291,9 +492,49 @@ def test_data_check_agrees_with_itself_and_notices_when_a_tool_reads_less(tmp_pa
     assert any(s == "broken" and "card-signal" in t for s, t in data_check.one_format(FMT, str(tmp_path), str(tmp_path)))
 
 
+def test_data_check_notices_a_paper_event_counted_twice(tmp_path):
+    rows = _round_robin(16)
+    for tid in ("1", "2"):
+        _event(tmp_path, tid, "2026-12-01", rows)
+    lists = {f"u/{t}/{p}": dict(mainboard={f"{p} card": 4, "Island": 56}) for t in "12" for r in rows for p in (r[0], r[2])}
+    (tmp_path / "melee_deck_cache.json").write_text(json.dumps(lists))
+    pool = pools.load(str(tmp_path), FMT, SINCE)
+    assert len(pool.lists) == 32 and len(data_check._counted_twice(pool)) == 1
+
+
 def test_a_ledger_opponent_under_a_name_the_field_doesnt_use_is_named(tmp_path, monkeypatch):
     _mtgo(tmp_path)
     monkeypatch.setattr(format_view, "windows", lambda f, d=None: [dict(id="era", since=SINCE, label="x", why="")])
     games = [dict(format=FMT, date="2026-12-05", their_deck=d) for d in ("Red Deck", "Mystery Pile")]
     (tmp_path / "play_log.jsonl").write_text("\n".join(map(json.dumps, games)))
     assert any(s == "stale" and "Mystery Pile" in t for s, t in data_check.one_format(FMT, str(tmp_path), str(tmp_path)))
+
+
+def test_the_browser_step_runs_under_the_python_that_has_playwright(monkeypatch):
+    """One PC had two Pythons. The one typed by hand had no Playwright, and the run said the PC didn't."""
+    known = " -V:3.14 *        C:\\Users\\P\\Python\\python.exe\n -V:3.13          C:\\Python313\\python.exe\n"
+    asked = []
+
+    def fake(argv, **kw):
+        asked.append(argv)
+        if argv[0] == "py":
+            return type("R", (), dict(stdout=known, returncode=0))
+        return type("R", (), dict(returncode=int("313" not in argv[0])))
+
+    refresh.browser_python.cache_clear()
+    monkeypatch.setattr(refresh.importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setattr(refresh.os, "name", "nt")
+    monkeypatch.setattr(refresh.subprocess, "run", fake)
+    assert refresh.browser_python() == r"C:\Python313\python.exe"
+    refresh.run(["fetch-melee"], {})
+    refresh.run(["classify-decks"], {})
+    assert [a[0] for a in asked[-2:]] == [r"C:\Python313\python.exe", refresh.sys.executable]
+    refresh.browser_python.cache_clear()
+
+
+def test_a_sign_up_page_isnt_a_page_that_changed():
+    from mtg_data.ingest import melee_scraper as ms
+
+    line = "Free to Play | Open Registration | Format: Standard | {} | 32 of 32 Enrolled Players"
+    assert ms.signups_only(line.format("Registration")) and ms.signups_only("Registration Only")
+    assert not ms.signups_only(line.format("Ended")) and not ms.signups_only("")

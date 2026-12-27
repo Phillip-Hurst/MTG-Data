@@ -1,0 +1,40 @@
+{
+ "_comment": "What's settled about which deck is which. See src/mtg_data/classify/card_rules.py. Names have to be in archetype_names.json. Answers given on the Format page are kept apart, in deck_rules.json with the format's data.",
+ "rules": [
+  {
+   "name": "Dimir Uldaros",
+   "family": "Dimir",
+   "plays": ["Uldaros Theorix", "Superior Spider-Man"],
+   "ruled": "2026-12-25, Phill"
+  },
+  {
+   "name": "Dimir Control",
+   "never": ["Superior Spider-Man"],
+   "ruled": "2026-12-25, Phill"
+  },
+  {
+   "name": "Red Burn",
+   "from": ["Red Deck Wins", "Mono-Red Aggro", "Mono-Red", "Red Aggro", "RDW"],
+   "plays": ["Lightning Strike", "Impractical Joke"],
+   "ruled": "2026-12-26, Phill"
+  },
+  {
+   "name": "Selesnya Landfall",
+   "family": "Selesnya",
+   "plays": ["Icetill Explorer", "Earthbender Ascension"],
+   "ruled": "2026-12-26, Phill"
+  },
+  {
+   "name": "Izzet Aggro",
+   "from": ["UR Aggro", "Izzet Burn", "Izzet Draw 2"],
+   "plays": ["Hired Claw", "Colorstorm Stallion"],
+   "ruled": "2026-12-26, Phill"
+  },
+  {
+   "name": "Izzet Draw 2",
+   "from": ["UR Aggro", "Izzet Aggro"],
+   "plays": ["Seasoned Cryomancer", "Tiger-Seal"],
+   "ruled": "2026-12-26, Phill"
+  }
+ ]
+}

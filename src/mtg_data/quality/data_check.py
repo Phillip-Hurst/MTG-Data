@@ -54,6 +54,24 @@ def _records(data_dir, since):
     return won
 
 
+def _counted_twice(pool):
+    """[(event, event)] in the pool that are one event: nine in ten of the smaller one's players are in the other, and half
+    of them with the same cards. Told by who played what, whatever the two are called and dated, because that's how it goes
+    wrong: mtgo.com moves a Challenge to another address and mtgtop8 types some in twice."""
+    who = collections.defaultdict(dict)
+    for x in pool.lists:
+        if x.player:
+            who[x.event_url][x.player.strip().lower()] = x.main
+    rows = sorted((len(p), url, p) for url, p in who.items() if len(p) >= 8)
+    out = []
+    for i, (n, url, mine) in enumerate(rows):
+        for _n, other, theirs in rows[i + 1:]:
+            both = mine.keys() & theirs.keys()
+            if len(both) >= 0.9 * n and 2 * sum(mine[p] == theirs[p] for p in both) >= n:
+                out.append((url, other))
+    return out
+
+
 def one_format(fmt, data_dir, notes_dir):
     """[(state, text)] for one format."""
     out = []
@@ -78,6 +96,12 @@ def one_format(fmt, data_dir, notes_dir):
         both = stored["mtgtop8"] - sites["mtgtop8"]
         out.append(("ok", f"All {stored['mtgo']:,} MTGO lists on file are read, with {sites['mtgtop8']:,} from mtgtop8 "
                           f"({both} more are the same list on both sites) and {sites['melee']:,} from melee.gg"))  # fmt: skip
+    twice = _counted_twice(pool)
+    if twice:
+        out.append(("broken", f"{len(twice)} event(s) are counted twice, first {' and '.join(twice[0])}: "
+                              f"python mtg.py fetch-mtgo --format \"{fmt}\""))  # fmt: skip
+    else:
+        out.append(("ok", "No event is counted twice"))
     cards = len(card_signal.collect_decks(data_dir, since, fmt))
     if cards != len(pool.lists):
         out.append(("broken", f"card-signal reads {cards:,} lists and the pool has {len(pool.lists):,}"))

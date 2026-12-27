@@ -100,6 +100,11 @@ def parse_event(page):
     return players, decks
 
 
+def whole(d):
+    """Is a list on file all there? One read before 4.2.0 has no sideboard: it was thrown away."""
+    return bool(d.get("mainboard")) and ("commanders" in d or "sideboard" in d)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
     ap.add_argument("--format", default=os.environ.get("MTG_FORMAT", "Duel Commander"))
@@ -127,7 +132,7 @@ def main():
         events = [e for e in events if e["date"] <= args.until]
         print(f"  {len(events)} on or before {args.until}")
     if not events:
-        sys.exit("No events parsed. mtgtop8's layout may have changed. Nothing written.")
+        sys.exit("mtgtop8 listed nothing. It's down, or its layout has changed. Nothing written.")
 
     data_dir = resolve_data_dir(args.format)
     store_path = os.path.join(data_dir, f"mtgtop8_{slug}_events.json")
@@ -136,7 +141,7 @@ def main():
     if not args.refresh:  # an event's lists don't change once they're up: only fetch what's missing
         have = {
             k for k, e in known.items()
-            if e.get("decks") and (args.no_lists or all(d.get("mainboard") for d in e["decks"]))
+            if e.get("decks") and (args.no_lists or all(whole(d) for d in e["decks"]))
         }  # fmt: skip
         new = [e for e in events if e["e_id"] not in have]
         if len(new) < len(events):
@@ -149,28 +154,33 @@ def main():
         events = events[: args.max_events]
 
     n_decks = n_lists = 0
-    for ev in events:
+    listed, events = events, []
+    for ev in listed:
         ev_url = f"{BASE}/event?e={ev['e_id']}&f={code}"
         page = fetch(ev_url) or ""
         time.sleep(args.delay)
         players, decks = parse_event(page)
+        had = {d["d_id"]: d for d in (known.get(ev["e_id"]) or {}).get("decks", [])}
+        if len(decks) < len(had):  # the site's down or half up, and what's on file came from the same page
+            print(f"  ! {ev['date']} {ev['name']}: its page shows {len(decks)} of {len(had)}. The copy on file stays")
+            continue
         if not decks:
             print(f"  ! {ev['date']} {ev['name']}: no deck rows parsed")
         if not args.no_lists:
             for d in decks:
                 txt = fetch(f"{BASE}/mtgo?d={d['d_id']}")
                 time.sleep(args.delay)
-                if not txt:
+                parsed = parse_decklist(txt or "", keep_commanders=code in COMMANDER_CODES)
+                if not parsed["mainboard"]:  # nothing came, or a page that says it's busy
+                    d.update({k: v for k, v in had.get(d["d_id"], {}).items() if k not in d})
                     continue
-                parsed = parse_decklist(txt, keep_commanders=code in COMMANDER_CODES)
-                d["mainboard"] = parsed["mainboard"]
-                if "commanders" in parsed:
-                    d["commanders"] = parsed["commanders"]
+                d.update(parsed)  # mainboard, and the sideboard or the commanders
                 n_lists += 1
         n_decks += len(decks)
-        ev.update({"url": ev_url, "players": players, "decks": decks,
+        ev.update({"url": ev_url, "players": players or (known.get(ev["e_id"]) or {}).get("players"), "decks": decks,
                    "source": "mtgtop8.com", "meta": meta, "format": args.format})
         known[ev["e_id"]] = ev
+        events.append(ev)
         print(f"  {ev['date']}  {ev['name'][:48]:48s} players={players}  decks={len(decks)}")
 
     merged = sorted(known.values(), key=lambda e: e["date"], reverse=True)

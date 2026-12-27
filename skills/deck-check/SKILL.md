@@ -1,6 +1,6 @@
 ---
 name: deck-check
-description: Assign the right archetype to Magic tournament decks that were mislabeled or left uncategorized, and push that label into the data the win-rate and matchup numbers are built from. Use when the user wants to fix deck labels, name an unnamed shell, apply corrections they marked up in Obsidian, or clear the mislabel review queue. Trigger on phrasings like "fix the mislabeled decks", "apply my label corrections", "I marked up the mislabel note", "name these uncategorized decks", "what's in the review queue", "this deck is labelled wrong", "clear the deck-check backlog", or any request pairing deck archetype names with a correction.
+description: Settle what a Magic tournament deck is called, and push that name into the data the win-rate and matchup numbers are built from. Use when the user wants to rename a deck, split one name into two decks, merge two names, answer the Format page's questions about names, name an unnamed shell, or correct one mislabeled list. Trigger on phrasings like "this deck is labelled wrong", "is that one deck or two", "those are the same deck", "rename this deck", "X is really Y", "decks that play this card are X", "fix the mislabeled decks", "name these uncategorized decks", "apply my label corrections", or any request pairing deck archetype names with a correction.
 ---
 
 # deck-check
@@ -11,10 +11,10 @@ One job: get every deck under the right archetype name, and make that name the o
 
 | Skill | What it's for | Hand off when |
 |---|---|---|
-| `mtg-tournament-analysis` | Meta reads: shares, win rates, matchup matrices, what changed, and card-level signal across the field (`python mtg.py card-signal`) | The user wants to know about the format rather than fix a label. Send them there **after** clearing the queue — a matchup matrix built on wrong labels is worse than none |
+| `mtg-tournament-analysis` | Meta reads: shares, win rates, matchup matrices, what changed, and card-level signal across the field (`python mtg.py card-signal`) | The user wants to know about the format rather than fix a label. Settle a name they've called wrong first: a matchup matrix built on wrong labels is worse than none |
 | `vod-review` | Reviews the user's own games and finds the decisions that decided them | An opponent's deck has been named and the question becomes how the match was played |
 | `rules-check` | Quotes the Comprehensive Rules. Priority, the stack, triggers, state-based actions, layers | A ruling is needed. Naming a deck is a judgement call about what a deck *is*; this is the skill for what the rules *say* |
-| `deck-sim` | Plays the user's own list against the format's top decks, or alone, and compares versions of it | The user wants to test their list. Its 60-card pools are grouped by archetype name, so clear the queue first: a pool of "Unknown" decks isn't a matchup |
+| `deck-sim` | Plays the user's own list against the format's top decks, or alone, and compares versions of it | The user wants to test their list. Its 60-card pools are grouped by the same names, so a wrong one puts the wrong decks in a pool |
 
 `mtg-price-check` prices a Moxfield binder against Face to Face Games. It is a separate skill and does not ship in this plugin, so point the user at it by name rather than assuming it is installed.
 
@@ -38,12 +38,41 @@ with the user's data:
    Don't scrape into the plugin's own folder: an update replaces it.
 
 ---
-## The loop
+## The tool names the decks. You settle the exceptions.
+
+Since 4.2.0 there's no queue to clear. The pool names every list after the closest named ones, checks that each name holds
+one deck, and marks what it isn't sure of. Don't hand the user a list of decks to work through: they came to learn their
+deck and the format.
+
+`python mtg.py deck-rule` prints the questions worth asking (three at most, usually none) and every rule made so far. The
+Format page asks the same ones, with buttons. When the user says something about a deck's identity, turn it into a rule:
+
+| They say | Run |
+|---|---|
+| "That one's Izzet Ramp" | `deck-rule "Izzet (Sanar, Unfinished Genius)" --call "Izzet Ramp"` |
+| "Those two are the same deck" | `deck-rule "Red Deck Wins" --same-as "Mono-Red Aggro"` |
+| "No, they're different decks" | `deck-rule "Izzet Control" --not-same "Izzet Lessons"` |
+| "Dimir with Superior Spider-Man is Uldaros" | `deck-rule "Dimir Uldaros" --plays "Superior Spider-Man" --from "Dimir Control"` |
+| "That's only a build of Izzet Prowess" | `deck-rule "Izzet Prowess" --theme "Burn" --plays "Flow State" "Vibrant Outburst"` |
+| "Dimir Control never plays that" | `deck-rule "Dimir Control" --never "Superior Spider-Man"` |
+
+One rule settles every list like it, now and in later scrapes. `deck-rule --undo` takes back the newest. Use the
+narrowest rule that says what they said, and tell them how many lists it moved.
+
+- **A name in parentheses is the tool's own**, made of the deck's colours and a card. It can change as lists come in.
+- **Two builds under one name** are shown in the deck's panel on the page. Two that share less than half their cards have
+  already been named apart.
+- Rules are kept in `deck_rules.json` beside the data and beat `config/archetype_rules.json`, which ships with the plugin.
+  A ruling on one list beats both.
+
+## Ruling on one list at a time
+
+For a list that's wrong by itself, or when the user asks to go through them. Neither note is written unless it's asked for.
 
 ```
-build-refs-from-melee     →  [C] Mislabeled Decks YYYY-MM-DD.md
+build-refs-from-melee --rebuild-only --mislabels   →  [C] Mislabeled Decks YYYY-MM-DD.md
                                       ↓
-                            you edit Decision: lines in Obsidian
+                            you type names on Decision: lines in Obsidian
                                       ↓
 apply-corrections         →  archetype_overrides.json  (the durable ruling)
                                       ↓
@@ -51,59 +80,28 @@ apply-corrections         →  archetype_overrides.json  (the durable ruling)
               melee_deck_cache.json · mtgo_classifications.json ← shares, references
 ```
 
-## The other loop: draining the MTGO queue
+`classify-decks --queue` writes the MTGO one, `[C] MTGO Review Queue.md`: every deck no reference fits, with the name the
+page uses for each on its `format_page:` line. `classify-decks --apply-reviews <note>` reads it back. Nothing is applied
+from a deck whose `archetype:` line still has only the hint.
 
-The one above fixes labels that are wrong. This one fixes decks that have no
-label at all, which is what actually makes a queue grow.
+## Better references
 
-```
-classify-decks --rerun      →  [C] MTGO Review Queue.md   (one rolling file)
-                                      ↓  reason: coverage
-cluster-shells              →  [C] Unnamed Shells YYYY-MM-DD.md
-                                      ↓  you fill in Name: lines
-cluster-shells --apply      →  new references
-refine-refs --signatures --gates --write
-classify-decks --rerun      →  a shorter queue
-
-(each line is `python mtg.py <command>`)
-```
-
-**Read the reason split before working through the queue deck by deck.** Each
-reason has a different lever, and only one of them is a per-deck judgement:
+The classifier's references name a list before likeness is tried. Each reason it gives for not naming one has its own fix:
 
 | reason | what it means | what to do |
 |---|---|---|
-| `coverage` | no reference is close | `cluster-shells`. These are usually a handful of unnamed decks, not hundreds of brews |
-| `containment` | the reference explains too little of the deck | it's thin — feed it more decklists |
+| `coverage` | no reference is close | `cluster-shells` groups those decks by shared cards; name the shells and it writes references |
+| `containment` | the reference explains too little of the deck | it's thin: feed it more decklists |
 | `margin` | two references are too close | `refine-refs --gates`, or alias them together |
 | `no eligible reference` | every reference is gated out | check the `requires` / `excludes` lists |
 
-A queue of 200 `coverage` entries is about 20 missing categories. Naming them is
-20 decisions; triaging the decks is 200. On the first run of this loop, 27 shells
-covered 83% of the queue.
-
-**Naming a shell is still yours.** `cluster-shells` proposes and never decides.
-What it guarantees is that once a shell is named, its decks stop coming back.
-
-Suggestions come from two lookups, in order:
-
-1. **`config/archetype_vocabulary.json`** — the format's published names, from
-   MTGGoldfish's metagame table: archetype, meta share, and the three cards that
-   define it. Two of three defining cards in a shell's core is a match worth
-   prefilling; one is shown but flagged weak, because Deceit defines two
-   archetypes and Stock Up defines four.
-2. **the melee cache** — what organizers typed for lists with a similar core.
-   Useful for decks too new or too fringe to be catalogued yet.
-
-Refresh the vocabulary with `python mtg.py fetch-vocabulary` after any set release or
-B&R announcement. **It's also the cheapest check on whether a deck actually
-died.** On 2026-09-07 that table showed Izzet Prowess alive at 1.0% and 13 decks
-after Stormchaser's Talent was banned — a ban deletes a card, and whether the
-deck folds or rebuilds is a question for the data.
+`cluster-shells` proposes names and never decides. It looks in `config/archetype_vocabulary.json`, the format's published
+names with the cards that define each (one card in three is flagged weak: Deceit defines two archetypes), then in what
+organizers typed for lists with a similar core.
 
 ## Reading the note
 
-Each flagged deck carries a `Decision:` line, pre-filled with the card match:
+Each flagged deck carries an empty `Decision:` line:
 
 ```markdown
 ### RobinVahland — Brussels Destination Qualifier
@@ -113,17 +111,17 @@ Card match  : **W-U-R-G Combo**  (58/60 slots, 97%)
 
 Top mainboard: 4x Badgermole Cub, 4x Bloom Tender, 4x Brightglass Gearhulk
 
-Decision: W-U-R-G Combo
+Decision:
 ```
 
 | What you want | What to do |
 |---|---|
-| Card match is right | Leave it |
+| Card match is right | Leave it: the numbers go by it already. Type it to make it last |
 | Melee label was right | Type the melee label |
 | Neither | Type the archetype you want |
-| Not sure | Blank it, or write `skip` |
+| Not sure | Leave it, or write `skip` |
 
-A skipped deck comes back next run. Nothing is lost by deferring.
+An empty line rules on nothing.
 
 ## Running it
 
@@ -178,7 +176,7 @@ Two controls matter:
 - `--replace-refs` on `build-refs-from-melee` or `classify-decks --build-refs` discards everything and keeps only this run's output. That's a reset, not a rebuild. It backs up to `archetype_refs.pre-replace.json` first, and nothing should reach for it on a schedule.
 - `"pinned": true` on an entry means no automated rebuild touches it. Use it when a reference is anchored on a list no scrape will ever produce. `Four-Color Control (Black Base)` is anchored on Deriu's MTGGoldfish 75, so it's pinned until enough of the field is cached.
 
-**A reference can require a card.** `"requires": ["Inevitable Defeat"]` makes a deck ineligible for that reference unless it plays one of the named cards, whatever its slot overlap says. Slot overlap can't see a colour: three-colour Jeskai Control shares Jeskai Revelation, Tablet of Discovery, Consult the Star Charts, Stock Up and most of a manabase with four-colour Jeskai Tablet, so it scored 30-40 against the wrong reference and came back through the queue on every run. Reach for this when two archetypes keep tying and one card genuinely separates them.
+**A reference can require a card.** `"requires": ["Inevitable Defeat"]` makes a deck ineligible for that reference unless it plays one of the named cards, whatever its slot overlap says. Slot overlap can't see a colour: three-colour Jeskai Control shares Jeskai Revelation, Tablet of Discovery, Consult the Star Charts, Stock Up and most of a manabase with four-colour Jeskai Tablet, so it scored 30-40 against the wrong reference on every run. Reach for this when two archetypes keep tying and one card genuinely separates them.
 
 **Re-seed after every ban and every set release.** That's what keeps the unnamed share down. On 2026-08-29, seeding from mtgtop8 took it from 42% to 24% in one command.
 
@@ -194,7 +192,7 @@ python mtg.py audit-refs --apply-aliases      # collapse duplicates
 `fetch-melee` runs the report after every scrape. What it catches:
 
 - **banned / off-format references.** A reference built from the wrong era renames live decks to something that can't be registered.
-- **collisions.** Two references sharing 60%+ of their slots produce near-tied match scores, and `classify_decks` picks on raw slot overlap with no margin — so a tie resolves by dictionary order. This is the documented root cause of the review-queue flood. When one card genuinely separates the pair, `"requires"` settles it; when nothing does, they're one archetype and want an alias.
+- **collisions.** Two references sharing 60%+ of their slots produce near-tied match scores, and `classify_decks` picks on raw slot overlap with no margin — so a tie resolves by dictionary order. When one card genuinely separates the pair, `"requires"` settles it; when nothing does, they're one archetype and want an alias.
 - **the evidence total.** `Decklists behind them` is the number that should grow. A drop means a writer replaced instead of merging.
 - **thin references.** Under 8 cards will over-match anything in its colours.
 - **coverage.** How much of the live field has no archetype at all.
@@ -208,10 +206,6 @@ The archetype notes in `skills/mtg-tournament-analysis/reference/archetypes/` ar
 So naming a new deck is two steps, not one: write the note, then add the alias.
 
 A collision the aliases don't resolve is a real question about what a deck *is*, and that's the user's call. Report it; don't invent an answer.
-
-## Clearing the MTGO review queue
-
-`[C] MTGO Review Queue.md` opens with a table of the names the Format page already uses for the queued decks, and each deck carries its own on a `format_page:` line. Work from the table: a ruling on one name settles dozens of decks. The line is a guess from the closest named list, right about 9 times in 10, so the user confirms it before it goes on the `archetype:` line. Nothing is applied from a deck whose `archetype:` line still has only the hint.
 
 ## Naming an unnamed shell
 
@@ -228,19 +222,19 @@ That's one archetype with no name, not 37 brews. To bring it in:
 1. **Name it** by what the deck does, not by its colours. mtgtop8 filed the Amalia deck as "Orzhov Aggro"; it gains life, so it's Orzhov Lifegain.
 2. **Add the name to `config/archetype_names.json`**, then **write the note** in `reference/archetypes/`. The manifest is what ships and what the alias test checks; the note is the local detail. Card text from Scryfall — a note describing cards from memory reads as authoritative and isn't. Say which cards are unverified rather than guessing.
 3. **Add the alias** in `core/stats.py` so every source's spelling resolves to the new name.
-4. `python mtg.py build-refs-from-melee --rebuild-only` picks it up once enough decks carry the label. Anything it keeps mismatching comes back through the review note.
+4. `python mtg.py build-refs-from-melee --rebuild-only` picks it up once enough decks carry the label. Or skip steps 2 to 4 and run `deck-rule "<the tool's name for it>" --call "<yours>"`, which works at once.
 
 A shell finishing better than the field with 10+ pilots is worth naming this week. One with 4 pilots and a worse-than-field record can wait.
 
 ## Retiring resolved notes
 
-When every deck in a note has been ruled on, the note moves to `Mislabel Review Resolved/`. One `skip` keeps the whole note in the queue.
+When every deck in a note has been ruled on, the note moves to `Mislabel Review Resolved/`. One `skip` or empty line keeps the whole note where it is.
 
 The folder is the to-do list. What's left in it is what still needs a decision, instead of a note per scrape piling up forever. `--delete-resolved` removes them instead of archiving; archiving is the default because these are vault notes and a wrong call should cost a move, not a recovery.
 
 ## Rules
 
-- **Never hand-edit `melee_deck_cache.json`.** A rescrape refetches the deck and overwrites the archetype with no record a human ruled on it. That was the old instruction, and it's why the same decks kept reappearing in the queue.
+- **Never hand-edit `melee_deck_cache.json`.** A rescrape refetches the deck and overwrites the archetype with no record a human ruled on it. That was the old instruction, and it's why the same decks kept coming back.
 - **Don't rule on a deck unless asked.** What a deck *is* is the user's call; they play the format. Surface the disagreement — melee label, card match, top of the mainboard — and let them decide.
 - **Do point out consistency.** If 8 flagged decks share one mainboard, say so; they want one answer, not eight.
 - **A "new" archetype name is often an old one.** Check whether the 75 already exists under a different label before adding a reference.

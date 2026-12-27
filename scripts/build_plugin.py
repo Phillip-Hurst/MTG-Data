@@ -58,7 +58,7 @@ SHIPPED_DIRS = ("skills", "src", "config", "scripts", "docs", ".claude-plugin")
 # without it), archetype_vocabulary.json is deck-check's first lookup, and
 # archetype_names.json is the vocabulary every deck label resolves onto.
 KEEP_JSON = {"set_releases.json", "mtg_config.json", "bans.json",
-             "archetype_names.json", "play_patterns.json",
+             "archetype_names.json", "archetype_rules.json", "play_patterns.json",
              "archetype_vocabulary.json", "hand_coded.json", "mtgo_card_names.json",
              "real_results_duel-commander.json", "sim_fit_duel-commander.json"}
 
@@ -89,6 +89,9 @@ REQUIRED = {
     "matchup lab": lambda p: p == Path("src/mtg_data/sim/matchup_lab.py"),
     "matchup lab window": lambda p: p == Path("src/mtg_data/sim/lab_server.py"),
     "matchup lab page": lambda p: p == Path("src/mtg_data/sim/lab_ui/app.js"),
+    "format page": lambda p: p == Path("src/mtg_data/sim/lab_ui/format.js"),
+    "prep tab": lambda p: p == Path("src/mtg_data/sim/lab_ui/prep.js"),
+    "prep": lambda p: p == Path("src/mtg_data/analyze/prep.py"),
     "matchup lab launcher": lambda p: p == Path("Matchup Lab.bat"),
     "rules reference": lambda p: (
         p == Path("skills/rules-check/reference/rules-and-the-stack.md")),
@@ -99,6 +102,7 @@ REQUIRED = {
     "MTGO card names": lambda p: p == Path("config/mtgo_card_names.json"),
     "set releases": lambda p: p == Path("config/set_releases.json"),
     "ban lists": lambda p: p == Path("config/bans.json"),
+    "archetype card rules": lambda p: p == Path("config/archetype_rules.json"),
     "archetype names": lambda p: p == Path("config/archetype_names.json"),
     # deck-check's lookup 1. fetch-vocabulary refreshes it and did ship on its
     # own, which is the worst of both: the refresher present, the seed gone.

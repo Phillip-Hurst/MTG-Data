@@ -16,9 +16,11 @@ to 21 December 2026 failed, and said so only in a log.
 
 import argparse
 import datetime as dt
+import functools
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from typing import NamedTuple
@@ -43,11 +45,35 @@ class Step(NamedTuple):
     soft: bool = False  # a failure is worth saying and doesn't spoil the rest
     look: tuple = ()  # exit codes that mean "read this", not "broken"
     fine: tuple = (0,)  # exit codes that mean it worked
+    gap: str = ""  # a source: do this only if it left something out this run
 
 
 def can_browse():
     """melee.gg only answers a real browser window, which takes Playwright. Nothing else here does."""
-    return importlib.util.find_spec("playwright") is not None
+    return browser_python() is not None
+
+
+@functools.lru_cache(1)
+def browser_python():
+    """A Python on this computer that has Playwright: this one, or another the Windows launcher knows of. None if none has.
+
+    A PC can have two of them. On 2026-12-26 "python" was one without it, the launcher's was one with it, and every
+    refresh typed by hand said melee.gg couldn't be read here."""
+    if importlib.util.find_spec("playwright"):
+        return sys.executable
+    if os.name != "nt":
+        return None
+    try:
+        known = subprocess.run(["py", "-0p"], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for exe in dict.fromkeys(re.findall(r"[A-Za-z]:\\.*?python\.exe", known, re.I)):
+        try:
+            if subprocess.run([exe, "-c", "import playwright"], capture_output=True, timeout=30).returncode == 0:
+                return exe
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return None
 
 
 def steps(fmt, notes_dir, today=None):
@@ -66,11 +92,15 @@ def steps(fmt, notes_dir, today=None):
     label = f"Auto {today or dt.date.today().isoformat()}"
     return [
         Step("fetch-mtgtop8-events", soft=True),
+        Step("fetch-named-lists", soft=True),
         Step("fetch-mtgo"),
         # Without a browser, the events on file still have to be judged: a new set or a ban changes which ones count.
         Step("fetch-melee") if can_browse() else Step("validate-events", fine=(0, 2)),
-        # After melee.gg, whose fetch rebuilds the pool these read. They stand on MTGO alone when it fails.
-        Step("build-refs-from-melee", ("--max-per-arch", "10"), needs=("fetch-melee",), soft=True),
+        # After melee.gg, whose fetch rebuilds the pool these read. Without a browser it's still worth doing: it reads the lists
+        # on file, and skipping it left the PC without one calling the Izzet Mission deck Izzet Control.
+        Step("build-refs-from-melee", ("--max-per-arch", "10"), needs=("fetch-melee",) if can_browse() else (), soft=True),
+        # mtgo.com's pages come and go by the minute. On 2026-12-26 two of the five that wouldn't load at 22:50 did by 23:10.
+        Step("fetch-mtgo", soft=True, gap="mtgo.com"),
         Step("classify-decks", needs=("fetch-mtgo",)),
         Step("build-baseline", ("--label", label, "--md-dir", os.path.join(notes_dir, "Snapshots")), soft=True),
         Step("update-archetypes"),
@@ -102,28 +132,36 @@ def tracked():
 
 
 def run(argv, env):
-    return subprocess.run([sys.executable, "-u", "-m", "mtg_data", *argv], cwd=ROOT_DIR, env=env).returncode
+    exe = browser_python() if argv[0] in ("fetch-melee", "fetch-mtgo") else None  # mtgo.com's a browser only when it's stuck
+    return subprocess.run([exe or sys.executable, "-u", "-m", "mtg_data", *argv], cwd=ROOT_DIR, env=env).returncode
 
 
 def one_format(fmt, dry_run=False, runner=run):
-    """[(step, state, text)] with state ok, look, failed or skipped."""
+    """[(step, state, text)] with state ok, look, ask, failed or skipped."""
     data, notes = folders(fmt)
     env = subprocess_env(dict(os.environ, MTG_DATA_DIR=data, MTG_OUTPUT_DIR=notes, MTG_FORMAT=fmt, PYTHONUTF8="1"))
     out, worked = [], set()
     for s in filter(None, steps(fmt, notes)):
         argv = [s.cmd, *([] if s.cmd in NO_FORMAT_FLAG else ["--format", fmt]), *s.args]
         if dry_run:
-            print(f"  {fmt}: {' '.join(argv)}")
+            print(f"  {fmt}: {' '.join(argv)}" + (f"   (again, if {s.gap} left something out)" if s.gap else ""))
+            continue
+        source = event_index.load_status(data).get(s.gap) or {}
+        if s.gap and source.get("ok") and not source.get("gap"):
             continue
         unmet = [n for n in s.needs if n not in worked]
-        if unmet == ["fetch-melee"] and not can_browse():
-            continue  # said once, below
         if unmet:
             print(f"--- {fmt}: {s.cmd} skipped, because {', '.join(unmet)} failed ---", flush=True)
             out.append((s.cmd, "skipped", f"{', '.join(unmet)} failed"))
             continue
         print(f"\n--- {fmt}: {' '.join(argv)} ---", flush=True)
         code = runner(argv, env)
+        if s.gap:  # a second go: it can put the first one right, and has nothing to add to it
+            if code not in s.fine:
+                if source.get("ok"):
+                    event_index.put_status(data, s.gap, source)
+                continue
+            out = [row for row in out if row[0] != s.cmd]
         if code in s.fine:
             worked.add(s.cmd)
             out.append((s.cmd, "ok", ""))
@@ -133,16 +171,26 @@ def one_format(fmt, dry_run=False, runner=run):
         else:
             out.append((s.cmd, "look" if s.soft else "failed", f"exit code {code}"))
     if not dry_run:
+        out += [("names", "ask", q) for q in questions(fmt, data)]
         if not can_browse() and any(s == "validate-events" for s, _state, _t in out):
-            out.append(("melee.gg", "look", "not read: Playwright isn't installed on this PC, so paper events are as old as the last run on one that has it"))
+            out.append(("melee.gg", "look", "not read: no Python on this PC has Playwright, so paper events are as old as the last run on one that has it"))
         for source, st in sorted(event_index.load_status(data).items()):
             if st.get("gap"):
                 out.append((source, "look", st["gap"]))
     return out
 
 
+def questions(fmt, data_dir):
+    """What the new data leaves worth asking about deck names, in words: three at most, and usually none."""
+    from mtg_data.analyze import format_view
+    from mtg_data.classify import deck_rule
+
+    return [deck_rule.ask(q) + " Answer on the Format page, or leave it." for q in format_view.build(fmt, data_dir)["questions"]]
+
+
 def summary(results):
-    """(exit code, lines) from {format: [(step, state, text)]}."""
+    """(exit code, lines) from {format: [(step, state, text)]}. A question about a name (state ask) is said and isn't a
+    problem: the numbers stand either way."""
     states = [state for rows in results.values() for _s, state, _t in rows]
     code = 1 if "failed" in states else 2 if "look" in states or "skipped" in states else 0
     lines = []

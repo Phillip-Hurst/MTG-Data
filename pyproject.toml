@@ -56,11 +56,20 @@ ignore = [
 "scripts/setup_workspace.py" = ["E402"]
 "tests/*" = ["SIM115"]
 "tests/test_pool.py" = ["E501"]
+"tests/test_deck_names.py" = ["E501"]
+"tests/test_prep.py" = ["E501"]
+"tests/test_page_js.py" = ["E501"]
 "tests/test_format_view.py" = ["E501"]
 # Report builders: each long line is one sentence of the generated note, kept whole
 # so the prose can be read and edited as written.
 "src/mtg_data/analyze/update_archetypes.py" = ["E501"]
 "src/mtg_data/analyze/pool.py" = ["E501"]
+"src/mtg_data/analyze/builds.py" = ["E501", "E741"]
+"src/mtg_data/analyze/prep.py" = ["E501"]
+"src/mtg_data/classify/card_rules.py" = ["E501"]
+"src/mtg_data/classify/colours.py" = ["E501"]
+"src/mtg_data/classify/deck_rule.py" = ["E501"]
+"src/mtg_data/ingest/fetch_named_lists.py" = ["E501"]
 "src/mtg_data/analyze/winrate_analysis.py" = ["E501"]
 # The game engine is a port of the script the method was validated on (2026-12-18).
 # Its closures are called inside the loop iteration that defines them, and `l` is

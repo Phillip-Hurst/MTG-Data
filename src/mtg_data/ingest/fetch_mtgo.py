@@ -681,20 +681,14 @@ def fetch_5_0_dumps(page, fmt_slug="standard", since_date=None):
 
 def merge_event_store(filepath, new_events, days_window=None):
     """
-    Accumulate events in filepath by URL key. New events replace existing ones
-    with the same URL (so card data is always fresh), but a run that finds zero
-    events does NOT wipe previously-stored data. Events older than days_window
-    are pruned. Returns the merged list that was written.
+    Accumulate events in filepath, one of each (see fetch_mtgo_json.one_each: a
+    copy with everyone's record isn't replaced by one without). A run that finds
+    zero events does NOT wipe previously-stored data. Events older than
+    days_window are pruned. Returns the merged list that was written.
     """
-    existing = {evt["url"]: evt for evt in store.read(filepath, []) if isinstance(evt, dict) and evt.get("url")}
-
-    # New events override (updated card data etc.)
-    for evt in new_events:
-        url = evt.get("url", "")
-        if url:
-            existing[url] = evt
-
-    for evt in existing.values():
+    known = [evt for evt in store.read(filepath, []) if isinstance(evt, dict)]
+    existing = fetch_mtgo_json.one_each([evt for evt in [*known, *new_events] if evt.get("url")])
+    for evt in existing:
         for d in evt.get("decks", []):
             cardnames.deck(d)
 
@@ -703,10 +697,9 @@ def merge_event_store(filepath, new_events, days_window=None):
         days_window = DAYS_WINDOW
     if days_window:
         cutoff = (datetime.now() - timedelta(days=days_window)).strftime("%Y-%m-%d")
-        existing = {url: evt for url, evt in existing.items()
-                    if evt.get("date", "9999-12-31") >= cutoff}
+        existing = [evt for evt in existing if evt.get("date", "9999-12-31") >= cutoff]
 
-    merged = sorted(existing.values(), key=lambda e: e.get("date", ""), reverse=True)
+    merged = sorted(existing, key=lambda e: e.get("date", ""), reverse=True)
     store.write(filepath, merged, indent=2)
     kept = len(existing)
     added = len(new_events)
@@ -848,7 +841,8 @@ def main():
         print("\nThe plain fetch came back with nothing. Trying the same site in a browser.")
 
     if sync_playwright is None:
-        sys.exit("The browser fallback needs Playwright: pip install playwright, then playwright install chromium.")
+        sys.exit("A browser needs Playwright, which this Python doesn't have: pip install playwright, then "
+                 "playwright install chromium.")
 
     # Route data + output to this format's folder (env var, else workspace
     # manifest, else script dir) so a by-hand run sorts correctly.

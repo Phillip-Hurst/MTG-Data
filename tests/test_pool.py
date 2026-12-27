@@ -123,9 +123,12 @@ def test_what_is_played_now_is_not_what_was_played_at_the_start(tmp_path):
     _write(tmp_path, first, last)
     v = fv.build(FMT, str(tmp_path), since=SINCE, today="2026-12-20")
     by = {d["name"]: d for d in v["decks"]}
-    assert v["now"] == dict(since="2026-12-07", n=300, of="players")
+    assert v["now"] == dict(since="2026-12-07", n=300, before=200, of="players")
     assert by["Early Deck"]["share"] == 40 and by["Early Deck"]["now"] == 0 and by["Early Deck"]["move"] == -100
-    assert by["Late Deck"]["now"] == 50 and by["Late Deck"]["move"] == 50
+    assert by["Late Deck"]["now"] == 50 and by["Late Deck"]["move"] == 50 and by["Late Deck"]["told"]
+    assert by["Early Deck"]["late"] == [0, 0] and by["Early Deck"]["wins"]  # 200 matches, and none of them lately
+    assert by["Late Deck"]["late"] == [by["Late Deck"]["wins"], by["Late Deck"]["losses"]]
+    assert v["totals"]["players"] == 500 and v["totals"]["people"] == 300  # the same people, twice
     prof = dict(name=FMT, commander=False, legality="standard")
     cards = {c for ev, _n in (first, last) for d in ev["decks"] for c in d["mainboard"]}
     lab, _report = opponents.load_pools(prof, str(tmp_path), _Index(cards), since=SINCE, top=30)
@@ -163,12 +166,12 @@ def test_a_stored_list_is_read_under_paper_names(tmp_path):
     assert "Superior Spider-Man" in {c["card"] for c in card_use.table(FMT, p, str(tmp_path))["cards"]}
 
 
-def test_decks_that_share_their_cards_under_two_names_are_pointed_out(tmp_path):
+def test_decks_that_share_their_cards_under_two_names_are_counted_as_one(tmp_path):
     ev, names = _challenge(30, 30, decks=("Temur Aggro", "Temur Prowess", "Blue Deck"))
     _write(tmp_path, (ev, names))
     v = fv.build(FMT, str(tmp_path), since=SINCE, today="2026-12-20")
-    assert [set(x[1:]) for x in v["alike"]] == [{"Temur Aggro", "Temur Prowess"}]
-    assert any("one deck under two names" in w["text"] for w in v["warnings"])
+    assert len(v["merged"]) == 1 and set(v["merged"]) | set(v["merged"].values()) == {"Temur Aggro", "Temur Prowess"}
+    assert not v["alike"] and len(v["decks"]) == 2
 
 
 # ------------------------------------------------------------------------------------------------- what a reader is told

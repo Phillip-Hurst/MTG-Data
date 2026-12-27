@@ -7,13 +7,12 @@ card lists, detects mislabeled decks (where the melee label disagrees with
 what the cards actually match), and writes archetype_refs.json.
 
 Self-healing: new archetypes appear automatically as soon as melee players
-start labeling their decks. Mislabeled decks are flagged for human review
-rather than silently poisoning the reference lists.
+start labeling their decks.
 
 Outputs:
   archetype_refs.json                       -- archetype reference card lists
   melee_deck_cache.json                     -- scraped card data (avoids re-scraping)
-  (project)/[C] Mislabeled Decks YYYY-MM-DD.md  -- suspect labels for review
+  (project)/[C] Mislabeled Decks YYYY-MM-DD.md  -- with --mislabels: suspect labels to rule on
 
 Usage:
   python mtg.py build-refs-from-melee                 # scrape new URLs, rebuild refs
@@ -573,13 +572,10 @@ def write_mislabel_report(mislabels, run_date_str):
         "",
         "## How to correct these",
         "",
-        "Each entry below has a `Decision:` line, pre-filled with the card match.",
-        "Edit it in Obsidian, then run `python mtg.py apply-corrections`.",
+        "Type the right name on a deck's `Decision:` line, then run `python mtg.py apply-corrections`. A line left",
+        "blank rules on nothing: until then the numbers go by the card match.",
         "",
-        "- **Card match is right** — leave the line alone.",
-        "- **Melee label was right** — put the melee label on the line.",
-        "- **Neither** — type the archetype you actually want.",
-        "- **Not sure yet** — blank the line, or write `skip`. It'll be flagged again next run.",
+        "When one name is wrong for a whole group of decks, `python mtg.py deck-rule` settles them all at once.",
         "",
         "Corrections are written to `archetype_overrides.json`, keyed by decklist URL,",
         "and reapplied after every scrape. Editing melee_deck_cache.json by hand does",
@@ -609,7 +605,7 @@ def write_mislabel_report(mislabels, run_date_str):
                 "",
                 f"Top mainboard: {top5}",
                 "",
-                f"Decision: {m['card_arch']}",
+                "Decision:",
                 "",
                 "---",
                 "",
@@ -654,8 +650,10 @@ def parse_args():
                    help="Max new deck URLs to scrape per archetype per run (default 10)")
     p.add_argument("--min-decks",    type=int, default=MIN_DECKS_FOR_REF, metavar="N",
                    help=f"Min cached decks needed to build a ref (default {MIN_DECKS_FOR_REF})")
-    p.add_argument("--no-mislabel",  action="store_true",
-                   help="Skip mislabel detection (faster, useful after --rebuild-only)")
+    p.add_argument("--mislabels",    action="store_true",
+                   help="Also write a note of this era's decks whose cards disagree with their melee label, to rule on "
+                        "one by one. The numbers already go by the cards, so nothing waits on it")
+    p.add_argument("--no-mislabel",  action="store_true", help=argparse.SUPPRESS)  # what older scripts pass
     p.add_argument("--replace-refs", action="store_true",
                    help="Throw away every existing reference and keep only what this "
                         "run built. Backs up to archetype_refs.pre-replace.json first. "
@@ -730,8 +728,11 @@ def main():
     # Against the merged set, not just what this run rebuilt. A deck matching a
     # reference built three scrapes ago is still mislabelled today, and checking
     # only this run's refs quietly stopped flagging it.
-    if not args.no_mislabel and merged:
-        print(f"\nChecking for mislabeled decks across {cached_ok} cached decks "
+    if args.mislabels and merged:
+        newest = max((r.get("era") or "" for r in merged.values()), default="")
+        merged = {n: r for n, r in merged.items() if r.get("pinned") or (r.get("era") or "") == newest}
+        cache = {u: d for u, d in cache.items() if u in url_map}
+        print(f"\nChecking for mislabeled decks across this era's {len(cache)} cached decks "
               f"against {len(merged)} reference(s)...")
         mislabels = detect_mislabels(cache, merged)
         print(f"  {len(mislabels)} potential mislabel(s) found")

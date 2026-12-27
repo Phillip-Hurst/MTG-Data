@@ -38,17 +38,18 @@ rate.
 combined pool, from the per-event files, with the verdicts applied. A rebuild of
 the same input is byte-identical.
 
-**The classifier says when it isn't sure.** It names a deck only when one
-reference clearly beats the rest. Otherwise it abstains with a reason, the deck
-goes to a review queue, and a person's ruling survives the next scrape. Until
-someone rules, the organizer's own label stands in, and it's counted separately.
+**Decks get named without a queue to clear.** A list nobody named takes the name of the
+lists closest to it. Then the name itself is checked: if it holds two groups of lists that
+share less than half their cards, they're two decks, whatever the sites say. You get asked
+only when an answer would move a deck by a point or more of what's being played, and one
+answer settles every list like it.
 
 **Win rates carry a 95% range.** Ten decided games at 60% runs from 31% to 83%, and
 every table prints that beside the number. The Format page goes further: its ranges
 allow for one pilot playing many rounds, and its estimates pull a small sample toward
 the field, so the top of the table isn't whoever got lucky in 12 matches.
 
-**One pool.** The Format page, `format-view`, `card-use`, Matchup Lab and the simulator
+**One pool.** The Format page, `prep`, `format-view`, `card-use`, Matchup Lab and the simulator
 read one module (`analyze/pool.py`), which decides what each source can support. So do the
 written reports and `card-signal` since 4.1.0, and `python mtg.py data-check` tests that they agree. A
 melee.gg event has every pairing, so it counts for everything. MTGO prints the top 32: in
@@ -59,13 +60,13 @@ those records would flatter every deck, so only the top 8 bracket does.
 read an event file. A snapshot is refused from a pool that was never validated,
 was validated for another era, or was rescraped since. Each one says why.
 
-**Same data, same output.** `scripts/check_determinism.py` runs 24 offline
+**Same data, same output.** `scripts/check_determinism.py` runs 28 offline
 commands twice on a copy of real data under different hash seeds and compares
 exit codes, output and every file written. Building it turned up three commands
 that broke ties by set order, so the same data printed a different ranking each
-run. All 24 runs match now.
+run. All 28 runs match now.
 
-Twenty-six rules like these are written down in [data quality](docs/data-quality.md),
+Thirty-six rules like these are written down in [data quality](docs/data-quality.md),
 each traced to the code that enforces it and the tests that pin it.
 
 ## What's been checked, and what came back
@@ -73,9 +74,9 @@ each traced to the code that enforces it and the tests that pin it.
 | Claim | Check | Result |
 |---|---|---|
 | A 95% range holds the truth 95% of the time | Made-up formats with known matchups, 200 of them, in five shapes | 95% on matchups in a format like Standard, 94% on a deck against the field. 89% when matchups are far more lopsided than Standard's. |
-| Unnamed MTGO lists get the right deck name | Hide the name of every named list and guess it from the rest | 91% match on Standard's Star Trek lists, 73% with the era before included. The page warns under 85%. |
+| Unnamed MTGO lists get the right deck name | Hide the name of every list an editor or an organizer named, and guess it from the rest | On the lists people named: it names 89% of them, and 94% of those names match. 71% and 71% with the era before included. The page warns under 85%. |
 | Paper records are counted right | The Format page against the older win-rate report, written separately | The same wins and losses on all 27 decks both list |
-| Same data, same output | 24 commands run twice under different hash seeds | Identical |
+| Same data, same output | 28 commands run twice under different hash seeds | Identical |
 | The simulator plays Standard's cards | The top 22 decks, card by card, weighted by how much each is played | 97% play in full. The rest are named, with what's missing. |
 | The simulator's decks win as often as the real ones | 805 real Standard matches, 1,487 Duel Commander ones | A deck's win rate misses by 11.7 points on average in Standard and 10.0 in Duel Commander. With that many matches, about 5 of those points are luck. |
 | The simulator predicts a matchup | The same matches | No. It picks the right favourite 55% of the time in Standard. The Format page has the real results for that. |
@@ -156,6 +157,10 @@ To work on the code, `pip install -e ".[dev]"` adds pytest and ruff.
 One page for "what do I need to know before I start testing", served from your own
 machine:
 
+- **Prep**, where it opens: pick your deck or paste your list. You get your matchups against the
+  field with what each one is worth to you, your list beside the ones people are playing now,
+  the cards your deck's pilots are changing, and the newest good results with what each one
+  changed. It remembers your deck.
 - **Decks**: share by players, and share now. A set's first big event can fill its window:
   in late December 2026 the most-played deck in Star Trek's paper events was one the World
   Championship had been full of six weeks earlier, and 0.6% of that fortnight's lists. Then the win
@@ -171,12 +176,14 @@ machine:
   lists to sleeve up and a log sheet.
 - **Events**: what went in, what was left out, and why.
 
+![The Prep tab: a deck's matchups against the field, a list beside everyone else's, and what its pilots are changing](docs/img/prep.png)
+
 ![The Test plan tab: practice matches split across the expected field](docs/img/test-plan.png)
 
 It warns when a scrape stopped working, when results are old, when a file can't be read and
 when a sample is too thin to rank. You can read paper alone, pro and major events alone, or
 MTGO alone. Everything exports to CSV, and `python mtg.py format-view` prints the same
-numbers in a terminal.
+numbers in a terminal. `python mtg.py prep` does that for the Prep tab.
 
 ## The five skills
 

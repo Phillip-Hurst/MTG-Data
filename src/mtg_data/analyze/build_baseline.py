@@ -133,7 +133,7 @@ def week_monday(d):
     return d - timedelta(days=d.weekday())
 
 
-def write_weekly_md(md_dir, snap, baseline, set_name, era=None):
+def write_weekly_md(md_dir, snap, baseline, set_name, era=None, again=False):
     """Append this snapshot to the current week's markdown note.
 
     One file per ISO week; every run that week appends a dated section to the
@@ -176,7 +176,7 @@ def write_weekly_md(md_dir, snap, baseline, set_name, era=None):
     top = sorted(snap["archetypes"].items(), key=lambda kv: (-kv[1]["player_count"], kv[0]))[:12]
     lines += [
         "",
-        f"## {snap['date']} ({snap['label']})",
+        f"## {snap['date']} ({snap['label']}{', taken again' if again else ''})",
         "",
         f"Events: {snap['events_covered']} of {snap.get('events_in_pool', snap['events_covered'])} "
         f"in the pool | players counted: {snap['total_players_with_deck']}",
@@ -311,15 +311,16 @@ def main():
             baseline["ban"] = {k: era["ban"].get(k) for k in
                                ("effective", "banned", "restricted", "decks_hit", "url")}
 
-    # One counted from melee.gg alone, before 4.1.0, describes another field: this day's is taken again.
+    # A day has one snapshot. One counted from melee.gg alone, before 4.1.0, describes another field, and a day's second
+    # refresh has read more than its first: either way this one takes its place. One that a person labelled stays.
     same = [s for s in baseline.get("snapshots", []) if s.get("date") == args.date]
-    if same and all(s.get("pool") != snap["pool"] for s in same):
-        baseline["snapshots"] = [s for s in baseline["snapshots"] if s not in same]
-        print(f"\nReplacing the {args.date} snapshot, which counted melee.gg alone.")
-    elif same:
-        print(f"\nA snapshot dated {args.date} already exists — not appending. "
+    if any(s.get("pool") == snap["pool"] and s.get("label") != args.label for s in same):
+        print(f"\nA snapshot dated {args.date} already exists under another label, so this one isn't kept. "
               f"Use --date to disambiguate or edit the file.")
         return
+    if same:
+        baseline["snapshots"] = [s for s in baseline["snapshots"] if s not in same]
+        print(f"\nTaking the {args.date} snapshot again: this one replaces it.")
 
     baseline.setdefault("snapshots", []).append(snap)
     names = set(baseline.get("tournament_names", [])) | set(tournaments.values())
@@ -330,7 +331,7 @@ def main():
     print(f"\nAppended snapshot '{args.label}' ({args.date}) to {os.path.basename(baseline_path)}")
 
     if args.md_dir:
-        write_weekly_md(args.md_dir, snap, baseline, cs["name"], era)
+        write_weekly_md(args.md_dir, snap, baseline, cs["name"], era, again=bool(same))
 
 
 if __name__ == "__main__":

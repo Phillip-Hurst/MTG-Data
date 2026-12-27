@@ -366,10 +366,23 @@ def test_events_on_file_arent_fetched_again(tmp_path, monkeypatch, capsys):
         fe, "list_events", lambda code, meta: ("x", [dict(e_id="1", name="A", date="2026-12-01", date_raw="")])
     )
     (tmp_path / "mtgtop8_standard_events.json").write_text(
-        json.dumps([dict(e_id="1", name="A", date="2026-12-01", decks=[dict(d_id="9", mainboard={"X": 4})])])
+        json.dumps([dict(e_id="1", name="A", date="2026-12-01", decks=[dict(d_id="9", mainboard={"X": 4}, sideboard={})])])
     )
     monkeypatch.setattr("sys.argv", ["x", "--format", "Standard"])
     assert fe.main() == 0 and not asked and "Nothing new" in capsys.readouterr().out
+    path, row = tmp_path / "mtgtop8_standard_events.json", dict(d_id="9", rank="1", player="P", label="Deck", mainboard={"X": 4})
+    path.write_text(json.dumps([dict(e_id="1", name="A", date="2026-12-01", decks=[row])]))
+    assert fe.main() == 1 and asked  # one from before 4.2.0, whose sideboard was thrown away, is asked for again
+    assert "The copy on file stays" in capsys.readouterr().out
+    assert json.loads(path.read_text())[0]["decks"] == [row]  # and a site that's down takes nothing away
+    monkeypatch.setattr(fe, "parse_event", lambda page: (8, [dict(d_id="9", rank="1", player="P", label="Deck")]))
+    for answer in ("", "<html>Too many requests</html>"):  # the page came, and the list didn't
+        monkeypatch.setattr(fe, "fetch", lambda url, answer=answer: answer)
+        fe.main()
+        assert json.loads(path.read_text())[0]["decks"] == [row]
+    monkeypatch.setattr(fe, "fetch", lambda url: "4 X\nSideboard\n2 Y")
+    fe.main()
+    assert json.loads(path.read_text())[0]["decks"] == [dict(row, sideboard={"Y": 2})]
 
 
 # ------------------------------------------------------------------------------------ the lab in a young era
@@ -503,7 +516,11 @@ def test_an_unnamed_list_takes_the_closest_named_lists_name():
     ]
     out, named, agrees = pools.by_likeness(lists)
     assert [x[0] for x in out[6:]] == ["Deck A", "Deck B", None, None]
-    assert named == 2 and agrees == 100
+    assert named == 2 and agrees == (100, 100)
+    # The classifier reads its names from the cards too, so agreeing with those says nothing. A loner can't be named at all.
+    lists[0] = lists[0]._replace(name="Deck B", ours=True)
+    lists.append(_named_list("Deck C", "alone", [f"C{i}" for i in range(10)]))
+    assert pools.by_likeness(lists)[2] == (100, 83)
 
 
 def test_a_pilots_own_other_list_does_not_name_a_deck():

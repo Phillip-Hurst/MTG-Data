@@ -17,6 +17,7 @@ any web page the user has open can send requests to their own machine. So a requ
 pages and say it's JSON (which a foreign form can't).
 """
 
+import contextlib
 import json
 import os
 import socket
@@ -32,10 +33,11 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from mtg_data import __version__
-from mtg_data.analyze import card_use, format_view
+from mtg_data.analyze import card_use, format_view, prep
 from mtg_data.analyze.pool import SOURCES
+from mtg_data.classify import card_rules, deck_rule
 from mtg_data.core import era
-from mtg_data.core.paths import resolve_data_dir
+from mtg_data.core.paths import resolve_data_dir, resolve_output_dir
 from mtg_data.sim import cardpool, formats, strategy
 from mtg_data.sim import matchup_lab as lab
 
@@ -69,7 +71,9 @@ class Lab:
         s.run = None  # the run in progress or last finished: dict, see start()
         s.cards = _read_json(CARD_CACHE, {})
         s.card_lock = threading.Lock()
-        s.views = {}  # (format, window, level) -> (when its files last changed, the page's numbers, the pool behind them)
+        s.views = {}  # (format, window, level), and the deck when it's too rare for everybody's page -> (when its files last changed, the page's numbers, the pool behind them)
+        s.memo = {}  # format -> (when its files last changed, what pool.load keeps between windows)
+        s.mine = {}  # format -> the deck and list somebody gave, where the home folder wouldn't take them
         s.view_lock = threading.Lock()
         s.seen = None  # when the page last asked anything: the server goes when no page has for a while
 
@@ -91,18 +95,58 @@ class Lab:
 
     def view(s, fmt, since="era", level="all"):
         """(the Format page's numbers, the pool behind them), worked out again only when the data has changed."""
-        if formats.profile(fmt) is None:
+        if not isinstance(fmt, str) or formats.profile(fmt) is None:
             raise lab.LabError(f"unknown format {fmt!r}")
         since = since or "era"
         if since not in ("era", "last", "month") and era.parse_date(since) is None:
             raise lab.LabError(f"no stretch of time called {since!r}")
         key, stamp = (fmt, since, level if level in SOURCES else "all"), _stamp(fmt)
         with s.view_lock:
+            folder = resolve_data_dir(fmt)
             if s.views.get(key, (None,))[0] != stamp:
-                folder = resolve_data_dir(fmt)
-                pool = format_view.read(fmt, folder, since, level=key[2])
+                if s.memo.get(fmt, (None,))[0] != stamp:
+                    s.memo[fmt] = (stamp, {})
+                    s.views = {k: v for k, v in s.views.items() if k[0] != fmt}  # made from files that have changed since
+                pool = format_view.read(fmt, folder, since, level=key[2], memo=s.memo[fmt][1])
                 s.views[key] = (stamp, format_view.build(fmt, folder, since, level=key[2], pool=pool), pool)
-            return s.views[key][1:]
+            _stamp_, view, pool = s.views[key]
+            mine = s.mine.get(fmt) or prep.saved(fmt)  # the deck somebody's playing is on the page however rare it is
+            deck = prep.find(pool, mine["deck"], mine["cards"], pool.cards)
+            if deck and all(d["name"] != deck for d in view["decks"]):
+                rare = (*key, deck)
+                if rare not in s.views:
+                    s.views[rare] = (stamp, format_view.build(fmt, folder, since, level=key[2], pool=pool, keep=(deck,)), pool)
+                view = s.views[rare][1]
+            return dict(view, stamp=str(stamp)), pool
+
+    def prep(s, req):
+        """The Prep tab: your deck and list, kept between visits, and what the results say about them."""
+        fmt = req["format"]
+        view, pool = s.view(fmt, req.get("since"), req.get("level"))
+        change = {k: req[k] for k in ("deck", "list") if k in req}
+        if any(v is not None and not isinstance(v, str) for v in change.values()):
+            raise ValueError("a deck and a list are text")
+        if len(change.get("list") or "") > prep.MOST:
+            raise prep.TooLong("That's far longer than a decklist.")
+        mine = {**(s.mine.get(fmt) or prep.saved(fmt)), **change}
+        if "deck" in change:
+            mine["cards"] = None
+        got = prep.build(fmt, view, pool, mine["deck"], mine["list"], resolve_data_dir(fmt), resolve_output_dir(fmt), mine["cards"])
+        got["stamp"] = view["stamp"]
+        if change.get("list") and not got["list"]["main"] + got["list"]["side"]:
+            raise lab.LabError("There's no card in that. Each line needs a number and a name, like 4 Opt.")
+        if change:
+            if not mine["deck"]:  # a list by itself says which deck it is, and it's that deck from here on
+                change["deck"] = got["deck"]
+            stock = got["copy"] and prep.read_list(got["copy"]["text"])["main"]
+            with s.lock:
+                try:
+                    prep.keep(fmt, **change, cards=stock)
+                    s.mine.pop(fmt, None)
+                except OSError:
+                    s.mine[fmt] = {**mine, **change, "cards": stock}
+                    got["unkept"] = True
+        return got
 
     def begin(s):
         with s.lock:
@@ -452,8 +496,9 @@ def handler_for(app):
             self.send_header("Referrer-Policy", "no-referrer")
             for k, v in extra:
                 self.send_header(k, v)
-            self.end_headers()
-            self.wfile.write(data)
+            with contextlib.suppress(ConnectionError):  # a tab closed before its answer came
+                self.end_headers()
+                self.wfile.write(data)
 
         def _body(self):
             n = int(self.headers.get("Content-Length") or 0)
@@ -532,6 +577,10 @@ def handler_for(app):
                 if path == "/api/format-deck":
                     v, pool = app.view(req["format"], req.get("since"), req.get("level"))
                     return self._send(200, format_view.deck(req["format"], str(req["name"]), v, pool=pool))
+                if path == "/api/prep":
+                    return self._send(200, app.prep(req))
+                if path == "/api/name-rule":
+                    return self._send(200, dict(saved=_name_rule(app, req)))
                 if path == "/api/format-cards":
                     _v, pool = app.view(req["format"], req.get("since"), req.get("level"))
                     return self._send(200, card_use.table(req["format"], pool))
@@ -570,6 +619,12 @@ def handler_for(app):
                 return self._send(404, {"error": "not found"})
             except lab.LabError as e:
                 return self._send(400, {"error": str(e), "problems": e.problems})
+            except prep.TooLong as e:
+                return self._send(400, {"error": str(e)})
+            except deck_rule.Unlike as e:
+                return self._send(409, {"error": str(e), "sure": True})
+            except card_rules.NotARule as e:
+                return self._send(400, {"error": f"{str(e)[:1].upper()}{str(e)[1:]}."})
             except SystemExit as e:  # store.Unreadable: a data file that's there and won't open. It says which, and what to do
                 return self._send(500, {"error": str(e)})
             except (KeyError, ValueError, TypeError) as e:
@@ -579,6 +634,21 @@ def handler_for(app):
                 return self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
     return H
+
+
+def _name_rule(app, req):
+    """An answer to one of the Format page's questions, or a name put right there: kept as a rule, and said back in words."""
+    data = resolve_data_dir(req["format"])
+    if req.get("undo"):
+        return "Taken back: " + card_rules.describe(card_rules.undo(data))
+    view, pool = app.view(req["format"], req.get("since"), req.get("level"))
+    if req.get("question"):
+        rule = deck_rule.answer(pool, view, req["question"], req.get("choice"), req.get("name"))
+    elif req.get("apart"):
+        rule = {"name": req["deck"], "not_same": [req["apart"]]}
+    else:
+        rule = deck_rule.called(pool, req["deck"], req.get("name"), sure=bool(req.get("sure")))
+    return "Saved: " + deck_rule.keep(data, rule)
 
 
 def _pool_path(name):
@@ -601,6 +671,7 @@ def _free_port(start=8765):
     return 0
 
 
+OPENS = "format.html"  # the page a launch opens: the Prep tab. Matchup Lab is a click away, at the top of it
 IDLE_EXIT = 180  # seconds with no page open (the page asks every few seconds) before the server stops
 
 
@@ -616,6 +687,13 @@ def _running_lab(port):
     return None
 
 
+class Server(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        """A tab closed before its answer came is nobody's error."""
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 def serve(port=None, open_browser=True, idle_exit=IDLE_EXIT):
     """Serve the page. A second launch finds the first and opens it instead of starting another server. With
     no page asking anything for idle_exit seconds (and no run going), the server stops: started from
@@ -624,20 +702,24 @@ def serve(port=None, open_browser=True, idle_exit=IDLE_EXIT):
     if existing:
         print(f"Matchup Lab is already open: {existing}", flush=True)
         if open_browser:
-            webbrowser.open(existing)
+            webbrowser.open(existing + OPENS)
         return 0
     app = Lab()
     port = port if port is not None else _free_port()
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), handler_for(app))
+    httpd = Server(("127.0.0.1", port), handler_for(app))
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"Matchup Lab: {url}  (it stops a few minutes after its last browser tab closes)", flush=True)
     if open_browser:
-        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.4, lambda: webbrowser.open(url + OPENS)).start()
 
     def watch():
-        start = time.time()
+        start = then = time.time()
         while True:
             time.sleep(10)
+            now, before = time.time(), then
+            then = now
+            if now - before > 60 and app.seen:  # the computer was asleep, and its open page gets a chance to ask again
+                app.seen = now
             if idle_exit and app.idle(start, idle_exit):
                 httpd.shutdown()
                 return

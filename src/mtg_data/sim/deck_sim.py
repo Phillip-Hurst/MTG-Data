@@ -163,6 +163,8 @@ def main(argv=None):
         if a.commander:
             parsed["commander"] = [a.commander]
             parsed["main"].pop(a.commander, None)
+    else:
+        parsed = cardpool.split_trailing_sideboard(parsed)
     main_cards = parsed["main"]
     commanders = parsed["commander"] if prof["commander"] else []
     problems = cardpool.check_deck(main_cards, commanders, prof, index)

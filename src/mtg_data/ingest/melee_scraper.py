@@ -515,9 +515,18 @@ def page_facts(text):
     return out
 
 
+SIGN_UPS_RE = re.compile(r"registration only|Format:[^|\n]*\|\s*Registration\s*\|", re.I)
+
+
+def signups_only(text):
+    """Did the organizer only take sign-ups on melee, and run the rounds somewhere else? The event's status says so:
+    it's still "Registration" weeks after the day, where one that was played there is "Ended"."""
+    return bool(SIGN_UPS_RE.search(text or ""))
+
+
 def _is_registration_only(page):
     try:
-        return "registration only" in page.locator("body").inner_text().lower()
+        return signups_only(page.locator("body").inner_text())
     except Exception:
         return False
 
@@ -578,10 +587,10 @@ def scrape_tournament(page, tid, debug=False, dump=False):
         tabs = visible_tabs(page)
     if not tabs:
         if _is_registration_only(page):
-            print("  No tabs: melee lists this as Registration Only. Pairings ran "
-                  "off-platform (companion app or paper), so there is nothing to scrape.")
+            print("  No rounds: the organizer only took sign-ups here and ran the event somewhere else, "
+                  "so there's nothing to read.")
         else:
-            print("  No tabs found.")
+            print("  ! No rounds found on the page. If the event has them on melee.gg, the page has changed.")
         return [], []
 
     print(f"  Tabs: {tabs}")

@@ -441,8 +441,11 @@ def test_a_run_comes_back_to_the_pages_that_were_empty(tmp_path, monkeypatch, ca
 
 def test_an_event_read_before_records_were_kept_is_read_again():
     assert not mj.complete(dict(event_type="challenge", decks=[1]))
-    assert mj.complete(dict(event_type="challenge", decks=[1], bracket=[]))
-    assert mj.complete(dict(event_type="5-0", decks=[1])) and not mj.complete(dict(event_type="5-0", decks=[]))
+    whole = dict(event_type="challenge", date="2026-12-01", decks=[1], bracket=[], players=43)
+    assert mj.complete(whole) and not mj.complete(dict(whole, players=None))  # nobody's Swiss would count
+    league = dict(event_type="5-0", date="2026-12-07", decks=[1])
+    assert not mj.complete(league) and not mj.complete(dict(league, read="2026-12-08"))  # it may still be growing
+    assert mj.complete(dict(league, read="2026-12-09")) and not mj.complete(dict(league, read="2026-12-09", decks=[]))
 
 
 def test_a_store_that_cannot_be_read_is_never_written_over(tmp_path):

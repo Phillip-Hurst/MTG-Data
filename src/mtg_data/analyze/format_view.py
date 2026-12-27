@@ -33,7 +33,9 @@ import os
 import re
 import sys
 
+from mtg_data.analyze import builds
 from mtg_data.analyze import pool as pools
+from mtg_data.classify import card_rules
 from mtg_data.core import cardnames
 from mtg_data.core import era as mtg_era
 from mtg_data.core import events as event_index
@@ -151,7 +153,7 @@ def windows(fmt, data_dir=None):
     if data_dir:
         mtg_era.DATA_DIR = data_dir  # sets_seen.json and a format's own bans.json live there
     now = mtg_era.resolve_era(fmt)
-    out = [dict(id="era", since=now["start_str"], label=now["label"], why=now["reason"])]
+    out = [dict(id="era", since=now["start_str"], label=now["label"][:1].upper() + now["label"][1:], why=now["reason"])]
     prev = mtg_era.previous_era(fmt)
     if prev:
         both = f"{now['set_name']} and {prev['set_name']}" if now["set_name"] and prev["set_name"] else "this era and the one before"
@@ -177,10 +179,10 @@ def window(fmt, data_dir, since):
     return win or dict(id=since, since=since, label=f"Since {since}", why=""), ws
 
 
-def read(fmt, data_dir=None, since=None, until=None, level="all"):
+def read(fmt, data_dir=None, since=None, until=None, level="all", memo=None):
     """The pool behind a view: hand it to build() and deck() to read the files once."""
     data_dir = data_dir or resolve_data_dir(fmt, ROOT_DIR)
-    return pools.load(data_dir, fmt, window(fmt, data_dir, since)[0]["since"], until, level)
+    return pools.load(data_dir, fmt, window(fmt, data_dir, since)[0]["since"], until, level, memo)
 
 
 def slug(fmt):
@@ -218,9 +220,9 @@ def sources_line(view):
     return line + ". The same pool and the same numbers as the Format page."
 
 
-def build(fmt, data_dir=None, since=None, until=None, level="all", today=None, pool=None, every=False):
+def build(fmt, data_dir=None, since=None, until=None, level="all", today=None, pool=None, every=False, keep=()):
     """Everything the page shows, as plain data. since: a date, or a window id from windows(). level: whose results, one of
-    pool.SOURCES. every: keep the decks too rare for the page."""
+    pool.SOURCES. every: keep the decks too rare for the page. keep: names to keep however rare: somebody's playing it."""
     data_dir = data_dir or resolve_data_dir(fmt, ROOT_DIR)
     today = today or dt.date.today().isoformat()
     win, ws = window(fmt, data_dir, since)
@@ -277,6 +279,11 @@ def build(fmt, data_dir=None, since=None, until=None, level="all", today=None, p
             split[d]["mtgo"][i] += k
         won_online += w
     decided += won_online
+    now = pools.now(pool)
+    late = _late(pool, one, now["since"]) if now else {}
+    from mtg_data.analyze import prep  # which reads this module
+
+    told = {one.get(r["name"], r["name"]) for r in (prep.moved(pool, now) or {}).get("decks", [])}
     totals = {}
     for d, by in clusters.items():
         totals[d] = effective([tuple(c) for c in by.values()])
@@ -302,9 +309,10 @@ def build(fmt, data_dir=None, since=None, until=None, level="all", today=None, p
 
     tau2 = spread([(w / (w + l), n) for w, l, n in totals.values() if w + l])
     est = {d: shrink(w / (w + l) if w + l else 0.5, n, tau2) for d, (w, l, n) in totals.items()}
-    now = pools.now(pool)
     weeks = _weeks(entries, pools.countable(online_lists), one, now["of"] if now else share_from)
     cuts, cut_rate = _cuts(entries, events, one)
+    had = collections.Counter(x.name for x in lists if x.name)
+    guessed = collections.Counter(x.name for x in lists if x.name and not x.sure)
 
     rows = []
     online = sum(seen_lists.values()) if sum(seen_lists.values()) >= 60 else 0
@@ -313,7 +321,8 @@ def build(fmt, data_dir=None, since=None, until=None, level="all", today=None, p
         share = 100 * base[d] / total
         # a deck that's all over MTGO belongs in the table before it has a paper result
         popular = online and 100 * seen_lists[d] / online >= SHOW_LISTS or now and now["share"].get(d, 0) >= SHOW_LISTS
-        if not every and share < SHOW_SHARE and w + l < SHOW_MATCHES and not popular:
+        rare = share < SHOW_SHARE and w + l < SHOW_MATCHES and not popular
+        if rare and not every and d not in keep:
             continue
         e, se = est.get(d, (0.5, math.sqrt(tau2)))
         lo, hi = interval(w, l, n)
@@ -323,16 +332,18 @@ def build(fmt, data_dir=None, since=None, until=None, level="all", today=None, p
             share_lo=round(slo, 1), share_hi=round(shi, 1), wins=w, losses=l, draws=draws[d], mirrors=mirrors[d],
             worth=round(n), rate=round(100 * w / (w + l), 1) if w + l else None, lo=round(lo, 1), hi=round(hi, 1),
             est=round(100 * e, 1), se=round(100 * se, 1), good=round(100 * above_half(e, se)) if w + l else None,
-            paper=split[d]["paper"], mtgo=split[d]["mtgo"],
+            paper=split[d]["paper"], mtgo=split[d]["mtgo"], late=late.get(d, [0, 0]) if now else None,
             now=round(now["share"].get(d, 0), 1) if now else None,
             move=round(now["share"].get(d, 0) - now["was"].get(d, 0), 1) if now and now["was"] else None,
-            cuts=cuts[d][0], cut_of=cuts[d][1], weeks=[x.get(d, 0) for _w, _n, x in weeks],
+            told=d in told, cuts=cuts[d][0], cut_of=cuts[d][1], weeks=[x.get(d, 0) for _w, _n, x in weeks],
+            guess=round(100 * guessed[d] / had[d]) if had[d] else 0, made=pool.working.get(d), rare=rare,
         ))  # fmt: skip
     rows.sort(key=lambda r: (-r["share"], -r["lists"], r["name"]))
-    rows = rows if every else rows[:MAX_DECKS]
+    rows = rows if every else rows[:MAX_DECKS] + [r for r in rows[MAX_DECKS:] if r["name"] in keep]
     shown = [r["name"] for r in rows]
 
-    k = _matchup_prior(head, est, shown)
+    # Measured from the page's own decks, whoever's asking: a rare deck somebody looked at moved every estimate on it.
+    k = _matchup_prior(head, est, [r["name"] for r in [r for r in rows if not r["rare"]][:MAX_DECKS]])
     grid = {}
     unknown = (0.5, math.sqrt(tau2))
     for a in shown:
@@ -345,15 +356,17 @@ def build(fmt, data_dir=None, since=None, until=None, level="all", today=None, p
     sizes = collections.Counter("mtgo" if events[t]["level"] == "mtgo" else "paper" for t, _w in entries)
     out = dict(
         format=fmt, built=dt.datetime.now().isoformat(timespec="seconds"), window=win, windows=ws, until=until, level=level,
-        share_from=share_from, now={k: now[k] for k in ("since", "n", "of")} if now else None,
-        totals=dict(events=len(events), players=sum(field.values()) + unnamed, unnamed=unnamed, matches=decided,
+        share_from=share_from, now={k: now[k] for k in ("since", "n", "before", "of")} if now else None,
+        totals=dict(events=len(events), players=sum(field.values()) + unnamed, people=len({who.lower() for _t, who in entries}),
+                    unnamed=unnamed, matches=decided, average=_average(totals),
                     paper=dict(events=sum(e["level"] != "mtgo" for e in events.values()), players=sizes["paper"],
                                newest=max((e["date"] for e in events.values() if e["level"] != "mtgo"), default=None)),
                     mtgo=dict(events=sum(e["level"] == "mtgo" for e in events.values()), players=sizes["mtgo"],
                               whole=sum(e["level"] == "mtgo" and e["whole"] for e in events.values()),
                               largest=max((e["players"] or 0 for e in events.values() if e["level"] == "mtgo" and e["whole"]), default=0),
                               newest=max((e["date"] for e in events.values() if e["level"] == "mtgo"), default=None)),
-                    lists=len(online_lists), lists_unnamed=lists_unnamed, lists_alike=pool.alike, alike_agrees=pool.agrees,
+                    lists=len(online_lists), lists_unnamed=lists_unnamed, lists_alike=pool.alike,
+                    alike_agrees=pool.agrees and pool.agrees[0], alike_answers=pool.agrees and pool.agrees[1],
                     other=round(100 * sum(base[d] for d in base if d not in shown) / total, 1),
                     newest=max(dates, default=None), newest_list=max((x.date for x in online_lists), default=None),
                     cut_rate=round(100 * cut_rate, 1)),
@@ -366,9 +379,21 @@ def build(fmt, data_dir=None, since=None, until=None, level="all", today=None, p
             sources=published.get("sources", []), start=published.get("from"), end=published.get("to")),
         model=dict(spread=round(100 * math.sqrt(tau2), 1), matchup_prior=round(k)),
     )  # fmt: skip
-    out["alike"] = [list(x) for x in pools.lookalikes(lists)] if not pools.is_commander(fmt) else []
+    out.update(_names(fmt, pool, now, data_dir))
     out["warnings"] = _warnings(out, data_dir, today)
     return out
+
+
+def _names(fmt, pool, now, data_dir):
+    """What the page says about the names themselves: the ones that look like one deck, the ones that hold two builds, and
+    the few questions worth a person's time."""
+    if pools.is_commander(fmt):  # a deck is its commander there, whatever else is in it
+        return dict(alike=[], builds={}, questions=[], merged={}, rules=[])
+    alike = [x for x in pools.lookalikes(pool.lists) if not (pool.rules and pool.rules.differ(x[1], x[2]))]
+    recent = [x for x in pools.countable(pool.lists) if now and x.name and x.site != "melee" and x.date >= now["since"]]
+    two = builds.look(pool, pool.cards, recent)
+    return dict(alike=[list(x) for x in alike], builds=two, questions=builds.questions(two, alike, now), merged=pool.merged,
+                rules=[card_rules.describe(r) for r in card_rules.mine(data_dir)])  # fmt: skip
 
 
 def _fold(counter, one):
@@ -393,6 +418,28 @@ def _matchup_prior(head, est, shown):
             num += n * ((w / n - m) ** 2 - m * (1 - m) / n)
             den += n
     return min(120.0, max(12.0, 0.25 / max(num / den, 1e-6) - 1))
+
+
+def _late(pool, one, since):
+    """{deck: [won, lost] since a day}. Four-Color Control was 214-174 over Star Trek on 2026-12-26, and 49-60 in the two weeks
+    a player would go by."""
+    out = collections.defaultdict(lambda: [0, 0])
+    for _tid, date, _p1, d1, _p2, d2, how in pool.matches:
+        if date >= since and how in ("p1", "p2") and one[d1] != one[d2]:
+            out[one[d1]][how == "p2"] += 1
+            out[one[d2]][how == "p1"] += 1
+    for tid, _who, d, w, l in pool.records:
+        if pool.events[tid]["date"] >= since:
+            out[one[d]][0] += w
+            out[one[d]][1] += l
+    return dict(out)
+
+
+def _average(totals):
+    """What the decks here win between them, in %. It isn't 50: MTGO leaves out its events' last few players, and a deck with
+    no name has no row, and both lose more than they win."""
+    w, l = (sum(t[i] for t in totals.values()) for i in (0, 1))
+    return round(100 * w / (w + l), 1) if w + l else None
 
 
 def _weeks(entries, lists, one, share_from):
@@ -433,7 +480,9 @@ def _warnings(v, data_dir, today):
     age = lambda d: (dt.date.fromisoformat(today) - dt.date.fromisoformat(d)).days
     for source, st in sorted(event_index.load_status(data_dir).items()):
         if not st.get("ok"):
-            since = f" Its last good run was {st['last_ok'][:10]}." if st.get("last_ok") else ""
+            ran, good = st.get("ran") or "", st.get("last_ok") or ""
+            since = "" if not good else f" An earlier one that day, at {good[11:16]}, worked." if good[:10] == ran[:10] else (
+                f" Its last good run was {good[:10]}.")  # fmt: skip
             out.append(dict(kind="bad", text=f"The last {source} fetch failed on {st.get('ran', '')[:10]}: {st.get('detail')}.{since}"))
         elif st.get("gap"):
             out.append(dict(kind="warn", text=f"On {st.get('ran', '')[:10]} {st['gap']}. Run: python mtg.py refresh --format \"{v['format']}\""))
@@ -451,7 +500,8 @@ def _warnings(v, data_dir, today):
         out.append(dict(kind="bad", text=f"Nothing in this window. Scrape {v['format']}, or pick a wider window."))
         return out
     if t["newest"] and age(t["newest"]) > STALE_DAYS and v["until"] is None:
-        out.append(dict(kind="warn", text=f"The newest event with match results was played {t['newest']}, {age(t['newest'])} days ago."))
+        out.append(dict(kind="warn", text=f"The newest event with match results was played {t['newest']}, {age(t['newest'])} days ago."
+                                          + (" The last two weeks here are the two before that." if v["now"] else "")))  # fmt: skip
     elif t["paper"]["newest"] and age(t["paper"]["newest"]) > STALE_DAYS and v["until"] is None:
         out.append(dict(kind="warn", text=f"The newest paper event was played {t['paper']['newest']}, {age(t['paper']['newest'])} days ago. Every "
                                           "result since is from MTGO."))  # fmt: skip
@@ -459,25 +509,26 @@ def _warnings(v, data_dir, today):
     if t["mtgo"]["whole"] and online > sum(sum(d["paper"]) for d in v["decks"]):
         alone = " Read paper alone with the From box." if t["paper"]["events"] else ""
         out.append(dict(kind="info", text=f"Most of these records are from {t['mtgo']['whole']} MTGO events of up to {t['mtgo']['largest']} players, "
-                                          f"the only ones that publish everybody.{alone}"))  # fmt: skip
+                                          f"the only ones that publish nearly everybody.{alone}"))  # fmt: skip
+    if t["average"] and t["average"] >= 50.5:
+        out.append(dict(kind="info", text=f"The average deck here wins {t['average']}%, not 50%: the few players MTGO leaves out finished last, and "
+                                          "lists with no name lose more than they win."))  # fmt: skip
     if not t["matches"]:
         out.append(dict(kind="info", text="No match results in this window, so there are no win rates: only what's being played."))
     elif t["matches"] < THIN_MATCHES:
         out.append(dict(kind="warn", text=f"Only {t['matches']:,} decided matches in this window. Trust the ranges, not the order."))
     if t["players"] and t["unnamed"] / t["players"] > 0.1:
-        out.append(dict(kind="warn", text=f"{t['unnamed']:,} of {t['players']:,} players have no deck on record, and aren't in any share."))
+        out.append(dict(kind="warn", text=f"{t['unnamed']:,} of {t['players']:,} entries have no deck on record, and aren't in any share."))
     if t["lists"] and t["lists_unnamed"] / t["lists"] > 0.25:
         out.append(dict(kind="warn", text=f"{t['lists_unnamed']:,} of {t['lists']:,} MTGO lists match no known deck. The references are "
                                           "behind the format: run build-mtgtop8-baseline, then classify-decks."))  # fmt: skip
     if t["lists_alike"]:
-        sure = f" On lists whose names are known, that agrees {t['alike_agrees']}% of the time." if t["alike_agrees"] else ""
-        used = "MTGO records are filed under those names; paper ones aren't." if t["mtgo"]["players"] else "Win rates don't use them."
+        sure = (f" Tried on the lists other people named, that gives the same name {t['alike_agrees']}% of the time, and none for "
+                f"{100 - t['alike_answers']}% of them.") if t["alike_agrees"] else ""  # fmt: skip
+        used = "MTGO records are filed under those names. Paper ones keep the name the event gave, unless the cards are another deck's." if t["mtgo"]["players"] else "Win rates don't use them."
         sound = t["alike_agrees"] is None or t["alike_agrees"] >= SURE
         out.append(dict(kind="info" if sound else "warn", text=f"{t['lists_alike']:,} of {t['lists']:,} published lists came with no deck name and took "
                                           f"the closest named list's from the same era.{sure} {used}"))  # fmt: skip
-    if v["alike"]:
-        some = "; ".join(f"{a} and {b} ({q}% the same cards)" for q, a, b in v["alike"][:3])
-        out.append(dict(kind="info", text=f"Possibly one deck under two names: {some}. deck-check is where names are merged."))
     if v["share_from"] == "lists":
         out.append(dict(kind="info", text="Share counts published lists here, which are mostly top finishes: what's winning, not the whole field."))
     vague = sum(d["share"] for d in v["decks"] if d["vague"])
@@ -506,17 +557,20 @@ def deck(fmt, name, view, data_dir=None, limit=400, pool=None):
         if e["deck"] and spelling(e["deck"]) == want and e.get("rank"):
             ev = pool.events[tid]
             seen.add((e["url"] or "").lower())
-            best.append(dict(rank=e["rank"], of=ev["players"], record=e.get("record") or "", player=who, event=ev["name"],
+            best.append(dict(rank=e["rank"], place=str(e["rank"]), of=ev["players"], record=e.get("record") or "", player=who, event=ev["name"],
                              date=ev["date"], level=ev["level"], url=e["url"] or ev["url"], list=bool(e["main"])))  # fmt: skip
     for x in mine:
-        m = re.match(r"\d+", x.place)
+        league = pools.league(x)  # a place there is a line on the page: everybody on it went 5-0
+        m = None if league else re.match(r"\d+", x.place)
         if x.site != "melee" and x.url.lower() not in seen:
-            best.append(dict(rank=int(m.group()) if m else None, of=x.of, record="", player=x.player, event=x.event, date=x.date,
+            best.append(dict(rank=int(m.group()) if m else None, place="" if league else re.sub(r"\s*-\s*", "–", x.place), of=x.of,
+                             record="5-0" if league else "", player=x.player, event=x.event, date=x.date,
                              level="mtgo" if x.site == "mtgo" else "event", url=x.url, list=bool(x.main)))  # fmt: skip
     order = {"pro": 0, "major": 1, "event": 2, "mtgo": 2}
     best.sort(key=lambda b: b["date"], reverse=True)
     best.sort(key=lambda b: (order[b["level"]], b["rank"] or 999))
-    return dict(name=name, lists=len(built), main=_consensus([x.main for x in built[:limit]]),
+    two = builds.sides(pool, mine[0].name, pool.cards)[1] if mine and not pools.is_commander(fmt) else []
+    return dict(name=name, builds=[stock(sorted(rows, key=lambda x: x.date, reverse=True)[:limit]) for _l, _p, rows in two], lists=len(built), main=_consensus([x.main for x in built[:limit]]),
                 side=_consensus([x.side for x in built[:limit]]), best=best[:25], stock=stock(built[:limit]))  # fmt: skip
 
 
@@ -592,8 +646,8 @@ def write_csv(view, folder):
 
     keys = ("name", "players", "lists", "share", "share_lo", "share_hi", "wins", "losses", "draws", "mirrors", "rate", "lo",
             "hi", "est", "good", "cuts", "cut_of", "now", "move")  # fmt: skip
-    write("decks", (*keys, "paper_wins", "paper_losses", "mtgo_wins", "mtgo_losses"),
-          [[*(d[k] for k in keys), *d["paper"], *d["mtgo"]] for d in view["decks"]])  # fmt: skip
+    write("decks", (*keys, "paper_wins", "paper_losses", "mtgo_wins", "mtgo_losses", "recent_wins", "recent_losses"),
+          [[*(d[k] for k in keys), *d["paper"], *d["mtgo"], *(d["late"] or ("", ""))] for d in view["decks"]])  # fmt: skip
     write("matchups", ("deck", "opponent", "wins", "losses", "estimate", "standard_error"),
           [[a, b, *c] for a, row in view["grid"].items() for b, c in row.items() if a != b])  # fmt: skip
     write("events", ("id", "date", "name", "level", "players", "matches", "url"),
@@ -604,18 +658,21 @@ def write_csv(view, folder):
 def console(v):
     t = v["totals"]
     out = [f"{v['format']}: {v['window']['label']}",
-           f"  {t['events']} events, {t['players']:,} players, {t['matches']:,} decided matches, {t['lists']:,} published lists"]  # fmt: skip
+           f"  {t['events']} events, {t['players']:,} entries by {t['people']:,} players, {t['matches']:,} decided matches, "
+           f"{t['lists']:,} published lists"]  # fmt: skip
     out += [f"  {'!' if w['kind'] != 'info' else '-'} {w['text']}" for w in v["warnings"]]
     if v["now"]:
-        out.append(f"  - now: share of the {v['now']['n']:,} {v['now']['of']} since {v['now']['since']}, and its move on the weeks before")
+        out.append(f"  - now: share of the {v['now']['n']:,} {v['now']['of']} since {v['now']['since']}, its move on the weeks before (* where it's "
+                   "more than luck would do), and the record since then")  # fmt: skip
     if v["decks"]:
-        out += ["", f"  {'deck':<34}{'share':>7}{'now':>13}{'W-L':>11}{'win %':>8}{'95% range':>12}{'estimate':>10}{'over 50%':>10}{'top 8s':>9}"]
+        out += ["", f"  {'deck':<34}{'share':>7}{'now':>13}{'now W-L':>9}{'W-L':>11}{'win %':>8}{'95% range':>12}{'estimate':>10}{'over 50%':>10}{'top 8s':>9}"]
     for d in sorted(v["decks"], key=lambda d: -(d["now"] or 0)):  # busiest lately first, as on the page
         rec = f"{d['wins']}-{d['losses']}" if d["rate"] is not None else ""
         rng = f"{d['lo']:.0f}-{d['hi']:.0f}" if d["rate"] is not None else ""
         cut = f"{d['cuts']}/{d['cut_of']}" if d["cut_of"] else ""
-        now = f"{d['now']:.1f}%" + (f" {d['move']:+.1f}" if d["move"] is not None else "") if d["now"] is not None else ""
-        out.append(f"  {d['name'][:33]:<34}{d['share']:>6.1f}%{now:>13}{rec:>11}{d['rate'] if d['rate'] is not None else '':>8}{rng:>12}"
+        late = f"{d['late'][0]}-{d['late'][1]}" if d["late"] and sum(d["late"]) else ""
+        now = f"{d['now']:.1f}%" + (f" {d['move']:+.1f}{'*' if d['told'] else ' '}" if d["move"] is not None else "") if d["now"] is not None else ""
+        out.append(f"  {d['name'][:33]:<34}{d['share']:>6.1f}%{now:>13}{late:>9}{rec:>11}{d['rate'] if d['rate'] is not None else '':>8}{rng:>12}"
                    f"{d['est'] if d['rate'] is not None else '':>10}{str(d['good']) + '%' if d['good'] is not None else '':>10}{cut:>9}")  # fmt: skip
     return "\n".join(out)
 

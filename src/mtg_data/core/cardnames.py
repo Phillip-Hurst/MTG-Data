@@ -13,8 +13,14 @@ list passes it through board().
 import functools
 import json
 import os
+import re
+import unicodedata
 
 from mtg_data.core.paths import CONFIG_DIR
+
+_HALVES = re.compile(r"\s*/+\s*")
+_QUOTES = str.maketrans({**dict.fromkeys("\u2019\u2018\u02bc\u0060\u00b4", "'"), **dict.fromkeys("\u201c\u201d", '"'),
+                         "\u00c6": "Ae", "\u00e6": "ae"})  # fmt: skip
 
 
 @functools.cache
@@ -24,8 +30,31 @@ def _names():
 
 
 def paper(name):
-    """The name a card has on paper. Any other name comes back as it was."""
-    return _names().get(name.lower(), name)
+    """The name a card has on paper. Any other name comes back as it was, with a split card's halves apart the way
+    Scryfall prints them: MTGO writes Fire/Ice and Arena Fire /// Ice."""
+    name = _names().get(name.lower(), name)
+    return _HALVES.sub(" // ", name) if "/" in name else name
+
+
+def one_accent(names):
+    """{name: the one with its accents} for the names some site prints without them. MTGO has Lórien Revealed where
+    mtgtop8 has Lorien Revealed, and a third of the lists playing it were counted under another card."""
+    by = {}
+    for n in names:
+        by.setdefault(plain(n), set()).add(n)
+    out = {}
+    for same in by.values():
+        if len(same) > 1:
+            real = max(sorted(same), key=lambda n: sum(ord(c) > 127 for c in n))
+            out.update({n: real for n in same if n != real})
+    return out
+
+
+def plain(name):
+    """A name as anybody might type it: no accents, no capitals, straight quotes."""
+    s = name.translate(_QUOTES)
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+    return re.sub(r"\s+", " ", s).strip().lower()
 
 
 def mtgo(name):

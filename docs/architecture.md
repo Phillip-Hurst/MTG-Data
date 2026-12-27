@@ -34,14 +34,15 @@ flowchart TD
 
     subgraph classify ["classify/"]
         cl["classifier: coverage, containment, margin"]
-        rq["review queue and cluster-shells"]
+        rq["cluster-shells"]
         hr["human rulings: archetype_overrides.json"]
         dl["deck_labels: ruling, then classifier, then organizer text"]
     end
 
     subgraph analyze ["analyze/"]
         pool["pool: every result and list, named and filtered once"]
-        fv["format-view, card-use, the Format page"]
+        bd["builds: does each name hold one deck"]
+        fv["format-view, prep, card-use, the Format page"]
         sim["Matchup Lab, deck-sim, sim-check"]
         wr["winrate-analysis, matchup-matrix, update-archetypes, build-baseline, card-signal"]
     end
@@ -58,6 +59,8 @@ flowchart TD
     fo --> cl
     ar -. checks .-> cl
     cl -- abstains --> rq
+    cl -- abstains --> pool
+    pool <--> bd
     rq --> hr
     cl --> dl
     hr --> dl
@@ -162,7 +165,7 @@ that looks canonical.
 |---|---|
 | `combine-events` | the per-event `melee_<fmt>_<id>_*.csv`, live and quarantined |
 | `deck_labels` | `melee_deck_cache.json`, `archetype_refs.json`, `archetype_overrides.json` |
-| `format-view`, the Format page, `winrate-analysis`, `matchup-matrix`, `update-archetypes`, `build-baseline`, `card-signal`, `card-use`, Matchup Lab, `deck-sim`, `sim-check` | `analyze/pool.py`: the per-event files with their verdicts, `melee_events_<fmt>.json`, `melee_deck_cache.json`, both kinds of published list, and `mtgo_classifications.json` |
+| `format-view`, `prep`, the Format page, `winrate-analysis`, `matchup-matrix`, `update-archetypes`, `build-baseline`, `card-signal`, `card-use`, Matchup Lab, `deck-sim`, `sim-check` | `analyze/pool.py`: the per-event files with their verdicts, `melee_events_<fmt>.json`, `melee_deck_cache.json`, both kinds of published list, and `mtgo_classifications.json` |
 | `play-profile` | `play_log.jsonl`, and it rewrites the play profile notes |
 
 ## Repository layout

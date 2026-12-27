@@ -26,6 +26,11 @@ function s(tag, attrs, ...kids) {
 const fill = (el, ...kids) => el.replaceChildren(...h("div", {}, ...kids).childNodes);  // replaceChildren itself writes "null" for a null
 const N = n => Number(n).toLocaleString("en-US");
 const P = (x, d = 1) => (x === null || x === undefined ? "" : `${Number(x).toFixed(d)}%`);
+const count = (n, many) => `${N(n)} ${n === 1 ? many.replace(/s$/, "") : many}`;
+const ordinal = n => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;
+// 1st, 5th–8th for a place, and 5–0 for a record
+const placed = (p, record = false) => String(p).replace(/-/g, "–").split("–").map(x => (!record && /^\d+$/.test(x) ? ordinal(+x) : x)).join("–");
+const signed = (x, d = 1) => { const t = Math.abs(x).toFixed(d); return +t ? `${x > 0 ? "+" : "−"}${t}` : t; };
 const short = n => (n || "").split(" // ")[0];
 const keep = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
                set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private window */ } } };
@@ -34,26 +39,28 @@ async function api(path, body) {
   let r;
   try {
     r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  } catch (e) { throw new Error("The lab server has stopped. Start it again with Matchup Lab.bat, then reload this page."); }
+  } catch (e) { throw new Error("The lab server has stopped. Start Matchup Lab again, then reload this page."); }
   const data = await r.json().catch(() => null);
-  if (!r.ok) throw new Error((data && data.error) || `${r.status} ${r.statusText}`);
+  if (!r.ok) throw Object.assign(new Error((data && data.error) || `${r.status} ${r.statusText}`), { data });
   return data;
 }
-function toast(msg) {
+function toast(msg, ok = false) {
   const t = $("#toast");
-  t.textContent = msg; t.className = "toast";
+  t.textContent = msg; t.className = `toast${ok ? " ok" : ""}`;
   clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.add("hidden"), 7000);
 }
 
-const S = { view: null, sort: "now", size: keep.get("fv-size", 14), field: null, asked: 0,
+const S = { view: null, sort: "now", size: keep.get("fv-size", 14), asked: 0, failed: false,
+  field: null, custom: false, left: {},                              // custom: somebody has set the field. left: decks of it these results don't have
   cards: null, find: "", board: "either", kind: "", order: "either",  // the Cards tab
-  mine: null, matches: keep.get("fv-matches", 40) };                 // the Test plan tab
+  matches: keep.get("fv-matches", 40),                               // the Test plan tab
+  info: null };
 
 // ------------------------------------------------------------------------------------------ loading
 async function boot() {
   const q = new URLSearchParams(location.search);
   try {
-    const info = await api("/api/info");
+    const info = S.info = await api("/api/info");
     const all = info.formats.length ? info.formats : ["Standard"];
     $("#format").append(...all.map(f => h("option", { value: f }, f)));
     const want = q.get("format") || keep.get("fv-format", all[0]);
@@ -68,49 +75,145 @@ async function boot() {
   $$(".tabs button").forEach(b => b.addEventListener("click", () => tab(b.dataset.tab)));
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeDeck(); });
   setInterval(() => fetch("/api/info").catch(() => {}), 60000);  // the server stops when no page has asked anything for a while
-  tab(location.hash.slice(1) || "decks");
+  addEventListener("hashchange", () => tab(location.hash.slice(1)));
+  tab(location.hash.slice(1) || "prep");
   load();
 }
 
 function tab(name) {
-  if (!$(`#tab-${name}`)) name = "decks";
+  if (!/^[a-z]+$/.test(name) || !$(`#tab-${name}`)) name = "prep";
   $$(".tabs button").forEach(b => { b.classList.toggle("on", b.dataset.tab === name); b.setAttribute("aria-selected", b.dataset.tab === name); });
   $$(".tab").forEach(t => t.classList.toggle("on", t.id === `tab-${name}`));
   history.replaceState(null, "", `#${name}`);
 }
 
-function fail(text) { $("#fresh").replaceChildren(h("ul", {}, h("li", { class: "bad" }, text))); }
+function fail(text) { S.failed = true; $("#fresh").replaceChildren(h("ul", {}, h("li", { class: "bad" }, text))); }
 
-async function load() {
+async function load(again = false) {  // again: the same view with something new in it, so keep what's on screen until it comes
   const fmt = $("#format").value, since = $("#window").value || "era", level = $("#level").value, mine = ++S.asked;
   keep.set("fv-format", fmt); keep.set("fv-level", level);
   closeDeck();
-  $("#fresh").replaceChildren(h("span", { class: "muted" }, `Reading ${fmt}…`));
-  let v;
-  try { v = await api("/api/format-view", { format: fmt, since, level }); } catch (e) { if (mine === S.asked) fail(e.message); return; }
+  if (again !== true) {
+    $("#fresh").replaceChildren(h("span", { class: "muted" }, `Reading ${fmt}…`));
+    $("#tab-prep").classList.add("busy");
+  }
+  const ask = { format: fmt, since, level }, picked = PREP.asked;
+  let v, yours;
+  try { [v, yours] = await Promise.all([api("/api/format-view", ask), api("/api/prep", ask).catch(e => e)]); }
+  catch (e) {
+    if (mine !== S.asked) return;
+    fail(e.message); $("#tab-prep").classList.remove("busy");
+    if (S.view) pickers(S.view);  // what's on screen is still the last one that came
+    return;
+  }
   if (mine !== S.asked) return;
   S.view = v; S.cards = null;
-  S.mine = keep.get(`fv-mine-${fmt}`, null);
-  $("#window").replaceChildren(...v.windows.map(w => h("option", { value: w.id }, w.label)));
-  $("#window").value = v.window.id;
-  S.field = null;
+  $("#tab-prep").classList.remove("busy");
+  if (S.shown && S.shown !== fmt) { S.saved = S.doubt = null; PREP.editing = false; }
+  S.shown = fmt;
+  takePrep(yours);
+  pickers(v);
+  if (S.custom && S.of === fmt) {  // the room somebody expects is the same room whatever results it's read from
+    const all = Object.entries({ ...S.left, ...S.field }), here = ([n]) => !!v.grid[n];
+    S.field = Object.fromEntries(all.filter(here)); S.left = Object.fromEntries(all.filter(x => !here(x)));
+    if (!Object.keys(S.field).length) setField(null);
+  } else setField(null);
+  S.of = fmt;
   paint();
+  if (picked !== PREP.asked || PREP.saving) loadPrep();  // a deck was picked while this was on its way
 }
 
-function paint() { fresh(); decks(); matchups(); cards(); field(); plan(); events(); }
+function pickers(v) {
+  $("#format").value = v.format; $("#level").value = v.level;
+  $("#window").replaceChildren(...v.windows.map(w => h("option", { value: w.id }, w.label)));
+  $("#window").value = v.window.id;
+}
+
+function paint() { fresh(); asks(); prepTab(); decks(); matchups(); cards(); field(); plan(); events(); }
 
 function fresh() {
   const v = S.view, t = v.totals, bits = [];
+  S.failed = false;
   const part = (k, name) => (t[k].events ? `${N(t[k].events)} ${name}` : "");
-  if (t.events) bits.push(h("b", {}, `${N(t.players)} players`), " in ", [part("paper", "paper"), part("mtgo", "MTGO")].filter(Boolean).join(" and "),
+  if (t.events) bits.push(h("b", {}, `${N(t.people)} players`), ` with ${N(t.players)} entries in `, [part("paper", "paper"), part("mtgo", "MTGO")].filter(Boolean).join(" and "),
     ` event${t.events === 1 ? "" : "s"}, `, h("b", {}, `${N(t.matches)} matches`));
   else if (t.matches) bits.push(h("b", {}, `${N(t.matches)} matches`));
-  if (t.lists) bits.push(bits.length ? ", " : "", h("b", {}, `${N(t.lists)} published lists`));
+  if (t.lists) bits.push(bits.length ? ", " : "", h("b", {}, count(t.lists, "published lists")));
   const newest = [t.newest, t.newest_list].filter(Boolean).sort().pop();
   fill($("#fresh"),
     h("span", { class: "sum" }, ...bits, newest ? `. Newest: ${newest}.` : ""),
     v.window.why ? h("span", { class: "why" }, v.window.why) : null,
-    v.warnings.length ? h("ul", {}, v.warnings.map(w => h("li", { class: w.kind }, w.text))) : null);
+    notes(v.warnings));
+}
+// What's wrong is said outright. What's worth knowing about the numbers is a click away: it's the same four lines every day.
+function notes(all) {
+  const loud = all.filter(w => w.kind !== "info"), quiet = all.filter(w => w.kind === "info"), open = keep.get("fv-notes", false);
+  const line = w => h("li", { class: w.kind }, w.text);
+  return all.length ? h("ul", {}, loud.map(line), open ? quiet.map(line) : null, quiet.length ? h("li", { class: "fold" }, h("button", { type: "button", class: "link", "aria-expanded": String(open),
+    onclick: () => { keep.set("fv-notes", !open); fresh(); } }, open ? "Hide the notes on these numbers" : `${quiet.length} note${quiet.length === 1 ? "" : "s"} on these numbers`)) : null) : null;
+}
+
+// ------------------------------------------------------------------------------------------ names
+// The page names decks by itself. These are the few it would rather ask about: at most three, and only when the answer
+// moves a deck by a point or more. An answer is kept as a rule for every list like it.
+const and = xs => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0] || "");
+async function settle(body, button) {
+  const v = S.view;
+  if (button) button.disabled = true;
+  try { S.saved = (await api("/api/name-rule", { format: v.format, since: v.window.id, level: v.level, ...body })).saved; }
+  catch (e) {
+    if (button) button.disabled = false;
+    if (!e.data || !e.data.sure) return toast(e.message);
+    S.doubt = { text: e.message, body: { ...body, sure: true } };  // it can be done, by somebody who means it
+    closeDeck(); asks(); $("#ask button").focus();
+    return;
+  }
+  S.undone = !!body.undo; S.doubt = null;
+  load();
+}
+function asks() {
+  const v = S.view, box = $("#ask"), key = `fv-skipped-${v.format}`, skipped = keep.get(key, []);
+  const open = (v.questions || []).filter(q => !skipped.includes(q.id));
+  const skip = q => h("button", { type: "button", class: "ghost", onclick: () => { keep.set(key, [...skipped, q.id].slice(-50)); asks(); } }, "Skip");
+  const weight = q => `It decides ${P(q.moves)} of the last two weeks.`;
+  const one = q => {
+    if (q.kind === "same") return h("div", { class: "q" }, h("p", {}, h("b", {}, `Are ${short(q.deck)} and ${short(q.other)} one deck?`), ` ${q.shared}% of their cards are the same. ${weight(q)}`),
+      h("div", { class: "acts" }, h("button", { type: "button", onclick: e => settle({ question: q.id, choice: "one" }, e.target) }, `One deck: ${short(q.deck)}`),
+        h("button", { type: "button", onclick: e => settle({ question: q.id, choice: "two" }, e.target) }, "Two decks"), skip(q)));
+    const [a, b] = q.builds, name = h("input", { type: "text", placeholder: "The second deck's name, if it has one", "aria-label": "The second deck's name", maxlength: 60 });
+    const two = h("button", { type: "button", onclick: e => settle({ question: q.id, choice: "two", name: name.value }, e.target) }, "Two decks");
+    name.addEventListener("keydown", e => { if (e.key === "Enter") two.click(); });
+    return h("div", { class: "q" }, h("p", {}, h("b", {}, `Is ${short(q.deck)} one deck or two?`), ` ${N(b.lists)} lists play ${and(b.plays.map(short))}. The other ${N(a.lists)} ${a.plays.length ? `play ${and(a.plays.map(short))}` : "don't"}. ${weight(q)}`),
+      h("div", { class: "acts" }, h("button", { type: "button", onclick: e => settle({ question: q.id, choice: "one" }, e.target) }, "One deck"), two, name, skip(q)));
+  };
+  const doubt = S.doubt ? h("div", { class: "q" }, h("p", {}, S.doubt.text), h("div", { class: "acts" }, h("button", { type: "button", onclick: () => { S.doubt = null; asks(); } }, "Leave them apart"),
+    h("button", { type: "button", class: "ghost", onclick: e => settle(S.doubt.body, e.target) }, "Count them as one"))) : null;
+  box.classList.toggle("hidden", !open.length && !S.saved && !doubt);
+  fill(box, doubt, open.map(one), S.saved ? h("p", { class: "saved" }, S.saved, ". ", S.undone ? null : h("button", { type: "button", class: "link", onclick: e => settle({ undo: true }, e.target) }, "Undo")) : null);
+}
+// What the drawer says about a deck's name, its builds, and how to put either right.
+function buildsOf(d, stocks) {
+  const two = (S.view.builds || {})[d.name];
+  if (!two) return null;
+  const rest = d.wins + d.losses - two.reduce((n, b) => n + b.wins + b.losses, 0);
+  const line = (b, i) => h("tr", {}, h("td", {}, b.label ? h("b", {}, b.label) : null, b.label && b.plays.length ? ": " : "", b.plays.length ? and(b.plays.map(short)) : b.label ? "" : "The rest"),
+    h("td", { class: "num" }, count(b.lists, "lists")), h("td", { class: "num" }, b.wins + b.losses ? `${b.wins}–${b.losses}` : ""), h("td", { class: "num" }, b.now === null ? "" : P(b.now)),
+    h("td", { class: "num" }, stocks[i] ? h("button", { type: "button", title: `${stocks[i].player}, ${stocks[i].event}, ${stocks[i].date}`, onclick: () => copyText(stocks[i].text, "Copied that build's list.") }, "Copy a list") : null));
+  return [h("h3", {}, "Two builds"), h("p", { class: "sub" }, `${two[0].shared ? `They share ${two[0].shared}% of their cards. ` : ""}The cards only that build plays, its lists, its record and its last two weeks.${rest > 0 ? ` Another ${N(rest)} of the deck's matches were played by people whose list isn't on file.` : ""}`),
+    h("table", { class: "fmt-t still" }, h("tbody", {}, two.map(line)))];
+}
+function nameOf(d) {
+  const v = S.view, name = d.name, made = d.made, was = made && made.was;
+  const input = h("input", { type: "text", placeholder: "What it's called", "aria-label": `Another name for ${short(name)}`, maxlength: 60 });
+  const go = h("button", { type: "button", onclick: e => (input.value.trim() ? settle({ deck: name, name: input.value }, e.target) : input.focus()) }, "Rename");
+  input.addEventListener("keydown", e => { if (e.key === "Enter") go.click(); });
+  const under = Object.entries(v.merged || {}).filter(([, to]) => to === name).map(([from]) => from);
+  const why = was ? `It was filed under ${short(was)}, whose other lists share less than half its cards, so it has a row of its own. The name is its colours and a card only it plays.`
+    : made ? "No site has a name for this deck yet, so it goes by its colours and a card the rest of the field doesn't play."
+    : d.guess >= 25 ? `${d.guess}% of its lists are here on a best guess: the closest named lists didn't agree.` : null;
+  return [h("h3", {}, "The name"), why ? h("p", { class: "sub" }, why) : null,
+    ...under.map(u => h("p", { class: "sub" }, `Counts the lists filed as ${short(u)}: they're the same cards, as far as its own lists are. `, h("button", { type: "button", class: "link", onclick: e => settle({ deck: name, apart: u }, e.target) }, "They're different decks"))),
+    h("div", { class: "acts" }, input, go, was ? h("button", { type: "button", onclick: e => settle({ deck: name, name: was }, e.target) }, `Same deck as ${short(was)}`) : null)];
 }
 
 // ------------------------------------------------------------------------------------------ decks
@@ -142,9 +245,9 @@ const SORTS = {
 function decks() {
   const v = S.view, box = $("#tab-decks");
   if (!v.decks.length) return box.replaceChildren(h("div", { class: "empty" }, "No results in this window. Pick a wider one above, or scrape the format first."));
-  const by = v.share_from === "players" ? "of players" : "of published lists";
+  const by = v.share_from === "players" ? "of entries" : "of published lists";
   const top = Math.max(...v.decks.map(d => d.share));
-  const now = v.now, moved = x => (x > 0 ? `+${x.toFixed(1)}` : x.toFixed(1));
+  const now = v.now, moved = signed;
   if (!now && S.sort === "now") S.sort = "share";
   const th = (key, cls) => h("th", { class: cls, "aria-sort": S.sort === key ? "descending" : null },
     h("button", { type: "button", class: S.sort === key ? "on" : "", onclick: () => { S.sort = key; decks(); } }, SORTS[key][0]));
@@ -152,17 +255,19 @@ function decks() {
   fill(box,
     h("p", { class: "lead" }, `Share is ${by}. In the win-rate column the tick is the record as played, the bar its 95% range, and the dot the estimate, `
       + "which leans toward 50% when there's little behind it. Green and red dots are the decks whose results say more than luck would."
-      + (now ? ` Last 2 weeks is of the ${N(now.n)} ${now.of === "players" ? "players" : "published lists, mostly winners,"} since ${now.since}, with the change from the weeks before.` : "")),
+      + (now ? ` Last 2 weeks is of the ${N(now.n)} ${now.of === "players" ? "players" : "published lists, mostly winners,"} since ${now.since}, with the change from the weeks before, in color when it's more than luck would do.` : "")),
     h("table", { class: "fmt-t" },
-      h("thead", {}, h("tr", {}, h("th", {}, "Deck"), th("share"), now ? th("now", "num") : null, h("th", {}, "By week"), h("th", { class: "num" }, "Record"), th("est"),
+      h("thead", {}, h("tr", {}, h("th", {}, "Deck"), th("share"), now ? th("now", "num") : null, h("th", { class: "byweek" }, "By week"), h("th", { class: "num" }, "Record"), now ? h("th", { class: "num" }, "2-week record") : null, th("est"),
         h("th", { class: "num" }, "Estimate"), th("good", "num"), th("cut", "num"))),
       h("tbody", {}, rows.map(d => h("tr", { onclick: () => openDeck(d.name) },
-        h("td", {}, h("button", { type: "button", class: "name" }, short(d.name)), d.vague ? h("span", { class: "tag", title: "Organizers typed only the colours: this row holds more than one deck" }, "colours only") : null),
-        h("td", { title: `${N(v.share_from === "players" ? d.players : d.lists)} ${v.share_from}; 95% range ${d.share_lo} to ${d.share_hi}%` },
+        h("td", {}, h("button", { type: "button", class: "name" }, short(d.name)), d.vague ? h("span", { class: "tag", title: "Organizers typed only the colours: this row holds more than one deck" }, "colours only") : d.made ? h("span", { class: "tag", title: d.made.was ? `Filed under ${d.made.was} until its cards said otherwise` : "No site has named this deck yet" }, "our name")
+          : d.guess >= 50 ? h("span", { class: "tag", title: `${d.guess}% of its lists are here on a best guess` }, "best guess") : null),
+        h("td", { title: `${count(v.share_from === "players" ? d.players : d.lists, v.share_from)}; 95% range ${d.share_lo} to ${d.share_hi}%` },
           h("span", { class: "sharebar" }, h("i", { style: { width: `${100 * d.share / top}%` } })), P(d.share)),
-        now ? h("td", { class: "num" }, P(d.now), d.move === null ? null : h("span", { class: `move ${d.move > 1.5 ? "up" : d.move < -1.5 ? "down" : "muted"}` }, moved(d.move))) : null,
-        h("td", {}, spark(d, v.weeks)),
+        now ? h("td", { class: "num" }, P(d.now), d.move === null ? null : h("span", { class: `move ${!d.told ? "muted" : d.move > 0 ? "up" : "down"}`, title: d.told ? null : "Luck, or a few busy players, could move it this much" }, moved(d.move))) : null,
+        h("td", { class: "byweek" }, spark(d, v.weeks)),
         h("td", { class: "num", title: halves(d) }, d.rate === null ? "" : `${d.wins}–${d.losses}`),
+        now ? h("td", { class: "num", title: "The same record, the last two weeks alone" }, d.late[0] + d.late[1] ? `${d.late[0]}–${d.late[1]}` : "") : null,
         h("td", {}, rangePlot(d)),
         h("td", { class: "num" }, d.rate === null ? "" : P(d.est)),
         h("td", { class: "num", title: "The chance this deck really wins more than half its matches" }, d.good === null ? "" : `${d.good}%`),
@@ -214,13 +319,13 @@ async function cards() {
   const k = S.cards;
   if (!k.cards.length) return box.replaceChildren(h("div", { class: "empty" }, "No published lists in this window."));
   const moved = k.cards.some(c => c.change !== null), body = h("tbody"), none = h("p", { class: "foot" });
-  const orders = { either: "Most played", up: "Rising", down: "Falling" }, sign = x => (x > 0 ? `+${x.toFixed(1)}` : x.toFixed(1));
+  const orders = { either: "Most played", up: "Rising", down: "Falling" }, sign = signed;
   const redo = () => {
     const want = S.find.trim().toLowerCase();
     const rows = k.cards.filter(c => (!want || c.card.toLowerCase().includes(want)) && (!S.kind || c.kind === S.kind) && c[S.board] >= (want ? 0.1 : 2));
     rows.sort((a, b) => (S.order === "up" ? b.change - a.change : S.order === "down" ? a.change - b.change : b[S.board] - a[S.board]) || b.either - a.either);
     body.replaceChildren(...rows.slice(0, 120).map(c => h("tr", {},
-      h("td", {}, h("a", { class: "name", href: `https://scryfall.com/search?q=${encodeURIComponent(`!"${c.card}"`)}`, target: "_blank", rel: "noopener" }, c.card),
+      h("td", {}, h("a", { class: "name cardref", "data-card": c.card, href: `https://scryfall.com/search?q=${encodeURIComponent(`!"${c.card}"`)}`, target: "_blank", rel: "noopener" }, c.card),
         h("span", { class: "tag" }, c.kind + (c.mv !== null && c.kind !== "Land" ? ` ${c.mv}` : ""))),
       h("td", { class: "num" }, c.main ? P(c.main) : ""), h("td", { class: "num" }, c.side ? P(c.side) : ""), h("td", { class: "num" }, c.copies.toFixed(1)),
       moved ? h("td", { class: `num ${c.change > 1.5 ? "up" : c.change < -1.5 ? "down" : "muted"}` }, sign(c.change)) : null,
@@ -232,7 +337,7 @@ async function cards() {
   if (!moved) S.order = "either";
   const kinds = [...new Set(k.cards.map(c => c.kind).filter(Boolean))].sort();
   box.replaceChildren(
-    h("p", { class: "lead" }, `Share of the ${N(k.lists)} published lists that play each card. These lists are mostly winners. Copies is the average when it's played, main and side together.`
+    h("p", { class: "lead" }, `Share of the ${N(k.lists)} published lists that play each card. These lists are mostly winners. ${k.whole < k.lists ? `Sideboard numbers are of the ${N(k.whole)} that came with one. ` : ""}Copies is the average when it's played, main and side together.`
       + (moved ? ` Change compares the ${N(k.recent)} lists since ${k.since} with the ${N(k.before)} before them, in points.` : "")),
     h("div", { class: "bar-row" }, h("input", { type: "search", placeholder: "Find a card", value: S.find, "aria-label": "Find a card", oninput: e => { S.find = e.target.value; redo(); } }),
       pick("Which board", "board", { either: "Main or side", main: "Maindeck", side: "Sideboard" }),
@@ -252,6 +357,10 @@ function baseField(from = S.view.now ? "now" : "share") {
 // How much of a matchup's estimate still rests on the two decks' overall strength. That part of the error is shared by
 // every matchup a deck has, so across a field it adds up instead of averaging out.
 const lean = (a, b) => (a === b ? 0 : S.view.model.matchup_prior / (S.view.grid[a][b][0] + S.view.grid[a][b][1] + S.view.model.matchup_prior));
+// A deck's part of the field as it's shown: its real share, or for a field somebody set, its part of the total they typed.
+const ofField = (f, n) => (S.custom ? 100 * f[n] / (Object.values(f).reduce((a, b) => a + b, 0) || 1) : f[n]);
+const setField = (f, custom = false) => { S.field = f; S.custom = custom; S.left = {}; };  // null: the last two weeks'
+const ownField = () => { setField(null); field(); };
 function rankField(f) {
   const tot = Object.values(f).reduce((a, b) => a + b, 0) || 1, out = [];
   for (const d of S.view.decks) {
@@ -277,7 +386,7 @@ function field() {
   S.field = S.field || baseField();
   const out = h("tbody");
   const redo = () => {
-    plan();
+    plan(); prepTab();
     if (!Object.values(S.field).some(x => x > 0)) return out.replaceChildren(h("tr", {}, h("td", { colspan: 5, class: "muted" }, "Give at least one deck a share.")));
     out.replaceChildren(...rankField(S.field).slice(0, 18).map((r, i) => h("tr", { onclick: () => openDeck(r.name) },
       h("td", { class: "pos num" }, i + 1), h("td", {}, h("button", { type: "button", class: "name" }, short(r.name))),
@@ -288,20 +397,20 @@ function field() {
   const row = name => {
     const num = h("input", { type: "number", min: 0, max: 100, step: 0.5, value: S.field[name], "aria-label": `${short(name)}, share` });
     const sl = h("input", { type: "range", min: 0, max: 40, step: 0.5, value: S.field[name], "aria-label": `${short(name)}, share`, tabindex: -1 });
-    const set = (x, from) => { S.field[name] = Math.max(0, +x || 0); if (from !== num) num.value = S.field[name]; if (from !== sl) sl.value = S.field[name]; redo(); };
+    const set = (x, from) => { S.field[name] = Math.max(0, +x || 0); S.custom = true; if (from !== num) num.value = S.field[name]; if (from !== sl) sl.value = S.field[name]; redo(); };
     num.addEventListener("input", () => set(num.value, num)); sl.addEventListener("input", () => set(sl.value, sl));
     return h("div", { class: "row" }, h("span", {}, short(name)), sl, num);
   };
   const rest = v.decks.filter(d => !(d.name in S.field) && !d.vague);
   box.replaceChildren(h("div", { class: "play" },
     h("section", {}, h("h2", {}, "The field you expect"),
-      h("p", { class: "sub" }, `Starts as ${v.now ? "the last two weeks'" : "the format's own"}. Change it to the room you're walking into; the numbers needn't add to 100.`),
+      h("p", { class: "sub" }, `Starts as ${v.now ? "the last two weeks'" : "the format's own"}. Change it to the room you're walking into; the numbers needn't add to 100.${Object.keys(S.left).length ? ` Not in these results, and left out: ${and(Object.keys(S.left).map(short))}.` : ""}`),
       h("div", {}, Object.keys(S.field).map(row)),
       h("div", { class: "acts" },
-        rest.length ? h("select", { "aria-label": "Add a deck", onchange: e => { if (e.target.value) { S.field[e.target.value] = 5; field(); } } },
+        rest.length ? h("select", { "aria-label": "Add a deck", onchange: e => { if (e.target.value) { S.field[e.target.value] = 5; S.custom = true; field(); } } },
           h("option", { value: "" }, "Add a deck…"), rest.map(d => h("option", { value: d.name }, short(d.name)))) : null,
-        v.now ? h("button", { type: "button", onclick: () => { S.field = null; field(); } }, "The last two weeks") : null,
-        h("button", { type: "button", onclick: () => { S.field = baseField("share"); field(); } }, "The whole window"))),
+        v.now ? h("button", { type: "button", onclick: ownField }, "The last two weeks") : null,
+        h("button", { type: "button", onclick: () => { setField(baseField("share"), true); field(); } }, "The whole window"))),
     h("section", {}, h("h2", {}, "Expected match wins"),
       h("p", { class: "sub" }, "Each deck's matchup estimates, weighted by that field. Decks within each other's ± aren't told apart by these results, and none of this knows how well you play them."),
       h("table", { class: "fmt-t rank" }, h("thead", {}, h("tr", {}, h("th"), h("th", {}, "Deck"), h("th", { class: "num" }, "Wins"), h("th", {}, "Best against"), h("th", {}, "Worst against"))), out))));
@@ -335,8 +444,7 @@ function plan() {
   if (able.length < 3 || !v.totals.matches) return box.replaceChildren(h("div", { class: "empty" }, "This needs match results. Pick a wider window above."));
   const f = S.field || baseField(), ranked = rankField(f);
   if (!Object.values(f).some(x => x > 0)) return box.replaceChildren(h("div", { class: "empty" }, "The field in What to play is empty: give at least one deck a share there."));
-  if (!able.some(d => d.name === S.mine)) S.mine = (ranked[0] || able[0]).name;
-  const mine = S.mine, tot = Object.values(f).reduce((a, b) => a + b, 0) || 1;
+  const mine = able.some(d => d.name === yourDeck()) ? yourDeck() : (ranked[0] || able[0]).name, tot = Object.values(f).reduce((a, b) => a + b, 0) || 1;
   const rows = Object.entries(f).filter(([b, w]) => w > 0 && b !== mine && v.grid[mine][b]).map(([b, w]) => {
     const [won, lost, p, se] = v.grid[mine][b];
     return { name: b, w: w / tot, won, lost, p, se: Math.max(0.5, se) / 100, lean: lean(mine, b) };
@@ -345,14 +453,14 @@ function plan() {
   const [before, after] = doubt(rows, able.find(d => d.name === mine).se / 100);
   rows.sort((a, b) => b.n - a.n || b.w - a.w);
   const me = ranked.find(r => r.name === mine), known = r => (r.se < 0.04 ? "Well known" : r.se < 0.065 ? "Roughly known" : "Mostly a guess");
-  const deckSel = h("select", { id: "mine", onchange: e => { S.mine = e.target.value; keep.set(`fv-mine-${v.format}`, S.mine); plan(); } },
+  const deckSel = h("select", { id: "mine", onchange: e => setDeck(e.target.value) },
     able.map(d => h("option", { value: d.name, selected: d.name === mine }, short(d.name))));
   const count = h("input", { type: "number", id: "matches", min: 5, max: 400, step: 5, value: S.matches,
     onchange: e => { S.matches = Math.max(5, Math.min(400, Math.round(+e.target.value) || 40)); keep.set("fv-matches", S.matches); plan(); } });
   const most = Math.max(...rows.map(r => r.n), 1);
   box.replaceChildren(
     h("div", { class: "bar-row" }, h("label", { for: "mine" }, "Your deck"), deckSel, h("label", { for: "matches" }, "Practice matches you have time for"), count,
-      h("button", { type: "button", onclick: e => gauntlet(rows, e.target) }, "Download the lists"), h("button", { type: "button", onclick: () => logSheet(rows) }, "Download a log sheet")),
+      h("button", { type: "button", onclick: e => gauntlet(rows, e.target) }, "Download the lists"), h("button", { type: "button", onclick: () => logSheet(mine, rows) }, "Download a log sheet")),
     h("p", { class: "lead" }, "What's known before you sleeve anything up, against the field in What to play. Matches are split by how often you'll meet a deck and how unsettled the matchup is. "
       + (me && me.p ? `Results so far put ${short(mine)} at ${P(me.p)} against that field, give or take ${(196 * before).toFixed(1)}. ${N(S.matches)} practice matches would only take that to ${(196 * after).toFixed(1)}: `
         + "play them to learn the matchups and the sideboarding, and leave the win rate to the results." : "")),
@@ -360,7 +468,7 @@ function plan() {
       h("thead", {}, h("tr", {}, h("th", {}, "Play against"), h("th", { class: "num" }, "Of the field"), h("th", { class: "num" }, "Your estimate"), h("th", { class: "num" }, "Record so far"), h("th", {}, "How well known"), h("th", {}, "Matches to play"))),
       h("tbody", {}, rows.map(r => h("tr", { onclick: () => openDeck(r.name) },
         h("td", {}, h("button", { type: "button", class: "name" }, short(r.name))),
-        h("td", { class: "num" }, P(100 * r.w)),
+        h("td", { class: "num" }, P(ofField(f, r.name))),
         h("td", { class: "num" }, h("b", {}, P(r.p, 0)), h("span", { class: "muted" }, ` ± ${(196 * r.se).toFixed(0)}`)),
         h("td", { class: "num" }, r.won + r.lost ? `${r.won}–${r.lost}` : ""),
         h("td", { class: "muted" }, known(r)),
@@ -384,17 +492,17 @@ async function gauntlet(rows, button) {
       const k = await api("/api/format-deck", { format: v.format, since: v.window.id, level: v.level, name: r.name });
       if (!k.stock) { none.push(short(r.name)); continue; }
       const st = k.stock;
-      out.push(`// ${short(r.name)}: ${P(100 * r.w)} of the field, ${r.n} matches to play\n// ${st.player}, ${st.event}, ${st.date}. ${st.url}\n${st.text}`);
+      out.push(`// ${short(r.name)}: ${P(ofField(S.field || baseField(), r.name))} of the field, ${r.n} matches to play\n// ${st.player}, ${st.event}, ${st.date}. ${st.url}\n${st.text}`);
     }
   } catch (e) { toast(e.message); return; } finally { button.disabled = false; }
   save(`${slug(v.format)}-gauntlet-${v.window.since}.txt`, out.join("\n\n"));
-  toast(`Saved ${out.length} lists in one file.${none.length ? ` No full list on file for ${none.join(", ")}.` : ""}`);
+  toast(`Saved ${out.length} lists in one file.${none.length ? ` No full list on file for ${none.join(", ")}.` : ""}`, out.length > 0);
 }
-function logSheet(rows) {
+function logSheet(mine, rows) {
   const v = S.view, head = ["match", "opponent", "on the play in game 1", "game 1", "game 2", "game 3", "match result", "card that decided it", "sideboard notes"];
   const out = rows.flatMap(r => Array.from({ length: r.n }, () => r.name)).map((name, i) => [i + 1, short(name), i % 2 ? "them" : "you", "", "", "", "", "", ""]);
-  save(`${slug(S.mine)}-log-${v.window.since}.csv`, csvText([head, ...out]), "text/csv");
-  toast(`Saved a sheet with a row for each of the ${out.length} matches.`);
+  save(`${slug(mine)}-log-${v.window.since}.csv`, csvText([head, ...out]), "text/csv");
+  toast(`Saved a sheet with a row for each of the ${out.length} matches.`, true);
 }
 
 // ------------------------------------------------------------------------------------------ events
@@ -420,7 +528,9 @@ async function openDeck(name) {
     h("div", { class: "muted" }, `${P(d.share)} of ${v.share_from}` + (d.rate !== null ? `, ${d.wins}–${d.losses}, estimate ${P(d.est)}` : ""))),
     h("button", { type: "button", onclick: closeDeck, "aria-label": "Close" }, "Close"));
   const body = h("div", {}, h("p", { class: "muted" }, "Reading its lists…"));
-  const lab = h("p", {}, h("a", { href: `index.html?format=${encodeURIComponent(v.format)}&vs=${encodeURIComponent(name)}` }, "Play against it in Matchup Lab"));
+  const lab = h("p", { class: "links" }, h("a", { href: `index.html?format=${encodeURIComponent(v.format)}&vs=${encodeURIComponent(name)}` }, "Play against it in Matchup Lab"),
+    name === yourDeck() ? h("span", { class: "muted" }, "Your deck") : d.vague ? null : link("Make it your deck", () => { closeDeck(); setDeck(name); tab("prep"); }));
+  if (box.classList.contains("hidden")) openDeck.from = document.activeElement;  // and the keyboard goes back there after
   box.replaceChildren(head, lab, body);
   box.classList.remove("hidden");
   $("button", box).focus();
@@ -429,16 +539,18 @@ async function openDeck(name) {
   catch (e) { if (mine === openDeck.n) body.replaceChildren(h("p", { class: "muted" }, e.message)); return; }
   if (mine !== openDeck.n) return;
   const cards = list => h("div", { class: "cards" }, list.map(c => h("div", { class: c.share < 80 ? "flex" : "" },
-    h("span", { class: "q" }, Number.isInteger(c.copies) ? c.copies : c.copies.toFixed(1)), h("span", {}, short(c.card)), h("span", { class: "p" }, `${c.share}%`))));
+    h("span", { class: "q" }, Number.isInteger(c.copies) ? c.copies : c.copies.toFixed(1)), cardRef(c.card), h("span", { class: "p" }, `${c.share}%`))));
   const st = k.stock, twins = (v.alike || []).filter(x => x.includes(name)).map(([q, a, b]) => `${short(a === name ? b : a)} (${q}%)`);
   const mus = Object.entries(v.grid[name] || {}).filter(([b, c]) => b !== name && c[0] + c[1] >= 5).sort((a, b) => b[1][0] + b[1][1] - a[1][0] - a[1][1]).slice(0, 12);
   fill(body,
     halves(d).includes(",") ? h("p", { class: "muted" }, `${halves(d)}.`) : null,
     twins.length ? h("p", { class: "muted" }, `Its lists are nearly the same cards as ${twins.join(" and ")}: possibly one deck under two names.`) : null,
-    st ? h("h3", {}, "The list to test against") : null,
-    st ? h("p", { class: "sub" }, `${st.of > 1 ? `Of ${N(st.of)} full lists, the one most like the rest. ` : ""}`, h("a", { href: st.url, target: "_blank", rel: "noopener" }, st.player || "The list"), `, ${st.event}, ${st.date}.`) : null,
-    st ? h("div", { class: "acts" }, h("button", { type: "button", onclick: () => copyText(st.text, st.mtgo === st.text ? "Copied. It pastes into Moxfield, MTGO, Arena and Matchup Lab." : "Copied, with the names cards have on paper. It pastes into Moxfield and Matchup Lab.") }, "Copy the list"),
-      st.mtgo !== st.text ? h("button", { type: "button", title: "MTGO sells the Spider-Man cards under other names", onclick: () => copyText(st.mtgo, "Copied, with MTGO's names for the Spider-Man cards.") }, "Copy for MTGO") : null,
+    buildsOf(d, k.builds || []),
+    d.made ? nameOf(d) : null,
+    st ? h("h3", {}, k.builds && k.builds.length ? "The list closest to all of them" : "The list to test against") : null,
+    st ? h("p", { class: "sub" }, `${st.of > 1 ? `Of ${N(st.of)} full lists since ${v.window.since}, the one most like the rest. ` : ""}`, h("a", { href: st.url, target: "_blank", rel: "noopener" }, st.player || "The list"), `, ${st.event}, ${st.date}.`) : null,
+    st ? h("div", { class: "acts" }, h("button", { type: "button", onclick: () => copyList(st) }, "Copy the list"),
+      st.mtgo !== st.text ? h("button", { type: "button", title: "MTGO sells the Spider-Man cards under other names", onclick: () => copyList(st, true) }, "Copy for MTGO") : null,
       h("button", { type: "button", onclick: () => save(`${slug(short(name))}.txt`, st.text) }, "Download")) : null,
     mus.length ? h("h3", {}, "Its most-played matchups") : null,
     mus.length ? h("table", { class: "fmt-t" }, h("tbody", {}, mus.map(([b, c]) => h("tr", { onclick: () => openDeck(b) }, h("td", {}, h("button", { type: "button", class: "name" }, short(b))),
@@ -448,14 +560,21 @@ async function openDeck(name) {
     k.main.length ? cards(k.main) : null,
     k.side.length ? h("h3", {}, "Sideboard") : null, k.side.length ? cards(k.side) : null,
     k.best.length ? h("h3", {}, "Best finishes") : null,
-    k.best.length ? h("ul", {}, k.best.slice(0, 12).map(b => h("li", {}, h("a", { href: b.url, target: "_blank", rel: "noopener" }, b.rank ? `${b.rank}${b.of ? ` of ${N(b.of)}` : ""}` : "List"),
-      ` ${b.player}`, h("span", { class: "muted" }, `, ${b.event}, ${b.date}${b.record ? `, ${b.record}` : ""}`)))) : null);
+    k.best.length ? h("ul", {}, k.best.slice(0, 12).map(b => h("li", {}, h("a", { href: b.url, target: "_blank", rel: "noopener" }, b.place ? `${placed(b.place)}${b.of ? ` of ${N(b.of)}` : ""}` : b.record ? b.record.replace("-", "–") : "List"),
+      ` ${b.player}`, h("span", { class: "muted" }, `, ${b.event}, ${b.date}${b.record && b.place ? `, ${b.record.replace(/-/g, "–")}` : ""}`)))) : null,
+    v.builds && !d.made ? nameOf(d) : null);
 }
+const copyList = (st, mtgo = false) => (mtgo ? copyText(st.mtgo, "Copied, with MTGO's names for the Spider-Man cards.")
+  : copyText(st.text, st.mtgo === st.text ? "Copied. It pastes into Moxfield, MTGO, Arena and Matchup Lab." : "Copied, with the names cards have on paper. It pastes into Moxfield and Matchup Lab."));
 async function copyText(text, done) {
-  try { await navigator.clipboard.writeText(text); toast(done); }
+  try { await navigator.clipboard.writeText(text); toast(done, true); }
   catch (e) { toast("The browser wouldn't copy it. Use Download instead."); }
 }
-function closeDeck() { openDeck.n = (openDeck.n || 0) + 1; $("#drawer").classList.add("hidden"); }
+function closeDeck() {
+  const box = $("#drawer"), had = box.contains(document.activeElement);
+  openDeck.n = (openDeck.n || 0) + 1; box.classList.add("hidden");
+  if (had && openDeck.from && openDeck.from.isConnected) openDeck.from.focus({ preventScroll: true });
+}
 
 // ------------------------------------------------------------------------------------------ export
 function exportCsv() {
@@ -463,11 +582,11 @@ function exportCsv() {
   if (!v) return;
   const name = kind => `${slug(v.format)}_${kind}_${v.window.since}.csv`;
   const keys = ["name", "players", "lists", "share", "share_lo", "share_hi", "wins", "losses", "draws", "mirrors", "rate", "lo", "hi", "est", "good", "cuts", "cut_of", "now", "move"];
-  const halfs = d => [...d.paper, ...d.mtgo];
-  save(name("decks"), csvText([[...keys, "paper_wins", "paper_losses", "mtgo_wins", "mtgo_losses"], ...v.decks.map(d => [...keys.map(k => d[k]), ...halfs(d)])]), "text/csv");
+  const halfs = d => [...d.paper, ...d.mtgo, ...(d.late || ["", ""])];
+  save(name("decks"), csvText([[...keys, "paper_wins", "paper_losses", "mtgo_wins", "mtgo_losses", "recent_wins", "recent_losses"], ...v.decks.map(d => [...keys.map(k => d[k]), ...halfs(d)])]), "text/csv");
   setTimeout(() => save(name("matchups"), csvText([["deck", "opponent", "wins", "losses", "estimate", "standard_error"],
     ...Object.entries(v.grid).flatMap(([a, row]) => Object.entries(row).filter(([b]) => b !== a).map(([b, c]) => [a, b, ...c]))]), "text/csv"), 400);
-  toast("Saved two files: decks and matchups.");
+  toast("Saved two files: decks and matchups.", true);
 }
 
 boot();

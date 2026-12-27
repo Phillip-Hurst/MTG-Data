@@ -4,10 +4,12 @@ apply_corrections.py — read deck-label decisions back out of Obsidian.
 
 The loop
 --------
-1. build_refs_from_melee.py writes "[C] Mislabeled Decks YYYY-MM-DD.md" with a
-   `Decision:` line under each flagged deck, pre-filled with the card match.
-2. You edit those lines in Obsidian. Leave it to accept, change it to override,
-   blank it or write `skip` to defer.
+1. `build-refs-from-melee --mislabels` writes "[C] Mislabeled Decks YYYY-MM-DD.md"
+   with an empty `Decision:` line under each flagged deck. Until 4.2.0 every scrape
+   wrote one, with the line filled in: an untouched note read as a ruling on every
+   deck in it.
+2. You type a name on the lines you want to rule on, in Obsidian. A blank one, or
+   `skip`, rules on nothing.
 3. This script reads every review note, records each decision in
    archetype_overrides.json keyed by decklist URL, and applies them to
    melee_deck_cache.json and mtgo_classifications.json.
@@ -54,7 +56,7 @@ ENTRY_RE = re.compile(
 URL_RE = re.compile(r"^URL:\s*(?P<url>\S+)", re.MULTILINE)
 MELEE_LABEL_RE = re.compile(r"^Melee label\s*:\s*\*\*(?P<arch>[^*]+)\*\*", re.MULTILINE)
 CARD_MATCH_RE = re.compile(r"^Card match\s*:\s*\*\*(?P<arch>[^*]+)\*\*", re.MULTILINE)
-DECISION_RE = re.compile(r"^Decision:\s*(?P<decision>.*?)\s*$", re.MULTILINE)
+DECISION_RE = re.compile(r"^Decision:[ \t]*(?P<decision>.*?)[ \t]*$", re.MULTILINE)  # a blank one must stay blank
 
 SKIP_WORDS = {"", "skip", "tbd", "?", "unsure", "n/a", "-", "todo"}
 

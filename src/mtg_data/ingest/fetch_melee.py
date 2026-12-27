@@ -373,7 +373,11 @@ def main():
             sys.exit(code)
         print(f"\nDone. Combined data is in melee_{fmt.lower()}_all_pairings.csv "
               f"(in {env['MTG_DATA_DIR']}).")
-    event_index.note_status(data_dir, "melee.gg", True, f"{len(results)} event(s) listed, {len(ids)} new", len(ids))
+    # Being listed isn't having results: two of the four on 2026-12-26 had only taken sign-ups, and each run called
+    # them new.
+    came = sum(bool(glob.glob(os.path.join(data_dir, f"melee_{fmt.lower()}_{tid}_pairings*.csv"))) for tid in ids)
+    empty = f", {len(ids) - came} with no rounds on melee.gg" if came < len(ids) else ""
+    event_index.note_status(data_dir, "melee.gg", True, f"{len(results)} event(s) listed, {came} new{empty}", came)
     if not glob.glob(os.path.join(data_dir, f"melee_{fmt.lower()}_*_pairings*.csv")):
         return  # nothing scraped, now or before: nothing to judge
 

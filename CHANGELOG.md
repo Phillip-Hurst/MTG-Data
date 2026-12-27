@@ -1,5 +1,126 @@
 # Changelog
 
+## 4.2.0 - 2026-12-27
+
+The page opens on your deck now. Pick what you're playing, or paste your list, and the Prep
+tab has what you need to know before an event. It remembers both.
+
+And the review queue is gone. It had 1,429 decks in it, waiting for someone to name them by
+hand. That's an evening you could've spent learning your deck. The tool names them for you,
+and asks a question only when your answer would change what you prepare for.
+
+### The Prep tab
+
+- **The field you'll meet.** Your matchup against each deck, its range, and what it's worth to
+  you: how much it adds to or takes from 50%, given how often you'll see it. The costliest
+  matchup is on top, and nothing's green or red until the results are sure of it.
+- **Your list beside the others.** The staples you don't have, the cards few people play, and
+  where your numbers differ. If your deck has two builds, you're compared with the one
+  you're on.
+- **What its pilots are changing.** A card that went away and came back says so. No More Lies
+  fell from 92% of Azorius Momo's sideboards to 46% over 2 weeks, and it was at 61% in the
+  second of them.
+- **Newest good results,** each with what it changed from the consensus list.
+- **What's moved in the format,** decks and cards. A move that could easily be luck stays off it.
+
+`python mtg.py prep` prints the same thing. Give it `--deck` or `--list`.
+
+### The tool names the decks
+
+- **A list takes the name of the lists it's closest to.** mtgtop8's editors sort decks by
+  hand, and `fetch-named-lists` now collects those lists to compare against. When 4 of the
+  5 closest agree, that's the name. Otherwise it's marked as a best guess.
+- **A deck nobody has named gets a working name:** its colors and the card that makes it
+  different, like "Grixis (Ashling, Rekindled)".
+- **A name can't claim a color the deck doesn't play.** A mono-green list won't get filed
+  as Selesnya because the other 54 cards match.
+- **The page says how often it's right,** measured against names people gave: 94%, and it can't
+  name 11% of those lists.
+
+### A second check on every name
+
+Every site called Dimir Uldaros "Dimir Control", and 126 lists ended up under the wrong
+deck. So the cards get a say.
+
+- **Two decks under one name get separated.** If one group shares less than half its cards
+  with the rest, it gets its own row and its own record.
+- **Two names for one deck get combined.** Selesnya Michelangelo and Selesnya Aggro are the
+  same cards under two sites' names, so they're one row now.
+- **A paper list goes with its cards when they clearly belong to another deck.** Names at paper
+  events are typed by hand. Six players on Izzet Mission were down as something else.
+- **In between, you decide.** The Format page asks at most 3 questions, and only when the
+  answer moves a deck by a point or more. One click settles every list like it, now and
+  in later scrapes. Skip it, and the guess stands.
+
+If a name's wrong, open the deck and rename it. Undo is right there. `deck-rule` does the
+same from the command line. Rules live in `config/archetype_rules.json`, and the Format page,
+the reports, Matchup Lab and the simulator all follow them.
+
+### Five rulings
+
+- A Dimir list with Uldaros Theorix and Superior Spider-Man is Dimir Uldaros. Dimir Control
+  never plays Superior Spider-Man.
+- Selesnya with Icetill Explorer and Earthbender Ascension is Selesnya Landfall.
+- Red Deck Wins with Lightning Strike and Impractical Joke is Red Burn.
+- UR Aggro was two decks. The one with Hired Claw and Colorstorm Stallion is Izzet Aggro, and
+  the one with Tiger-Seal and Seasoned Cryomancer is Izzet Draw 2. They share 26% of their
+  cards.
+
+### Better everywhere
+
+- **The last 2 weeks' record sits beside the whole era's.** Four-Color Control is 214-174 since
+  November and 49-60 lately. You want to know both.
+- **A deck's rise or fall is in color only when it's more than luck would do.**
+- **Hover over a card's name to see the card.**
+- **Changing the window or the results you read takes a fraction of a second.** It was 4 to 7.
+  The field you set in What to play stays set while you do it.
+- **Renaming a deck to one it's nothing like gets a question first.** You'd be adding two
+  decks' records together.
+- **More lists paste cleanly,** in Matchup Lab too. MTGO's own export marks the sideboard with a
+  blank line, and that used to read as a 75-card maindeck. Now it's a sideboard, even if your
+  count's a card out. Collector numbers, Moxfield tags, `SB:` lines, `Fire/Ice` and missing
+  accents all work. If a line can't be read, the page tells you which one.
+
+### Fixed: the scrapers
+
+- **Three MTGO Challenges counted twice.** mtgo.com lists a Challenge under the day it was
+  posted, then moves it to the day it was played, and we read it as another event. That was 88
+  lists and 63 matches of this era. `data-check` looks for it now.
+- **20 Standard lists counted twice.** mtgtop8 put one 48-player Challenge up on two pages, and
+  spelled Kíli without the accent, so its copies didn't match MTGO's. Boros Dwarves looked
+  like 3.1% of the last 2 weeks. It's 2.2%.
+- **Every sideboard from mtgtop8 was thrown away.** The site has them and our reader dropped
+  them, so the Cards tab counted those decks as boarding nothing. That was 83 of the last 2
+  weeks' 672 Standard lists.
+- **MTGO leagues came up short.** A league's page keeps growing after its day, and we read it
+  once. The one for December 7 had 8 lists that afternoon and has 10 now. It's read again
+  until 2 days have passed.
+- **mtgo.com's pages come and go.** A refresh goes back near the end for the ones that wouldn't
+  load, and stops asking what was on in a month that's over.
+- **A site that's down or half up can't take away what's on file.**
+- **A refresh on a PC without the melee.gg browser skipped a naming step,** and called the
+  Izzet Mission deck Izzet Control. It runs everywhere now, and finds the browser tools if a
+  second Python on the PC has them.
+- **A second refresh on the same day didn't update that day's snapshot.** Now the last one
+  counts. One you labelled yourself stays.
+
+### Fixed: the page and the reports
+
+- **Opening the mislabel note could've cost you 232 rulings.** Every line came filled in, so
+  running `apply-corrections` on a note you hadn't read would've approved all of them. A
+  line you cleared was read as "---". Both notes are optional now, and their lines start
+  empty.
+- **859 players was 859 entries by 555 players.** The page says both.
+- **Playing a league and a Challenge on the same day counted one list twice.**
+- **A mirror between two decks that shared a name threw the result away.** Once the names
+  are separated, the match counts.
+- **Decks from this set are only compared to this set's references.** 147 of the 163 on file
+  were from older ones.
+- **A 5-0 showed up as "7".** That was its line on MTGO's page. Leagues don't have places.
+- **One list of nothing but basics could crash the page.**
+- **Lukáš is spelled Lukáš now.** mtgtop8's accented names were losing letters.
+- **Closing your laptop could stop the page's server,** and you'd open it to a dead tab.
+
 ## 4.1.0 - 2026-12-24
 
 The Format page said Jund Sacrifice was the deck to beat. The weekly note said Boros

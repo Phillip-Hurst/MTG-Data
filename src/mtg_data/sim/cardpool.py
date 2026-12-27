@@ -13,7 +13,6 @@ import json
 import os
 import re
 import time
-import unicodedata
 import urllib.request
 
 from mtg_data.core import cardnames
@@ -36,9 +35,7 @@ BASICS = {
 }
 
 
-def norm(name):
-    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
-    return re.sub(r"\s+", " ", s).strip().lower()
+norm = cardnames.plain
 
 
 def load_atomic(data_dir, refresh=False):
@@ -89,19 +86,54 @@ class Index:
         return {k: self.atomic[k] for k in keys if k in self.atomic}
 
 
-_LINE = re.compile(r"^\s*(\d+)x?\s+(.+?)\s*(?:\(\w+\)\s*[\w-]*)?\s*(?:\*F\*|\*E\*)?\s*$")
+# Three digits of copies at most: "999999999 Island" was read, and filled the memory with Islands.
+# After the name come the set, the collector number ("(SLD) 1★"), a foil mark and Moxfield's #tags, in that order.
+_LINE = re.compile(
+    r"^\s*(\d{1,3})x?\s+(?:\[\w+(?:[:#]\w+)?\]\s*)?(.+?)\s*(?:<[^>]*>\s*)?(?:[(\[]\w+[)\]]\s*[^\s#*\[]*)?\s*(?:\*\w+\*\s*)*(?:\s#.*)?$"
+)
+_SB = re.compile(r"^SB:\s*", re.I)
 _HEADERS = {
     "commander": "commander",
     "commanders": "commander",
     "deck": "main",
     "main": "main",
     "mainboard": "main",
+    "main deck": "main",
+    "maindeck": "main",
     "sideboard": "side",
-    "companion": "side",
+    "side": "side",
+    "sb": "side",
+    "companion": "companion",
     "maybeboard": "maybe",
     "considering": "maybe",
     "tokens": "maybe",
 }
+
+# "Creatures (24)" over a block of cards says what they are, and the section goes on.
+_KINDS = re.compile(
+    r"(creature|instant|sorcer|artifact|enchantment|planeswalker|land|battle|spell|other|non-?creature)\w*( spells?)?",
+    re.I,
+)
+
+
+_SIDEBOARD = re.compile(r"side ?board[\s:(\[-]*\d*\s*(cards?)?[\s:)\]]*")  # and "Sideboard notes: ..." is a note
+
+
+def _card(line):
+    """The match for a card's line, or None. Nothing longer than a card's name and printing gets as far as the pattern:
+    a line padded with 1,200 spaces held the page up for 25 seconds."""
+    line = " ".join(line.split())
+    return _LINE.match(line) if len(line) <= 250 else None
+
+
+def _heading(line):
+    """(what a line opens, or "" for a heading that opens nothing, or None when it isn't one)."""
+    bare = re.sub(r"\s*[(\[]\d+[)\]]\s*$", "", line.lstrip("/# ").rstrip(": ")).rstrip(": ").lower()
+    if bare in _HEADERS:
+        return _HEADERS[bare]
+    if _SIDEBOARD.fullmatch(bare):
+        return "side"
+    return "" if _KINDS.fullmatch(bare) else None
 
 
 def plain(text):
@@ -139,32 +171,42 @@ def parse_decklist(text):
     block = []
     for raw in plain(text).splitlines():
         line = raw.strip()
-        head = line.rstrip(":").lower()
-        if not line:
+        head = _heading(line) if line else None
+        if head == "":
+            continue
+        if not line or head:
             if block:
                 out["blocks"].append(block)
-                block = []
+                if section in ("commander", "companion"):
+                    section = "main"  # one card, a blank line, then the deck
+            block = []
+            section = head or section
             continue
-        if head in _HEADERS:
-            section = _HEADERS[head]
-            if block:
-                out["blocks"].append(block)
-                block = []
-            continue
-        if head.startswith("sideboard"):
-            section = "side"
-            continue
-        m = _LINE.match(line)
+        sb = _SB.match(line)  # "SB: 2 Negate", the way older exports mark a sideboard
+        m = _card(line[sb.end() :] if sb else line)
         if not m:
             continue
-        n, name = int(m.group(1)), m.group(2).strip()
-        block.append((section, name, n))
-        if section == "commander":
+        n, name, where = int(m.group(1)), m.group(2).strip(), "side" if sb or section == "companion" else section
+        block.append((where, name, n))
+        if where == "commander":
             out["commander"].append(name)
-        elif section in ("main", "side"):
-            out[section][name] = out[section].get(name, 0) + n
+        elif where in ("main", "side"):
+            out[where][name] = out[where].get(name, 0) + n
     if block:
         out["blocks"].append(block)
+    return out
+
+
+def unread(text):
+    """The lines of a pasted list that aren't a card, a heading or a note, as typed: likely cards nobody counted."""
+    out = []
+    for raw in plain(text).splitlines():
+        line = raw.strip()
+        if not line or _heading(line) is not None or line.lower().startswith(("//", "#", "about", "name ")):
+            continue  # Arena's export opens with "About" and "Name <deck>"
+        sb = _SB.match(line)
+        if not _card(line[sb.end() :] if sb else line):
+            out.append(line)
     return out
 
 
@@ -185,6 +227,30 @@ def split_trailing_commander(parsed, index):
         parsed["main"][name] -= 1
         if parsed["main"][name] <= 0:
             del parsed["main"][name]
+    return parsed
+
+
+def split_trailing_sideboard(parsed):
+    """MTGO's text export, and most lists copied off a page: the maindeck, a blank line, the sideboard, and nothing to
+    say so. For a format with sideboards: in the others the last card alone is the commander.
+
+    The blank line to split at is the one with 60 cards above it, or 80. When none has, the count is off by a card or
+    two and the nearest to 60 is it. A maindeck typed in blocks comes to 60 all together, and stays as it is."""
+    blocks, total = parsed["blocks"], sum(parsed["main"].values())
+    if parsed["side"] or len(blocks) < 2 or total <= 60 or any(sec != "main" for b in blocks for sec, _name, _k in b):
+        return parsed
+    sizes = [sum(k for _sec, _name, k in b) for b in blocks]
+    cuts = [(sum(sizes[:i]), i) for i in range(1, len(blocks)) if 1 <= sum(sizes[i:]) <= 17]
+    exact = [i for above, i in cuts if above in (60, 80)]
+    near = [(abs(above - 60), i) for above, i in cuts if abs(above - 60) <= 5] if total >= 66 and total != 80 else []
+    if not exact and not near:
+        return parsed
+    at = exact[0] if exact else min(near)[1]
+    parsed["main"], parsed["side"] = {}, {}
+    for i, b in enumerate(blocks):
+        board = parsed["main" if i < at else "side"]
+        for _sec, name, k in b:
+            board[name] = board.get(name, 0) + k
     return parsed
 
 

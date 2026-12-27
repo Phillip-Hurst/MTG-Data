@@ -107,7 +107,7 @@ USER_AGENT = (
 
 
 def fetch(url, timeout=20):
-    """GET a URL, return decoded text or None. mtgtop8 serves ISO-8859-1."""
+    """GET a URL, return decoded text or None. mtgtop8 says ISO-8859-1 and serves Windows-1252."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -115,7 +115,7 @@ def fetch(url, timeout=20):
     except Exception as e:
         print(f"  fetch failed: {url}\n    {e}")
         return None
-    for enc in ("utf-8", "iso-8859-1"):
+    for enc in ("utf-8", "cp1252", "iso-8859-1"):
         try:
             return raw.decode(enc)
         except UnicodeDecodeError:
@@ -234,15 +234,17 @@ def parse_archetype_decks(html):
 
 
 def parse_decklist(text, keep_commanders=False):
-    """Parse the mtgo plaintext export into {mainboard: {card: count}}.
+    """Parse the mtgo plaintext export into {mainboard: {card: count}, sideboard: the same}.
 
     Lines are 'COUNT Cardname' until a 'Sideboard' line. DFC names arrive as
     'Front/Back'; front-face them so keys match MTGO-sourced refs (which use
     'Front // Back', front-faced the same way downstream).
 
     keep_commanders: in a commander export the "Sideboard" section is the
-    command zone. Return it as {"commanders": [...]} alongside the mainboard."""
-    mainboard = {}
+    command zone. Return it as {"commanders": [...]} alongside the mainboard.
+
+    Until 4.2.0 the sideboard was read and thrown away, and the tools took mtgtop8 for a site that doesn't have them."""
+    mainboard, sideboard = {}, {}
     commanders = []
     in_side = False
     for line in text.splitlines():
@@ -253,21 +255,23 @@ def parse_decklist(text, keep_commanders=False):
             in_side = True
             continue
         m = re.match(r"(\d+)\s+(.*)", line)
-        if in_side:
-            if keep_commanders and m:
-                commanders.append(m.group(2).strip())
-            continue
         if not m:
+            continue
+        if in_side and keep_commanders:
+            commanders.append(m.group(2).strip())
             continue
         count = int(m.group(1))
         name = m.group(2).strip()
         # Normalize single-slash DFC to the front face and collapse to the
         # ' // ' form build_ref_from_decks expects.
         name = name.split("/")[0].strip()
-        mainboard[name] = mainboard.get(name, 0) + count
+        board = sideboard if in_side else mainboard
+        board[name] = board.get(name, 0) + count
     out = {"mainboard": mainboard}
     if keep_commanders:
         out["commanders"] = commanders
+    else:
+        out["sideboard"] = sideboard
     return out
 
 

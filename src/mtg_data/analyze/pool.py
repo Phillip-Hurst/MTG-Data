@@ -20,19 +20,26 @@ import bisect
 import collections
 import csv
 import datetime as dt
+import functools
 import glob
 import itertools
+import json
 import os
 import re
 from typing import NamedTuple
 
+from mtg_data.classify import card_rules, colours
 from mtg_data.core import cardnames, store
 from mtg_data.core import era as mtg_era
 from mtg_data.core import events as event_index
+from mtg_data.core.paths import CONFIG_DIR
 from mtg_data.core.stats import classify_row, normalize, only_colours, spelling
 
 LIKE = 0.75  # share of a list's nonbasic cards another must have before the two can be the same deck
 LIKE_OF, LIKE_AGREE = 5, 0.6  # look at this many of the closest lists, and need this share of them on one name
+SURE_OF = 4  # this many of those few on one name makes it a name; fewer makes it a guess, and the page says so
+SAME = 90  # %: two names whose lists share this many cards are one deck, and are counted as one
+TELLS = 0.5  # and so are two alike ones that no card separates: none is played by this much more of one than of the other
 LIKE_MOST = 0.35  # when those few disagree: the share of every list that close that one name needs
 BASICS = {"Plains", "Island", "Swamp", "Mountain", "Forest", "Wastes"}
 RECENT = 14  # days: "now", as against everything since the window opened
@@ -64,6 +71,9 @@ class Decklist(NamedTuple):
     event_url: str = ""
     of: int | None = None  # how many played the event
     likeness: bool = False  # named after the closest named list rather than by an editor, an organizer or the classifier
+    sure: bool = True  # by likeness, SURE_OF of the closest LIKE_OF agreed; otherwise the name is a best guess
+    votes: tuple = ()  # what those few are called
+    ours: bool = False  # the classifier's name: read from the cards, so it's no check on a name read from the cards
 
 
 class Pool(NamedTuple):
@@ -77,7 +87,12 @@ class Pool(NamedTuple):
     undated: list  # melee.gg events on disk with no date
     source: str  # which of SOURCES the results are from
     alike: int  # lists named by likeness
-    agrees: int | None  # how often that method agrees with a name we do have, in %
+    agrees: tuple | None  # that method on the lists other people named: % it gives the same name, and % it names at all
+    working: dict = {}  # names this module gave: name -> dict(was, plays). was: the name it was filed under, or None
+    rules: card_rules.Rules | None = None  # what's been settled about which deck is which
+    eras: tuple = ()  # the dates each era starts on
+    cards: dict = {}  # what the format's cards are, where that's on file
+    merged: dict = {}  # name -> the name it's counted under, because the two are one deck by their cards
 
 
 def level_of(name, players):
@@ -93,9 +108,40 @@ def front(card):
     return card.split(" // ")[0].strip()
 
 
-def load(data_dir, fmt, since, until=None, source="all"):
+def _named(data_dir, fmt, early, late, eras, commander):
+    """Every paper result and published list from early to late, each under its deck's name, before a window is cut from them.
+    It's where nearly all the time goes, and it's the same for every window in an era."""
+    attrs = {} if commander else _attributes(data_dir, fmt)
+    matches, entries, events, notes, undated = _melee(data_dir, fmt, early, late, attrs)
+    cache = _read(os.path.join(data_dir, "melee_deck_cache.json"), {}, notes)
+    for (tid, who), e in entries.items():
+        e["deck"] = e.pop("decks").most_common(1)[0][0] if e["decks"] else None  # the name most of their rounds carry
+        got = cache.get(e["url"]) or {}
+        e["main"], e["side"] = cardnames.board(got.get("mainboard")), cardnames.board(got.get("sideboard"))
+        e["event"], e["player"] = events[tid]["name"], who
+    rules = card_rules.Rules(data_dir)
+    published = _published_lists(data_dir, early, late, commander, notes, rules)
+    paper = [
+        Decklist(e["deck"], e["date"], e["event"], str(e.get("rank") or ""), who, e["url"], e["main"], e["side"], "melee",
+                 events[tid]["url"] if tid in events else "")
+        for (tid, who), e in entries.items() if e["main"]
+    ]  # fmt: skip
+    lists, agrees, working, merged = _one_name_a_card(published + paper, entries), None, {}, {}
+    if not commander:
+        more = _named_elsewhere(data_dir, early, late, notes, rules)
+        lists, _named, agrees = by_likeness(lists, eras, more, rules, attrs)
+        lists, working = _working_names(lists, eras, attrs)
+        lists, apart, matches = _named_apart(lists, eras, attrs, rules, more, _ruled(data_dir), matches, entries)
+        working = {**working, **apart}
+        lists, matches, merged = _merged(lists, eras, rules, more, matches, entries)
+        lists, matches = _refiled(lists, eras, rules, attrs, _ruled(data_dir), matches, entries)
+    return Pool(_mirrors(matches), [], [], entries, events, lists, notes, undated, "all", 0, agrees, working, rules, tuple(eras), attrs, merged)
+
+
+def load(data_dir, fmt, since, until=None, source="all", memo=None):
     """The pool from since (YYYY-MM-DD) up to but not including until. source is one of SOURCES and says whose results to
-    read; the lists are always everyone's."""
+    read; the lists are always everyone's. memo: a dict to keep the named lists in between calls, for a reader who asks for one
+    window after another. It's the caller's to throw away when the files change."""
     commander = is_commander(fmt)
     # A list is named after the ones built from the same cards: its own era's, whatever window was asked for. With the
     # window's lists alone, a deck's MTGO record changed when a reader widened the window, because its lists' names did.
@@ -103,19 +149,12 @@ def load(data_dir, fmt, since, until=None, source="all"):
     eras = [] if commander else mtg_era.boundaries(fmt)
     early = max((d for d in eras if since and d <= since), default=since)
     late = min((d for d in eras if until and d >= until), default=until)
-    matches, entries, events, notes, undated = _melee(data_dir, fmt, early, late)
-    cache = _read(os.path.join(data_dir, "melee_deck_cache.json"), {}, notes)
-    for (tid, who), e in entries.items():
-        e["deck"] = e.pop("decks").most_common(1)[0][0] if e["decks"] else None  # the name most of their rounds carry
-        got = cache.get(e["url"]) or {}
-        e["main"], e["side"] = cardnames.board(got.get("mainboard")), cardnames.board(got.get("sideboard"))
-        e["event"], e["player"] = events[tid]["name"], who
-    published = _published_lists(data_dir, early, late, commander, notes)
-    paper = [
-        Decklist(e["deck"], e["date"], e["event"], str(e.get("rank") or ""), who, e["url"], e["main"], e["side"], "melee")
-        for (_t, who), e in entries.items() if e["main"]
-    ]  # fmt: skip
-    lists, _named, agrees = (published + paper, 0, None) if commander else by_likeness(published + paper, eras)
+    memo, key = {} if memo is None else memo, (data_dir, fmt, early, late)
+    if key not in memo:
+        memo[key] = _named(data_dir, fmt, early, late, eras, commander)
+    kept = memo[key]
+    matches, events, notes = list(kept.matches), dict(kept.events), kept.notes.copy()
+    entries, lists = {k: dict(e) for k, e in kept.entries.items()}, kept.lists
     outside = {t for t, e in events.items() if not _within(e["date"], since, until)}
     if outside:
         notes["outside the window"] += len(outside)
@@ -141,11 +180,12 @@ def load(data_dir, fmt, since, until=None, source="all"):
         events = {t: e for t, e in events.items() if t not in gone}
         entries = {k: e for k, e in entries.items() if k[0] not in gone}
         matches = [m for m in matches if m[0] not in gone]
-    return _one_name_each(Pool(matches, bracket, records, entries, events, lists, notes, undated, source, alike, agrees))
+    return _one_name_each(kept._replace(matches=matches, bracket=bracket, records=records, entries=entries, events=events, lists=lists,
+                                        notes=notes, source=source, alike=alike))  # fmt: skip
 
 
 def now(pool):
-    """What's been played in the last two weeks: {since, n, of, share: {deck: %}, was: the same for the weeks before, or None}.
+    """What's been played in the last two weeks: {since, n, before, of, share: {deck: %}, was: the same for the weeks before, or None}.
     Of players if enough whole fields are that recent, else of published lists; None when there aren't enough of those. The first weeks of a
     set can hold most of its results: on 2026-12-23 the top deck by share of paper players was one the World Championship
     had been full of six weeks earlier, and 0.6% of that fortnight's lists."""
@@ -160,7 +200,7 @@ def now(pool):
         late, early = (collections.Counter(n for d, n in got if (d >= since) is side) for side in (True, False))
         n, before = sum(late.values()), sum(early.values())
         if n >= (ENOUGH_PLAYERS if of == "players" else ENOUGH):
-            return dict(since=since, n=n, of=of, share={d: 100 * k / n for d, k in late.items()},
+            return dict(since=since, n=n, before=before, of=of, share={d: 100 * k / n for d, k in late.items()},
                         was={d: 100 * k / before for d, k in early.items()} if before >= ENOUGH else None)  # fmt: skip
     return None
 
@@ -180,18 +220,128 @@ def _one_name_each(pool):
     for m in pool.matches + pool.bracket:
         names.update((m[3], m[5]))
     names.pop(None, None)
-    one = {n: new for n, new in one_spelling(names).items() if n != new}
+    settled = pool.rules.one_name if pool.rules else lambda n: n
+    one = {n: settled(new) for n, new in one_spelling(names).items() if n != settled(new)}
     if not one:
         return pool
     for e in pool.entries.values():
         e["deck"] = one.get(e["deck"], e["deck"])
 
     def fix(rows):
-        return [(*m[:3], one.get(m[3], m[3]), m[4], one.get(m[5], m[5]), m[6]) for m in rows]
+        return _mirrors([(*m[:3], one.get(m[3], m[3]), m[4], one.get(m[5], m[5]), m[6]) for m in rows])
 
     return pool._replace(
         matches=fix(pool.matches), bracket=fix(pool.bracket), records=[(*r[:2], one.get(r[2], r[2]), *r[3:]) for r in pool.records],
         lists=[x._replace(name=one[x.name]) if x.name in one else x for x in pool.lists])  # fmt: skip
+
+
+def one_deck(lists, rules=None, more=()):
+    """{name: the one it's counted under} for names that are one deck: their lists are as alike as either one's own, and SAME
+    the same cards or without a single card that tells them apart. A person who says they're two decks is right.
+
+    melee.gg calls it Selesnya Michelangelo and mtgtop8 has come to call it Selesnya Aggro. While both were counted, 56 lists
+    changed sides in one refresh on 2026-12-26 and took their records with them. The name kept is one from
+    config/archetype_names.json before any other, then the one more people gave: neither moves with the next few lists."""
+    by = collections.defaultdict(list)
+    for x in lists:
+        if x.name and x.main:
+            by[x.name].append(x)
+    given = collections.Counter(x.name for x in [*lists, *more] if x.name and not x.likeness)
+
+    def rank(n):
+        return n in known_names(), given[n], len(by[n]), n
+
+    out = {}
+    for q, a, b in lookalikes(lists):  # the closest first
+        a, b = out.get(a, a), out.get(b, b)
+        if a == b or rules and rules.differ(a, b) or q < SAME and _told_apart(by[a], by[b]) > TELLS:
+            continue
+        a, b = sorted((a, b), key=rank, reverse=True)
+        out = {k: a if v == b else v for k, v in out.items()} | {b: a}
+    return out
+
+
+def _told_apart(a, b):
+    """How far apart two decks are on the card that separates them best, as a share of lists playing it."""
+    one, two = ({c: k / len(rows) for c, k in _everywhere(rows).items() if c not in BASICS} for rows in (a, b))
+    return max((abs(one.get(c, 0) - two.get(c, 0)) for c in {*one, *two}), default=0)
+
+
+@functools.cache
+def known_names():
+    with open(os.path.join(CONFIG_DIR, "archetype_names.json"), encoding="utf-8") as fh:
+        return frozenset(json.load(fh)["names"])
+
+
+def _merged(lists, eras, rules, more, matches, entries):
+    """Two names for one deck (one_deck) brought under one, in the lists and the paper results. Each era by itself, and from
+    all its lists: a deck's name can't depend on the window a reader asks for. Returns (lists, matches, {name: its new one})."""
+    by = {}
+    for when in {bisect.bisect_right(eras, x.date) for x in lists}:
+        era = [[x for x in rows if bisect.bisect_right(eras, x.date) == when] for rows in (lists, more)]
+        by[when] = one_deck(era[0], rules, era[1])
+    if not any(by.values()):
+        return lists, matches, {}
+
+    def new(name, date):
+        return by.get(bisect.bisect_right(eras, date), {}).get(name, name)
+
+    for e in entries.values():
+        e["deck"] = new(e["deck"], e["date"])
+    def settle(x):  # two names for one deck split a vote that was never in doubt
+        name = new(x.name, x.date)
+        return x._replace(name=name, sure=x.sure or [new(v, x.date) for v in x.votes].count(name) >= SURE_OF)
+
+    return ([settle(x) for x in lists],
+            [(*m[:3], new(m[3], m[1]), m[4], new(m[5], m[1]), m[6]) for m in matches],
+            {b: a for _when, same in sorted(by.items()) for b, a in same.items()})  # fmt: skip
+
+
+STRAY, HOME = 0.55, 0.80  # of its cards: a list this unlike the rest of its deck and this like another one was filed wrong
+
+
+def _refiled(lists, eras, rules, attrs, ruled, matches, entries):
+    """A list that's under one deck's name and plays another's cards goes to the other. Names on paper events are typed by hand,
+    one player at a time: on 2026-12-26 three players on Izzet Mission were down as Izzet Control, and three on Temur Prowess as
+    Temur Aggro. builds.apart needs a group to see it, and one wrong name is no group. A person's ruling stands."""
+    groups = collections.defaultdict(lambda: [0, collections.Counter()])
+    cards = [tokens(x.main) if x.name and x.main and not only_colours(x.name) else None for x in lists]
+    when = [bisect.bisect_right(eras, x.date) for x in lists]
+    for x, c, w in zip(lists, cards, when, strict=True):
+        if c:
+            groups[w, x.name][0] += 1
+            groups[w, x.name][1].update(c)
+
+    def like(c, key, itself=0):
+        n, seen = groups[key]
+        return (sum(seen[t] for t in c) - itself * len(c)) / ((n - itself) * len(c)) if n > itself else 0
+
+    out, new = [], {}
+    for x, c, w in zip(lists, cards, when, strict=True):
+        if c and x.url.lower() not in ruled and groups[w, x.name][0] >= 2 and like(c, (w, x.name), 1) <= STRAY:
+            best = max(((like(c, k), k[1]) for k, (n, _seen) in groups.items() if k[0] == w and n >= 3 and k[1] != x.name), default=(0, None))
+            fits = colours.fits(best[1], x.main, x.side, attrs) or not colours.fits(x.name, x.main, x.side, attrs) if best[1] else False
+            if best[0] >= HOME and fits and rules.settle(best[1], x.main) == best[1]:
+                x = x._replace(name=best[1])
+                if x.site == "melee" and x.url:
+                    new[x.url.lower()] = best[1]
+        out.append(x)
+    return out, _renamed(new, matches, entries)
+
+
+def _renamed(new, matches, entries):
+    """The paper results with {a list's address: its deck} applied, in entries in place and in the matches returned."""
+    if not new:
+        return matches
+    now = {}
+    for k, e in entries.items():
+        if (e["url"] or "").lower() in new:
+            now[k] = e["deck"] = new[e["url"].lower()]
+    return [(*m[:3], now.get((m[0], m[2]), m[3]), m[4], now.get((m[0], m[4]), m[5]), m[6]) for m in matches]
+
+
+def _mirrors(matches):
+    return [(*m[:6], "mirror") if m[3] == m[5] else m for m in matches]
 
 
 def _within(date, since, until):
@@ -207,11 +357,38 @@ def field(pool, floor=60):
     return collections.Counter(x.name for x in countable(pool.lists) if x.name and x.site != "melee"), "lists"
 
 
+def league(x):
+    """Is a list from MTGO's 5-0 leagues? They have no standings: a place there is a line on a page. A shop's weekly league is
+    an event like any other."""
+    name = x.event.lower()
+    return "league" in name if x.site == "mtgo" else x.site == "mtgtop8" and name.startswith("mtgo") and "league" in name
+
+
 def countable(lists):
     """The lists a share can be a share of. MTGO picks which 5-0 league lists it prints, so that they differ, and how often
     a deck turns up among them says little: they're left out wherever there are enough others."""
-    rest = [x for x in lists if "league" not in x.event.lower()]
+    rest = [x for x in lists if not league(x)]
     return rest if len(rest) >= ENOUGH else lists
+
+
+def _one_name_a_card(lists, entries):
+    """The lists, and the paper players' in entries, with each card under one name (cardnames.one_accent)."""
+    names = {c for x in lists for b in (x.main, x.side) for c in b}
+    real = cardnames.one_accent(names)
+    if not real:
+        return lists
+
+    def fix(board):
+        if board.keys().isdisjoint(real):
+            return board
+        out = {}
+        for c, k in board.items():
+            out[real.get(c, c)] = out.get(real.get(c, c), 0) + k
+        return out
+
+    for e in entries.values():
+        e["main"], e["side"] = fix(e["main"]), fix(e["side"])
+    return [x._replace(main=fix(x.main), side=fix(x.side)) for x in lists]
 
 
 # ------------------------------------------------------------------------------------------------- melee.gg
@@ -249,7 +426,7 @@ def _read_csv(path, notes):
         return None
 
 
-def _melee(data_dir, fmt, since, until):
+def _melee(data_dir, fmt, since, until, attrs=None):
     """The melee.gg half: (matches, entries, events, notes, undated). Reads the per-event files with the validator's
     verdicts, and takes an event ruled out only for its date when the window asked for covers that date."""
     from mtg_data.classify import deck_labels
@@ -271,6 +448,7 @@ def _melee(data_dir, fmt, since, until):
     if not files:
         return matches, entries, events, notes, undated
     resolver = deck_labels.Resolver(data_dir)
+    resolver.attrs = attrs or {}
     for tid, path in files.items():
         v = verdicts.get(tid) or {}
         if v.get("verdict") in ce.DROP_VERDICTS and not v.get("by_date"):
@@ -289,7 +467,7 @@ def _melee(data_dir, fmt, since, until):
             continue
         rows = [r for r in rows if ce._keep_row(r, "pairings", v)]
         name = facts.get("name") or (rows[0].get("tournament_name") if rows else "") or tid
-        rows, _stats = deck_labels.resolve_pairing_decks(rows, resolver=resolver)
+        rows, _stats = deck_labels.resolve_pairing_decks(rows, resolver=resolver, date=date)
         played = 0
         for r in rows:
             for side in ("player1", "player2"):
@@ -302,7 +480,8 @@ def _melee(data_dir, fmt, since, until):
             c = classify_row(r)
             if c:
                 played += 1
-                matches.append((tid, date, r["player1"].strip(), c[0], r["player2"].strip(), c[1], c[2]))
+                how = _who_won(r) if c[2] == "mirror" else c[2]  # it may not be one, once the names are settled
+                matches.append((tid, date, r["player1"].strip(), c[0], r["player2"].strip(), c[1], how))
         events[tid] = dict(id=tid, name=name, date=date, players=facts.get("players"), matches=played,
                            level=level_of(name, facts.get("players")), whole=True,
                            url=f"https://melee.gg/Tournament/View/{tid}")  # fmt: skip
@@ -311,6 +490,11 @@ def _melee(data_dir, fmt, since, until):
     if not vpath:
         notes["never validated"] = len(events)
     return matches, entries, events, notes, undated
+
+
+def _who_won(row):
+    winner = (row.get("winner") or "").strip()
+    return "p1" if winner == row["player1"].strip() else "p2" if winner == row["player2"].strip() else "draw"
 
 
 def _finishes(rows, tid, entries):
@@ -333,64 +517,147 @@ def _finishes(rows, tid, entries):
 # ------------------------------------------------------------------------------------------------- published lists
 
 
-def _published_lists(data_dir, since, until, commander, notes):
+def _spelled(text):
+    """A name as it's spelled. mtgtop8 writes its pages in Windows-1252 and says they're ISO-8859-1, so until 4.2.0 Lukáš was
+    stored with a control character for the š."""
+    return re.sub("[\x80-\x9f]", lambda m: m.group().encode("latin-1").decode("cp1252", "ignore"), text or "")
+
+
+def _copies(events):
+    """{an mtgtop8 page: (site, address) of the event it's another page for}, from [(site, event)]. Nine in ten of its players
+    are in the other one, and most of them with the same cards: the same few people can play a league and a Challenge on one day.
+    mtgtop8 copies MTGO's events by hand and sometimes does one twice. A 48-player Challenge had two pages, and on one of them
+    the player who came fifth was first."""
+    days, out = collections.defaultdict(list), {}
+    for site, ev in events:
+        who = {_spelled(d.get("player")).strip().lower(): d.get("mainboard") or {} for d in ev.get("decks", [])}
+        who.pop("", None)
+        days[ev["date"]].append((site, ev.get("url") or "", ev.get("players"), who))
+    for rows in days.values():
+        for site, url, players, who in rows:
+            if site != "mtgtop8" or len(who) < 3:
+                continue
+            same = [(len(who.keys() & theirs.keys()), n == players, s, u, theirs) for s, u, n, theirs in rows
+                    if s == "mtgo" or s == site and n == players and len(theirs) == len(who) and _page(u) > _page(url)]  # fmt: skip
+            same = [x for x in same if x[0] >= 0.9 * len(who) and 2 * sum(_alike(who[p], x[4][p]) for p in who.keys() & x[4].keys()) >= x[0]]
+            if same:  # MTGO's own page before a second one of mtgtop8's, and of those the newest is the correction
+                _n, _players, s, u, _who = max(same, key=lambda x: (x[2] == "mtgo", *x[:2], _page(x[3]), x[3]))
+                out[url] = (s, u)
+    return out
+
+
+def _alike(a, b):
+    """Are two maindecks one list? Within a card or two, since one site types Kíli and the other Kili."""
+    a, b = (tokens({cardnames.plain(c): k for c, k in x.items()}) for x in (a, b))
+    return not a or not b or len(a & b) >= 0.95 * max(len(a), len(b))
+
+
+def _page(url):
+    m = re.search(r"e=(\d+)", url)
+    return int(m.group(1)) if m else 0
+
+
+def _published_lists(data_dir, since, until, commander, notes, rules=None):
     """MTGO's and mtgtop8's lists, one row each. mtgtop8 first: its editors name every deck, and it carries many of the
     MTGO events too. One player's list on one day at both sites is one list, under whichever name is better."""
-    classes = _trusted_classes(data_dir, notes)
+    classes, ruled = _trusted_classes(data_dir, notes)
+    rules = rules or card_rules.Rules()
     out, seen, top8 = [], set(), collections.defaultdict(list)
     paths = [("mtgtop8", p) for p in sorted(glob.glob(os.path.join(data_dir, "mtgtop8_*_events.json")))]
     paths += [("mtgo", p) for p in sorted(glob.glob(os.path.join(data_dir, "mtgo_*latest.json")))]
-    for site, path in paths:
-        for ev in _read(path, [], notes):
-            date = ev.get("date") or ""
-            if not re.fullmatch(r"\d{4}-\d\d-\d\d", date) or not _within(date, since, until):
+    events = [(site, ev) for site, path in paths for ev in _read(path, [], notes)
+              if re.fullmatch(r"\d{4}-\d\d-\d\d", ev.get("date") or "") and _within(ev["date"], since, until)]  # fmt: skip
+    copies = _copies(events)
+    for site, ev in events:
+        date = ev["date"]
+        if site == "mtgtop8" and copies.get(ev.get("url") or "", ("",))[0] == "mtgtop8":
+            continue
+        for d in map(cardnames.deck, ev.get("decks", [])):
+            url = d.get("url") or f"{ev.get('url')}&d={d.get('d_id')}"
+            # A player with two 5-0s in one league has two lists at one address: the same list twice is one, and a
+            # different one is another.
+            this = (url.lower(), frozenset((d.get("mainboard") or {}).items()))
+            if this in seen:
                 continue
-            for d in map(cardnames.deck, ev.get("decks", [])):
-                url = d.get("url") or f"{ev.get('url')}&d={d.get('d_id')}"
-                # A player with two 5-0s in one league has two lists at one address: the same list twice is one, and a
-                # different one is another.
-                this = (url.lower(), frozenset((d.get("mainboard") or {}).items()))
-                if this in seen:
-                    continue
-                seen.add(this)
-                if commander:
-                    cmds = d.get("commanders") or []
-                    name = " + ".join(sorted(cmds)) if cmds else None  # partners come in either order
-                else:
-                    name = classes.get(f"{ev.get('url')};{d.get('url')}".lower())
-                    if not name:  # mtgtop8 calls it a label
-                        name = next((n for n in (d.get("label"), d.get("deck")) if (n or "").lower() not in ("", "unknown")), None)
-                    name = normalize(name) if name else None
-                x = Decklist(name, date, ev.get("name") or "", str(d.get("place") or d.get("rank") or ""),
-                             d.get("player") or "", url, d.get("mainboard") or {}, d.get("sideboard") or {}, site,
-                             ev.get("url") or "", _number(ev.get("players")))  # fmt: skip
-                pilot = (date, x.player.strip().lower())
-                if site == "mtgtop8":
-                    if pilot[1]:
-                        top8[pilot].append(len(out))
-                elif top8.get(pilot):  # the MTGO copy stays: it has the record. mtgtop8's name serves when ours is missing.
-                    twin = out[top8[pilot][0]]
-                    out[top8[pilot].pop(0)] = None
+            seen.add(this)
+            ours = False
+            if commander:
+                cmds = d.get("commanders") or []
+                name = " + ".join(sorted(cmds)) if cmds else None  # partners come in either order
+            else:
+                key = f"{ev.get('url')};{d.get('url')}".lower()
+                name = classes.get(key)
+                ours = bool(name) and key not in ruled
+                if not name:  # mtgtop8 calls it a label
+                    name = next((n for n in (d.get("label"), d.get("deck")) if (n or "").lower() not in ("", "unknown")), None)
+                if name and key not in ruled:  # a person's word on one list is the last one
+                    name = rules.settle(normalize(name), d.get("mainboard"))
+            x = Decklist(name, date, _spelled(ev.get("name")), str(d.get("place") or d.get("rank") or ""),
+                         _spelled(d.get("player")), url, d.get("mainboard") or {}, d.get("sideboard") or {}, site,
+                         ev.get("url") or "", _number(ev.get("players")), ours=ours)  # fmt: skip
+            pilot = (date, x.player.strip().lower())
+            if site == "mtgtop8":
+                if pilot[1]:
+                    top8[pilot].append(len(out))
+            else:  # the MTGO copy stays: it has the record. mtgtop8's name serves when ours is missing.
+                i = _twin(x, top8.get(pilot, ()), out)
+                if i is not None:
+                    twin = out[i]
+                    out[i] = None
+                    top8[pilot].remove(i)
                     x = x._replace(name=x.name or twin.name, main=x.main or twin.main, side=x.side or twin.side)
-                out.append(x)
-    return [x for x in out if x is not None]
+            out.append(x)
+    return [x for x in out if x is not None and (x.site == "mtgo" or x.event_url not in copies)]
+
+
+def _twin(x, those, out):
+    """Which of a pilot's mtgtop8 lists from that day is this MTGO one, or None. The cards say: someone who plays a league
+    and a Challenge on one day has two lists, and until 4.2.0 the league's took the Challenge's twin and it counted twice."""
+    return next((i for i in those if _alike(x.main, out[i].main)), None)
+
+
+def _named_elsewhere(data_dir, since, until, notes, rules):
+    """[Decklist] from mtgtop8's archetype pages (ingest/fetch_named_lists.py): up to 20 recent lists for each deck, named by
+    its editors. They're here to name other lists by. They don't count toward any share: 20 of everything says nothing
+    about how much of anything there is."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(data_dir, "mtgtop8_*_named.json"))):
+        for d in _read(path, {}, notes).get("lists", {}).values():
+            if _within(d.get("date") or "", since, until) and d.get("mainboard") and (d.get("label") or ""):
+                main = cardnames.board(d["mainboard"])
+                name = rules.settle(normalize(d["label"]), main)
+                out.append(Decklist(name, d["date"], d.get("event") or "", "", d.get("player") or "", "", main, {}, "mtgtop8"))
+    return out
+
+
+def _attributes(data_dir, fmt):
+    from mtg_data.ingest import build_card_pool  # here: it fetches, and nothing else in this module does
+
+    return build_card_pool.load_attributes(fmt, data_dir)
 
 
 def _trusted_classes(data_dir, notes):
-    """{"event url;deck url": name}, the classifier's confident names. When the references know which era they were built
+    """({"event url;deck url": name}, the ones a person named): the classifier's confident names and a person's. When the references know which era they were built
     in, a name resting on an older one is left out: a short list from last season explains almost anything."""
     classes = _read(os.path.join(data_dir, "mtgo_classifications.json"), {}, notes)
     refs = _read(os.path.join(data_dir, "archetype_refs.json"), {}, notes).get("archetypes", {})
     newest = max((r.get("era") or "" for r in refs.values() if isinstance(r, dict)), default="")
-    out = {}
+    out, ruled = {}, set()
     for key, c in classes.items():
         if c.get("status") == "human-override":
             out[key.lower()] = c["archetype"]
+            ruled.add(key.lower())
         elif c.get("status") == "confident":
             ref = refs.get(c.get("archetype")) or {}
             if not newest or ref.get("pinned") or (ref.get("era") or "") >= newest:
                 out[key.lower()] = c["archetype"]
-    return out
+    return out, ruled
+
+
+def _ruled(data_dir):
+    """The addresses of the lists a person has named one by one."""
+    by_hand = _read(os.path.join(data_dir, "archetype_overrides.json"), {}, collections.Counter()).get("overrides", {})
+    return {u.lower() for u in by_hand} | {k.rpartition(";")[2] for k in _trusted_classes(data_dir, collections.Counter())[1]}
 
 
 def tokens(main):
@@ -399,50 +666,132 @@ def tokens(main):
 
 
 def _closest(cards, pilot, known):
-    """The name most of the closest known lists carry, or None. The pilot's own other lists don't vote. Where the sites
+    """The name most of the closest known lists carry, or None. See _vote."""
+    return _vote(cards, pilot, known)[0]
+
+
+def _vote(cards, pilot, known, could=None):
+    """(the name most of the closest known lists carry or None, whether that's more than a guess, their names). The pilot's own other
+    lists don't vote, and neither do decks of a colour this one doesn't play: could is the colours it does. Where the sites
     call one deck two or three things the closest few split, and the name most of all the lists this close go by is taken."""
     if not cards:
-        return None
+        return None, False, ()
+    if could:
+        known = [k for k in known if colours.claimed(k[0]) <= set(could)]
     near = sorted(((len(cards & c) / max(len(cards), len(c)), n) for n, c, p in known if p != pilot), reverse=True)
-    votes = collections.Counter()
-    for q, n in near[:LIKE_OF]:
-        if q >= LIKE:
-            votes[n] += q
+    votes, few = collections.Counter(), tuple(n for q, n in near[:LIKE_OF] if q >= LIKE)
+    for q, n in near[: len(few)]:
+        votes[n] += q
     if not votes:
-        return None
+        return None, False, ()
     name, top = min(votes.items(), key=lambda kv: (-kv[1], kv[0]))
     if top >= LIKE_AGREE * sum(votes.values()):
-        return name
+        return name, few.count(name) >= SURE_OF, few
     votes = collections.Counter(n for q, n in near if q >= LIKE)
     name, top = min(votes.items(), key=lambda kv: (-kv[1], kv[0]))
-    return name if top >= LIKE_MOST * sum(votes.values()) else None
+    return (name if top >= LIKE_MOST * sum(votes.values()) else None), False, few
 
 
-def by_likeness(lists, eras=()):
+def by_likeness(lists, eras=(), more=(), rules=None, attrs=None):
     """Name the lists nobody named, or named by colours only, after the closest named list of the same era. eras: the
     dates each one starts on.
 
     MTGO publishes no deck names, and six weeks into Star Trek the classifier's references knew 1 list in 4. A list that
-    shares three quarters of its cards with one an editor or an organizer named is that deck. Nothing is written back:
-    the classifier's files stay deck-check's. Returns (lists, how many were named here, and how often the same method
-    agrees with a name we do have, in %)."""
-    known = collections.defaultdict(list)  # era -> [(name, cards, pilot)]
-    for x in lists:
-        if x.name and x.main and not only_colours(x.name):
-            known[bisect.bisect_right(eras, x.date)].append((x.name, tokens(x.main), x.player.strip().lower()))
+    shares three quarters of its cards with one an editor or an organizer named is that deck. more: lists that vote and
+    aren't in the pool. Returns (lists, how many were named here, and (how often the same method agrees with a name an editor,
+    an organizer or a person gave, how often it gives one at all), in %). Until 4.2.0 the check counted the classifier's own
+    names, which are read from the cards too: 98% was the tool agreeing with itself, and with people it was 94%."""
+    rules = rules or card_rules.Rules()
+    known, seen, theirs = collections.defaultdict(list), set(), []  # era -> [(name, cards, pilot)]
+    for i, x in enumerate([*lists, *more]):
+        if x.name and x.main and not only_colours(x.name) and colours.fits(x.name, x.main, x.side, attrs):
+            when, cards, pilot = bisect.bisect_right(eras, x.date), tokens(x.main), x.player.strip().lower()
+            if i >= len(lists) and (when, cards, pilot) in seen:  # a list that's in the pool has its vote already
+                continue
+            seen.add((when, cards, pilot))
+            known[when].append((x.name, cards, pilot))
+            if not x.ours:
+                theirs.append((when, *known[when][-1]))
     out, named = [], 0
     for x in lists:
-        got = None if x.name and not only_colours(x.name) else _closest(tokens(x.main), x.player.strip().lower(), known[bisect.bisect_right(eras, x.date)])
+        if x.name and not only_colours(x.name):
+            out.append(x)
+            continue
+        could = colours.played(x.main, x.side, attrs or {})
+        got, sure, votes = _vote(tokens(x.main), x.player.strip().lower(), known[bisect.bisect_right(eras, x.date)], could)
+        got = rules.settle(got, x.main) or rules.unnamed(x.main)
         named += bool(got)
-        out.append(x._replace(name=got, likeness=True) if got else x)
+        out.append(x._replace(name=got, likeness=True, sure=sure, votes=votes) if got else x)
     if not named:
         return lists, 0, None
-    tried = [(n, _closest(c, p, same)) for same in known.values() for n, c, p in same]
-    tried = [(n, g) for n, g in tried if g]
-    return out, named, round(100 * sum(n == g for n, g in tried) / len(tried)) if tried else None
+    tried = [(n, _closest(c, p, known[when])) for when, n, c, p in theirs]
+    gave = [(n, g) for n, g in tried if g]
+    return out, named, (round(100 * sum(n == g for n, g in gave) / len(gave)), round(100 * len(gave) / len(tried))) if gave else None
 
 
-def lookalikes(lists, least=0.75, sample=9):
+NEW_LISTS, NEW_PILOTS, NEW_LIKE = 3, 2, 0.6  # lists and pilots before a deck nobody has named is one, and how alike they are
+
+
+def _working_names(lists, eras, attrs):
+    """Name the decks no site has a name for, after their colours and a card the rest of the field doesn't play: a group of
+    alike lists from more than one pilot is a deck, whether or not anybody has christened it. Returns (lists, {name:
+    dict(was=None, plays=[the cards that make it])}). Without card data there's no telling a colour or a land, so nothing is
+    named."""
+    if not attrs:
+        return lists, {}
+    groups = []  # [era, the first list's cards, [index]]
+    for i, x in enumerate(lists):
+        cards, when = tokens(x.main), bisect.bisect_right(eras, x.date)
+        if cards and (not x.name or only_colours(x.name)):  # a list of nothing but basics has none
+            near = max((g for g in groups if g[0] == when), key=lambda g: len(cards & g[1]) / max(len(cards), len(g[1])), default=None)
+            if near and len(cards & near[1]) >= NEW_LIKE * max(len(cards), len(near[1])):
+                near[2].append(i)
+            else:
+                groups.append((when, cards, [i]))
+    out, made = list(lists), {}
+    everywhere = _everywhere(lists)
+    for _when, _cards, rows in groups:
+        those = [lists[i] for i in rows]
+        if len(those) < NEW_LISTS or len({x.player.strip().lower() for x in those}) < NEW_PILOTS:
+            continue
+        cards = _its_own(those, everywhere, attrs)
+        if not cards:
+            continue
+        name = working_name(those, lists, attrs, cards[:1])
+        made.setdefault(name, dict(was=None, plays=_its_own(those, everywhere, attrs, 0.9)[:2] or cards[:1]))
+        for i in rows:
+            out[i] = out[i]._replace(name=name, likeness=True, sure=False)
+    return out, made
+
+
+def _everywhere(lists):
+    return collections.Counter(front(c) for x in lists for c in x.main)
+
+
+def _its_own(those, everywhere, attrs, most=0.7):
+    """The spells this many of these lists play, the ones the rest of the field plays least first."""
+    here = collections.Counter(front(c) for x in those for c in x.main)
+    spells = [c for c, k in here.items() if k >= most * len(those) and c not in BASICS and not colours.is_land(c, attrs)]
+    return sorted(spells, key=lambda c: (-here[c] / everywhere[c], -here[c], c))
+
+
+def working_name(those, lists, attrs, among):
+    """Izzet (Colorstorm Stallion): what these lists' colours are called, and whichever of these cards is most their own."""
+    everywhere = _everywhere(lists)
+    card = next((c for c in _its_own(those, everywhere, attrs) if c in among), among[0])
+    return f"{colours.called([x.main for x in those], attrs)} ({card})"
+
+
+def _named_apart(lists, eras, attrs, rules, more, ruled, matches, entries):
+    """Two decks under one name, named apart (builds.apart), in the lists and in the paper results behind them."""
+    from mtg_data.analyze import builds  # here: it reads this module
+
+    out, made = builds.apart(lists, eras, attrs, rules, more, ruled)
+    new = {b.url.lower(): b.name for a, b in zip(lists, out, strict=True) if a.name != b.name and a.site == "melee" and a.url}
+    return out, made, _renamed(new, matches, entries)
+
+
+def lookalikes(lists, least=0.75, sample=25):
     """[(share of cards in common, deck, deck)]: decks under two names whose lists are as alike as either one's own are.
     Said, not merged: naming a deck is a person's call, and deck-check is where it's made."""
     by = collections.defaultdict(list)

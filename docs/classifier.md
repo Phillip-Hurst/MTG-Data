@@ -50,12 +50,31 @@ points at a different fix:
 | uncertain | coverage | near-miss: a person should rule on it |
 | unmatched | coverage (under 0.45) | no reference exists for this deck yet |
 
-Uncertain decks go to a **review queue**: a markdown note a person reads and
-rules on, deck by deck. Rulings go back in through `classify-decks
---apply-reviews` for MTGO decks and `apply-corrections` for melee.gg decks.
-Unmatched decks go to `cluster-shells`, which groups them by shared core cards into
-candidate archetypes and suggests names from the published vocabulary; a person
-picks the name.
+Until 4.2.0 those decks went to a review queue, a note for a person to work through deck
+by deck. It had 1,429 decks in it on 2026-12-25, and 1,286 of them already had a name on
+the Format page. Now the pool names them, as below, and the queue is there only if you ask
+for it (`classify-decks --queue`).
+
+## How the pool names a list
+
+1. **The closest lists vote.** Of the 5 most alike from the same era, by share of cards in
+   common, 4 on one name make it the name. Fewer make it a best guess. The voters are lists
+   an organizer, a player, or an mtgtop8 editor named, plus `fetch-named-lists`' collection
+   of up to 20 for each deck mtgtop8 knows. A name whose colors the deck doesn't play has
+   no vote.
+2. **What's left is grouped.** Three or more alike lists from two or more people are a deck
+   nobody has named. It gets its colors and a card the rest of the field doesn't play.
+3. **Each name is checked for a second deck.** If the lists under it fall into two groups
+   that share less than half their cards, the smaller group is named apart. If they share
+   more than that, it stays one deck and the page shows the builds.
+4. **Two names for one deck become one:** when they share 90% of their cards, or when their lists
+   are as alike as either one's own and no card tells them apart.
+5. **A person's rules beat all of it.** They're made on the Format page or with `deck-rule`.
+
+Test 3 was tried on a mistake that had already been found by hand. With Phill's rule about
+Dimir Uldaros taken out, it split "Dimir Control" into the same 126 and 79 lists his rule does.
+
+Code: `src/mtg_data/analyze/pool.py`, `builds.py`, and `src/mtg_data/classify/card_rules.py`.
 
 `apply-corrections` keeps each melee.gg ruling in `archetype_overrides.json`, which
 lives apart from the scraped data. A re-scrape refetches decklists and would
@@ -68,7 +87,12 @@ text, or nothing (and the seat is counted as unnamed).
 
 ## How well it works
 
-Measured on 2026-09-07 against 795 MTGO decks:
+**Naming by likeness**, measured on 2026-12-26 on the 666 Star Trek lists that came with a name
+from an editor, an organizer, or the references, each one hidden from the vote. When 4 of 5
+agreed, the name matched 97.0% of the time (575 lists). A best guess matched 85.7% of the
+time (42 lists). The other 49 were like nothing else, and got no name.
+
+**The references**, measured on 2026-09-07 against 795 MTGO decks:
 
 - With the current bars it agreed with **446 of 481** existing labels (93%).
   The 35 disagreements were refinements: a bare "Jeskai" resolving to Jeskai

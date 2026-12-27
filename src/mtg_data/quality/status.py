@@ -9,7 +9,6 @@ One line per check, worst first within each format. Exit codes: 0 all good, 1 so
 import argparse
 import datetime as dt
 import glob
-import importlib.util
 import json
 import os
 import sys
@@ -20,6 +19,7 @@ from mtg_data.core import era as mtg_era
 from mtg_data.core import events as event_index
 from mtg_data.core import store
 from mtg_data.core.paths import ROOT_DIR, find_workspace, resolve_data_dir
+from mtg_data.ingest import refresh
 
 STALE_DAYS = 14
 MARK = {"ok": "  ok     ", "stale": "  STALE  ", "broken": "  BROKEN "}
@@ -42,8 +42,10 @@ def install():
     out = []
     v = sys.version_info
     out.append(("ok" if v >= (3, 10) else "broken", f"Python {v.major}.{v.minor}" + ("" if v >= (3, 10) else ": 3.10 or newer is needed")))
-    if importlib.util.find_spec("playwright"):
-        out.append(("ok", "Playwright is installed (melee.gg needs it)"))
+    exe = refresh.browser_python()
+    if exe:
+        other = "" if exe == sys.executable else f", in {exe}. refresh uses that one for melee.gg"
+        out.append(("ok", f"Playwright is installed (melee.gg needs it){other}"))
     else:
         out.append(("stale", "Playwright isn't installed, so melee.gg can't be scraped: python scripts/setup_workspace.py offers to add it"))
     ws = find_workspace()
@@ -85,7 +87,7 @@ def one_format(fmt, data_dir, today=None):
     online = _mtgo_records(data_dir)
     if online:
         old = _age(online[-1], today)
-        out.append(("stale" if old > STALE_DAYS else "ok", f"MTGO results: {len(online)} events with every player's record, newest {online[-1]}"
+        out.append(("stale" if old > STALE_DAYS else "ok", f"MTGO results: {len(online)} events with nearly every player's record, newest {online[-1]}"
                     + (f": python mtg.py fetch-mtgo --format \"{fmt}\"" if old > STALE_DAYS else "")))  # fmt: skip
     if dates:
         old = _age(max(dates), today)

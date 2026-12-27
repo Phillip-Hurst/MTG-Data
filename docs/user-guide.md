@@ -141,10 +141,36 @@ python mtg.py fetch-mtgo --format Modern
 
 `fetch-melee` flags: `--format`, `--since YYYY-MM-DD`, `--dry-run`, `--fetch-sets`.
 
+## Prep for an event
+
+Double-click `Matchup Lab.bat`, or run `python mtg.py matchup-lab`. The page opens on **Prep**. Pick your deck, or paste your list and it works out which deck you're on. Both are kept on your computer (`~/.mtg-data/prep.json`), one of each per format, so next time it opens on your deck.
+
+![The Prep tab with a deck and a list in it](img/prep.png)
+
+| Panel | What it tells you |
+|---|---|
+| The field you'll meet | Each deck you should expect, how often, and your matchup with its range. **Worth to you** is how much that matchup adds to or takes from 50%, given how often you'll see it, and they add up to your expected win rate. The costliest is on top. Green and red are for matchups whose whole range is on one side of 50%, and most weeks few are. |
+| Your list beside the others | Cards most of them play and you don't, cards you play and few do, and where your numbers differ. It reads the last two weeks' lists when there are 12 or more. If the deck has two builds, you're set beside the one you're nearer to. |
+| What its pilots are changing | Cards the deck has picked up or dropped in the last two weeks. |
+| Newest good results | Top 8s and league 5-0s, each with what it changed from the consensus list: the 60 and the 15 the deck's pilots agree on most. "Copy it" gives you a real list somebody registered, the one most like the rest. |
+| What's moved in the format | Decks and cards on their way up or down. |
+
+A move is only shown when it's bigger than luck usually makes, so some weeks a panel says nothing has changed. With fewer than 3 lists on file there's no usual list to compare yours with, and it says that too.
+
+The field starts as the last two weeks'. "Change the field" takes you to What to play, where you set the room you expect, and Prep follows. If you log your games with `vod-review`, your own record against each deck gets a column.
+
+In a terminal:
+
+```
+python mtg.py prep --format Standard --deck "Azorius Momo"
+python mtg.py prep --list mylist.txt                    works out which deck it is
+python mtg.py prep                                      the deck and list the page has
+```
+
 ## Read the format
 
 ```
-python mtg.py matchup-lab                               the page (Matchup Lab.bat on Windows), then Format
+python mtg.py matchup-lab                               the page (Matchup Lab.bat on Windows)
 python mtg.py format-view --format Standard             the same table in the terminal
 python mtg.py format-view --since last --csv out        this era and the one before, as CSV files
 python mtg.py format-view --level paper                 melee.gg alone; also top (pro and major) and mtgo
@@ -155,10 +181,11 @@ How to read a row:
 
 | Column | What it is |
 |---|---|
-| Share | Of players, not matches. A deck that wins keeps playing, so a share of matches flatters it. |
-| Last 2 weeks | Share now, and its move on the weeks before. Of players when 300 or more are that recent, else of published lists. Start here: the window's share is dominated by whatever big event opened the set. |
+| Share | Of entries, not matches. A deck that wins keeps playing, so a share of matches flatters it. Someone who enters ten events counts ten times. |
+| Last 2 weeks | Share now, and its move on the weeks before. Of entries when 300 or more are that recent, else of published lists. The move is in color when it's more than luck would do. Start here: the window's share is dominated by whatever big event opened the set. |
+| 2-week record | Wins and losses in the same two weeks. If it's nothing like the whole record, the deck or the field has moved since. |
 | Win % and range | The record, and where the true rate probably sits. The range counts a pilot's rounds as less than that many separate matches. |
-| Estimate | The win rate after allowing for the sample. A deck at 70% over 10 matches lands near the field; one at 56% over 400 barely moves. |
+| Estimate | The win rate after allowing for the sample. A deck at 70% over 10 matches lands near the field; one at 56.5% over 480 is put at 53.3%. |
 | Over 50% | The chance the deck is a favourite against the field at all. |
 | Top 8s | Out of its pilots who played an event of 32 or more. |
 

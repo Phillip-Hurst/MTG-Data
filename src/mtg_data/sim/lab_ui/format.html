@@ -21,15 +21,18 @@
 
 <main class="fv">
   <section class="fresh" id="fresh" aria-live="polite"></section>
+  <section class="ask hidden" id="ask" aria-label="Questions about deck names"></section>
   <nav class="tabs" role="tablist">
-    <button type="button" role="tab" data-tab="decks" class="on">Decks</button>
+    <button type="button" role="tab" data-tab="prep" class="on">Prep</button>
+    <button type="button" role="tab" data-tab="decks">Decks</button>
     <button type="button" role="tab" data-tab="matchups">Matchups</button>
     <button type="button" role="tab" data-tab="cards">Cards</button>
     <button type="button" role="tab" data-tab="field">What to play</button>
     <button type="button" role="tab" data-tab="plan">Test plan</button>
     <button type="button" role="tab" data-tab="events">Events</button>
   </nav>
-  <div class="tab on" id="tab-decks"></div>
+  <div class="tab on" id="tab-prep"></div>
+  <div class="tab" id="tab-decks"></div>
   <div class="tab" id="tab-matchups"></div>
   <div class="tab" id="tab-cards"></div>
   <div class="tab" id="tab-field"></div>
@@ -38,6 +41,8 @@
 </main>
 <aside class="drawer hidden" id="drawer" aria-label="Deck details"></aside>
 <div class="toast hidden" id="toast" role="alert"></div>
+<div class="zoom hidden" id="peek"><img alt=""></div>
+<script src="prep.js"></script>
 <script src="format.js"></script>
 </body>
 </html>

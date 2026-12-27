@@ -9,15 +9,16 @@ by comparing maindeck card counts against archetype_refs.json.
 Classification thresholds:
   >= 45 / 60 maindeck card slots match a reference  ->  confident assignment
   30-44 / 60                                         ->  uncertain (flagged)
-  <  30 / 60, or no refs exist yet                   ->  review queue
+  <  30 / 60, or no refs exist yet                   ->  no name here; analyze/pool.py gives one
 
 Outputs:
   mtgo_classifications.json          -- per-deck results (confident + uncertain)
-  (project)/[C] MTGO Review Queue YYYY-MM-DD.md  -- decks needing manual attention
+  (project)/[C] MTGO Review Queue.md  -- with --queue: the decks no reference fits
 
 Modes:
   (default)                  Classify all decks with card data, skip already classified
   --rerun                    Reclassify everything (ignores existing classifications)
+  --queue                    Also write the note of decks no reference fits
   --apply-reviews PATH       Read annotated review queue, update refs + classifications
   --build-refs               Rebuild archetype references from all confirmed classifications
   --score-challenges         Print archetype point totals from challenge data
@@ -740,7 +741,7 @@ def run_classify(events, refs, classifications, rerun=False):
 
     print("\nClassification summary:")
     print(f"  Auto-classified (confident) : {new_confident}")
-    print(f"  Sent to review queue        : {len(to_review)}")
+    print(f"  No reference fits           : {len(to_review)}, left for the pool to name after similar lists")
     if new_no_refs:
         print(f"    - no refs yet             : {new_no_refs}")
     if new_uncertain:
@@ -750,7 +751,7 @@ def run_classify(events, refs, classifications, rerun=False):
     if reasons:
         # Each reason maps to a different fix, so the split is the actionable
         # part of this summary, not the total.
-        print("\n  Why they're queued, and what fixes each:")
+        print("\n  Why none fits, and what would change it:")
         fixes = {
             "coverage":    "no reference is close — this archetype needs one",
             "containment": "the reference explains too little of the deck — feed it more lists",
@@ -917,6 +918,9 @@ def parse_args():
                    help="Print archetype point totals from challenge data")
     p.add_argument("--analyze-5-0", nargs="?", const="ALL", metavar="ARCHETYPE",
                    help="Mode/aggregate/outlier analysis from 5-0 dumps (omit name for all)")
+    p.add_argument("--queue", action="store_true",
+                   help="Also write the note listing every deck no reference fits, to rule on one by one. "
+                        "The pool names those itself (analyze/pool.py), so nothing waits on it")
     p.add_argument("--debug-cards", action="store_true",
                    help="Print card counts from the first few decks (selector check)")
     return p.parse_args()
@@ -963,14 +967,12 @@ def main():
         sys.exit(1)
 
     if not refs:
-        print("No archetype references found. All decks will go to the review queue.")
-        print("After reviewing, run: python mtg.py classify-decks --apply-reviews <path>")
+        print("No archetype references found, so nothing is named here. build-refs-from-melee makes them.")
 
     to_review = run_classify(events, refs, classifications, rerun=args.rerun)
 
-    if to_review:
-        run_date_str = date.today().isoformat()
-        write_review_queue(to_review, run_date_str)
+    if to_review and args.queue:
+        write_review_queue(to_review, date.today().isoformat())
 
     save_classifications(classifications)
     print(f"\nClassifications saved: {CLASS_FILE}")

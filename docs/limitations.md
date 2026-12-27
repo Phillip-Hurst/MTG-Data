@@ -55,18 +55,31 @@ The Format page and `format-view` correct the first:
 
 **MTGO records count only where nearly everyone's is there.** MTGO prints the top 32 of
 a Challenge with each player's record. When 90% or more of the field is in that, the
-records count. The few missing are the ones who did worst, which lifts the whole of MTGO
-by about half a point (1,359 wins to 1,327 losses in Star Trek's first six weeks). In a
-larger event only the top 8 bracket counts, because each of its matches has a winner and a
-loser on file. Leagues print 5-0 lists and nothing else, so they never count.
+records count. The few missing are the ones who did worst, and so are most of the lists nobody
+can name. In Star Trek's first seven weeks 17 of 636 players weren't published and 32 had
+no deck name, so the average deck wins 51.6% of its matches in those events and 51.0%
+overall. The page says the figure when it's half a point or more off 50%. In a larger event
+only the top 8 bracket counts, because each of its matches has a winner and a loser on file.
+Leagues print 5-0 lists and nothing else, so they never count.
 
 **MTGO records include mirrors, and paper ones don't.** MTGO publishes each player's total,
 not who they played. A deck that's 10% of the field has about a tenth of its record
 against itself, which pulls its MTGO win rate toward 50% by about that much.
 
 **MTGO decks are named by this tool.** A list with no name takes the name of the lists most
-like it, and the record goes with it. On lists whose names are known that agrees 91% of
-the time. Most of the rest is two sites calling one deck two things.
+like it, and the record goes with it. Tried on the lists an editor or an organizer
+named, it gives a name to 89% and the same one 94% of the time. Some of the rest is two
+sites calling one deck two things.
+
+**A record over the whole era isn't today's deck.** On 2026-12-26 Four-Color Control was
+214-174 since the set came out and 49-60 in the last two weeks. The Decks tab, `prep` and
+`format-view` show both. Two weeks is a small sample, so read it as a reason to doubt the
+long record, not as the new one.
+
+**A few people play a lot of it.** 859 entries this era were 555 players at most, since one
+person can have a name on MTGO and another on melee.gg. The ranges count
+a pilot's matches as less than that many separate ones. Shares don't: someone who enters
+ten events counts ten times.
 
 ## Known limits
 
@@ -81,14 +94,17 @@ permission, and its API needs the organizer's. This tool reads pages in your own
 browser for your own use. Anything beyond that, a team, a website, a paid product,
 needs melee's say-so first.
 
-**The classifier falls behind a new set.** Six weeks after Star Trek it was sure of 62 of
-1,488 MTGO Standard lists. The Format page and Matchup Lab name lists by likeness instead,
-so they don't wait for it, and so does `card-signal` since 4.1.0. The review queue still waits, and now shows the name
-the page uses beside each deck. Merging two names for
-one deck is `deck-check`'s job, and a person's call. The page points out the likely pairs.
+**The classifier falls behind a new set.** Seven weeks after Star Trek it was sure of 517 of
+2,359 MTGO Standard lists. The Format page and Matchup Lab name lists by likeness instead,
+so they don't wait for it, and so does `card-signal` since 4.1.0.
 
-**One matchup is a small sample.** Star Trek's first six weeks had 917 matches between known
-decks, spread over 407 pairings, and the most-played pairing had 15. Expect 15 points
+**Decks are named without anyone checking.** That's on purpose, and some names will be wrong.
+A name that 4 of the 5 closest lists agree on matches the one a person gave 97% of the time,
+and a best guess 77%. A deck needs 20 lists before its name is checked for a second one, so
+a new deck can hide under an old name for its first week or so. Rename it on the Format page when you see it.
+
+**One matchup is a small sample.** Star Trek's first seven weeks had 993 matches between the
+decks on the page, spread over 343 pairings, and the most-played pairing had 20. Expect 15 points
 either way on a matchup and 5 on a deck against the field. Forty matches of practice take
 that from 5.3 to 4.9.
 
@@ -105,9 +121,9 @@ each opponent's real and simulated win rate side by side. What it's for is compa
 and the same shuffles for each. `python mtg.py sim-check --format <format>` repeats the check
 on your own data.
 
-**Some decks are only as named as the organizer made them.** About 8% of the Standard
-field on melee is called by its colours ("Dimir") and nothing more. Those rows hold more
-than one deck, and the page marks them.
+**Some decks are only as named as the organizer made them.** A paper list with only its
+colours for a name ("Dimir") goes with the lists most like it. When there are none, it keeps
+its row, which can hold more than one deck, and the page marks it.
 
 **Pro Tours, World Championships and team events have to be added by number.** melee's
 search doesn't list an event with several formats under any one of them. See the

@@ -62,10 +62,19 @@ def note_status(data_dir, source, ok, detail, found=None, gap=None):
     mine.update(ran=now, ok=bool(ok), detail=detail, found=found, gap=gap)
     if ok:
         mine["last_ok"] = now
+    _save_status(data_dir, all_)
+    return mine
+
+
+def put_status(data_dir, source, status):
+    """Put a source's status back as it was: a second go that failed says nothing about the first."""
+    _save_status(data_dir, dict(load_status(data_dir), **{source: status}))
+
+
+def _save_status(data_dir, all_):
     try:
         os.makedirs(data_dir, exist_ok=True)
         with open(status_path(data_dir), "w", encoding="utf-8") as fh:
             json.dump(all_, fh, indent=1)
     except OSError as e:
         print(f"  ! couldn't write scrape_status.json ({e})")
-    return mine

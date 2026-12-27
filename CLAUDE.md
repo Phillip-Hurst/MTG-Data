@@ -20,6 +20,7 @@ hyphens: `card_signal.py` is `card-signal`.
 | You want to know | Skill | Because |
 |---|---|---|
 | What's winning, what moved, what's the matchup matrix | `mtg-tournament-analysis` | It reads the field. It never names a deck. |
+| I'm playing this deck, what should I know | `mtg-tournament-analysis` | `prep`: matchups by what they're worth, your list beside the others, what's moved. The Format page opens on it |
 | The numbers for that, at a glance | `mtg-tournament-analysis` | `format-view` prints them, `--csv` exports, and the Format page in Matchup Lab shows them. Its ranges and estimates allow for sample size |
 | Is the data fresh, did a scrape break | any skill | `python mtg.py status`: what's stale or broken, and the command that fixes it |
 | Bring the data up to date | any skill | `python mtg.py refresh`: every format, the steps the scheduled task runs |
@@ -28,7 +29,7 @@ hyphens: `card_signal.py` is `card-signal`.
 | What the field is boarding, week by week | `mtg-tournament-analysis` | `card-signal --lens adoption`. Reads sideboards, which nothing did before 2026-09-08 |
 | This deck is under the wrong name | `deck-check` | It's the only thing that writes a label into the files the numbers read |
 | Name this unnamed shell | `deck-check` | Analysis hands it over on purpose |
-| Clear the mislabel queue | `deck-check` | `apply-corrections` reads your `Decision:` lines |
+| Is this one deck or two, rename this deck | `deck-check` | `deck-rule`: one answer settles every list like it. The Format page asks the few that matter |
 | Why did I lose that game | `vod-review` | Untapped.gg replay, YouTube VOD, or a pasted log |
 | Was that the right line on turn 4 | `vod-review` | It grades decisions against the information you had at the time, after asking you what you were thinking |
 | What are my recurring habits, am I rushing | `vod-review` | `play_log.jsonl` and `[C] Play Profile.md` in the insights folder, counted rather than remembered |
@@ -61,6 +62,7 @@ MTGO     ──> fetch-mtgo       ──> mtgo_<tag>challenge_latest.json
 mtgtop8  ──> build-mtgtop8-baseline ──> archetype_refs.json
                                         baselines/meta_baseline_mtgtop8_<fmt>.json
          ──> fetch-mtgtop8-events   ──> mtgtop8_<fmt>_events.json, _standings.csv
+         ──> fetch-named-lists      ──> mtgtop8_<fmt>_named.json   votes on names, counts toward nothing
 duelcommander.org ──> check-dc-banlist  compares config/bans.json, --audit checks the decks
                                    |
                         validate-events   judges each event, renames the losers
@@ -70,7 +72,7 @@ duelcommander.org ──> check-dc-banlist  compares config/bans.json, --audit c
                                           rebuilds from the per-event files,
                                           verdicts applied, never in place
                                    |
-    format-view      ─┐
+    format-view, prep─┐
     winrate-analysis  │
     matchup-matrix    │
     update-archetypes ├─> analyze/pool.py: melee.gg events with their verdicts, MTGO records,
@@ -111,7 +113,7 @@ by. That is a `melee_scraper.py` gap, not a naming one.
 | `deck_labels` | `melee_deck_cache.json`, `archetype_refs.json`, `archetype_overrides.json` |
 | `build-refs-from-melee` | `melee_deck_cache.json` |
 | MTGO shares | `mtgo_classifications.json` |
-| `format-view`, the Format page, `winrate-analysis`, `matchup-matrix`, `update-archetypes`, `build-baseline`, `card-signal`, `card-use`, Matchup Lab, `deck-sim`, `sim-check` | `analyze/pool.py`, which reads the per-event files with their verdicts, `melee_events_<fmt>.json` for dates, `melee_deck_cache.json`, both kinds of published list, and `mtgo_classifications.json` |
+| `format-view`, `prep`, the Format page, `winrate-analysis`, `matchup-matrix`, `update-archetypes`, `build-baseline`, `card-signal`, `card-use`, Matchup Lab, `deck-sim`, `sim-check` | `analyze/pool.py`, which reads the per-event files with their verdicts, `melee_events_<fmt>.json` for dates, `melee_deck_cache.json`, both kinds of published list, and `mtgo_classifications.json` |
 | `play-profile` | `play_log.jsonl`, split on `format`, and it rewrites `[C] Play Profile.md` |
 
 **This table is the whole point.** Fixing data means fixing the file the consumer
@@ -146,6 +148,11 @@ the manifest doesn't carry and you split a deck instead of merging it. A test fa
 you try. The archetype notes in
 `skills/mtg-tournament-analysis/reference/archetypes/` are local working notes: they
 stay out of the repo and out of the bundle, and a fresh install has none.
+
+**The tool names decks without asking.** `analyze/pool.py` names a list after the closest named ones, and
+`analyze/builds.py` checks each name holds one deck. A person's answer is a rule: `deck_rules.json` beside the data
+(`deck-rule`), over `config/archetype_rules.json`, which ships. A rule beats what a site called the list, and a ruling on
+one list beats both. Don't build a queue for anyone to clear.
 
 **6. Naming a deck is three steps.** Add the name to the manifest, write the note,
 then add the alias. Never fewer.

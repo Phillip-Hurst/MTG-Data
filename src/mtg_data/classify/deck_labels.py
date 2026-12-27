@@ -41,7 +41,7 @@ import json
 import os
 from collections import Counter, namedtuple
 
-from mtg_data.classify import classifier, refs_store
+from mtg_data.classify import card_rules, classifier, colours, refs_store
 from mtg_data.core.stats import normalize as _alias
 from mtg_data.core.stats import only_colours
 
@@ -74,8 +74,13 @@ class Resolver:
     decklist appears once per standings row.
     """
 
+    rules = None  # what's been settled about which deck is which: see card_rules
+    attrs = {}  # what the format's cards are, when the caller has it: a name can't claim a colour the deck doesn't play
+    _current = None  # the references that may name a deck from this era: see on()
+
     def __init__(self, data_dir, cache=None, overrides=None, refs=None):
         self.data_dir = data_dir
+        self.rules = card_rules.Rules(data_dir)
         self.problems = []
         self.counts = Counter()
         self._verdicts = {}
@@ -112,9 +117,19 @@ class Resolver:
 
     # ── resolution ───────────────────────────────────────────────────────────
 
+    def on(self, date):
+        """Say when the decks about to be named were played. One from the newest era the references know is named by
+        that era's alone: 147 of the 163 on file on 2026-12-25 were from sets before it, and a short list from last
+        season explains almost anything."""
+        newest = max((r.get("era") or "" for r in self.refs.values()), default="")
+        now = bool(date and newest and date >= newest)
+        late = {n: r for n, r in self.refs.items() if r.get("pinned") or r.get("era") == newest}
+        self._current = late if now else None
+
     def _classify(self, url, mainboard):
         if url not in self._verdicts:
-            self._verdicts[url] = classifier.classify(mainboard, self.refs)
+            refs = self.refs if self._current is None else self._current
+            self._verdicts[url] = classifier.classify(mainboard, refs)
         return self._verdicts[url]
 
     def _outdated(self, found, given):
@@ -157,10 +172,14 @@ class Resolver:
         given = _alias((entry or {}).get("archetype") or typed)
         # A reference called by its colours says less than a player naming a deck: Orzhov Lifegain was becoming Abzan.
         found = verdict.archetype if verdict.status == "confident" else None
+        if (found or "").lower() in JUNK_DECKS:  # "Decklist" had a reference of its own, and was handing out its name
+            found = None
+        if found and not colours.fits(found, mainboard, (entry or {}).get("sideboard"), self.attrs):
+            found = None
         vaguer = found and only_colours(found) and not only_colours(given) and given.lower() not in JUNK_DECKS
         if found and not vaguer and not self._outdated(found, given):
             self.counts["classifier"] += 1
-            return Label(_alias(verdict.archetype), "classifier",
+            return Label(self._settled(_alias(verdict.archetype), mainboard), "classifier",
                          f"cov {verdict.coverage:.2f}")
 
         # We know what they played, we just have no reference confident enough
@@ -172,7 +191,11 @@ class Resolver:
             self.counts["junk_name"] += 1
             return Label(None, "junk_name", fallback)
         self.counts["organizer"] += 1
-        return Label(fallback, "organizer", verdict.reason)
+        return Label(self._settled(fallback, mainboard), "organizer", verdict.reason)
+
+    def _settled(self, name, mainboard):
+        """The name the card rules give it. One they only rule out stays: the row records who beat whom."""
+        return (self.rules or card_rules.Rules()).settle(name, mainboard) or name
 
     # ── reporting ────────────────────────────────────────────────────────────
 
@@ -224,7 +247,7 @@ PAIRING_SEATS = (("player1_deck", "player1_deck_url"),
 
 
 def resolve_pairing_decks(rows, data_dir=None, resolver=None,
-                          keep_organizer_text=True):
+                          keep_organizer_text=True, date=None):
     """
     Fill in the deck names on melee pairing rows from the cached decklists.
 
@@ -277,6 +300,8 @@ def resolve_pairing_decks(rows, data_dir=None, resolver=None,
         if data_dir is None:
             raise ValueError("resolve_pairing_decks needs a data_dir or a resolver")
         resolver = Resolver(data_dir)
+    if hasattr(resolver, "on"):
+        resolver.on(date)
 
     stats = Counter()
     for row in rows:

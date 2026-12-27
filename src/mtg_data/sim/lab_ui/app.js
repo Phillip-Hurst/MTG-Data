@@ -41,7 +41,7 @@ async function api(path, body) {
 }
 
 // fetch() throws a TypeError when nothing answers: say what that means here
-const lost = e => (e instanceof TypeError ? "The lab server has stopped. Start it again with Matchup Lab.bat, then reload this page." : e.message);
+const lost = e => (e instanceof TypeError ? "The lab server has stopped. Start Matchup Lab again, then reload this page." : e.message);
 
 let toastTimer = null;
 function toast(msg, ok = false, ms = 6000) {

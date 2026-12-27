@@ -38,24 +38,28 @@ def kind(type_line):
 
 def table(fmt, pool, data_dir=None, today=None):
     """{lists, recent, before, cards: [{card, kind, mv, main, side, either, copies, change, decks}]}, most-played first.
-    main, side and either are % of lists; change is either's move in points over the last two weeks, or None."""
+    main, side and either are % of lists; change is either's move in points over the last two weeks, or None. Some sites
+    have a deck's maindeck and not its sideboard: that list counts for main, and says nothing about the rest."""
     data_dir = data_dir or resolve_data_dir(fmt, ROOT_DIR)
     attrs = build_card_pool.load_attributes(fmt, data_dir)
     lists = pools.countable([x for x in pool.lists if x.main])
     newest = max((x.date for x in lists), default=None)
     line = (dt.date.fromisoformat(newest) - dt.timedelta(days=pools.RECENT - 1)).isoformat() if newest else ""
-    recent = sum(x.date >= line for x in lists)
-    before = len(lists) - recent
+    whole = lists if pools.is_commander(fmt) else [x for x in lists if x.side] or lists
+    recent = sum(x.date >= line for x in whole)
+    before = len(whole) - recent
     seen = collections.defaultdict(collections.Counter)
     homes = collections.defaultdict(collections.Counter)  # card -> how many of each deck's lists play it
-    named = collections.Counter(x.name for x in lists if x.name and not only_colours(x.name))
+    named = collections.Counter(x.name for x in whole if x.name and not only_colours(x.name))
     for x in lists:
+        for card in _fronts(x.main).keys() - pools.BASICS:
+            seen[card]["main"] += 1
+    for x in whole:
         main, side = _fronts(x.main), _fronts(x.side)
         for card in main.keys() | side.keys():
             if card in pools.BASICS:
                 continue
             c = seen[card]
-            c["main"] += card in main
             c["side"] += card in side
             c["both"] += 1
             c["recent"] += x.date >= line
@@ -64,7 +68,7 @@ def table(fmt, pool, data_dir=None, today=None):
                 homes[card][x.name] += 1
     out, n = [], len(lists)
     for card, c in seen.items():
-        either = 100 * c["both"] / n
+        either = 100 * c["both"] / len(whole)
         if either < FLOOR:
             continue
         a = attrs.get(card.lower()) or {}
@@ -73,12 +77,12 @@ def table(fmt, pool, data_dir=None, today=None):
             change = round(100 * c["recent"] / recent - 100 * (c["both"] - c["recent"]) / before, 1)
         # the decks it belongs to: most of its lists, and how much of that deck plays it
         decks = [dict(name=d, plays=round(100 * k / named[d])) for d, k in homes[card].most_common(4)]
-        main, side = round(100 * c["main"] / n, 1), round(100 * c["side"] / n, 1)
+        main, side = round(100 * c["main"] / n, 1), round(100 * c["side"] / len(whole), 1)
         copies = round(c["copies"] / c["both"], 1)
         out.append(dict(card=card, kind=kind(a.get("type_line")), mv=a.get("cmc"), main=main, side=side,
                         either=round(either, 1), copies=copies, change=change, decks=decks))  # fmt: skip
     out.sort(key=lambda r: (-r["either"], r["card"]))
-    return dict(lists=n, recent=recent, before=before, since=line, newest=newest, cards=out)
+    return dict(lists=n, whole=len(whole), recent=recent, before=before, since=line, newest=newest, cards=out)
 
 
 def _fronts(board):

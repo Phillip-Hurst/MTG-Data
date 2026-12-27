@@ -30,8 +30,8 @@ def test_parse_decklist_mainboard_only_and_dfc_frontfaced():
     # DFC front-faced, single-slash stripped.
     assert mb["Roaring Furnace"] == 2
     assert "Steaming Sauna" not in mb
-    # Sideboard excluded.
-    assert "Flashfreeze" not in mb
+    # Until 4.2.0 the sideboard was dropped here, and the tools took mtgtop8 for a site without them.
+    assert "Flashfreeze" not in mb and parsed["sideboard"] == {"Flashfreeze": 2, "Spell Pierce": 1}
 
 
 # Metagame page: group headers carry their % BEFORE the first archetype link,

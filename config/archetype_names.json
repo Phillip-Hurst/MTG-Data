@@ -7,14 +7,18 @@
   "Bant Airbending",
   "Boros Artifacts",
   "Boros Dragons",
+  "Dimir Control",
   "Dimir Excruciator",
   "Dimir Midrange",
+  "Dimir Uldaros",
   "Four-Color Control",
   "Four-Color Control (Black Base)",
   "Four-Color Control (Jeskai Base)",
   "Four-Color Rhythm",
   "Golgari Midrange",
   "Golgari Ouroboroid",
+  "Izzet Aggro",
+  "Izzet Draw 2",
   "Izzet Lessons",
   "Izzet Prowess",
   "Izzet Spellementals",
@@ -26,9 +30,12 @@
   "Orzhov Lifegain",
   "Rakdos Aggro (Lizard Deck)",
   "Rakdos Monument",
+  "Red Burn",
+  "Red Deck Wins",
   "Selesnya Landfall",
   "Selesnya Ouroboroid",
   "Simic Omniscience",
-  "Sultai Control"
+  "Sultai Control",
+  "UR Aggro"
  ]
 }
