@@ -35,6 +35,7 @@ RUNS = [
     ["format-view", "--json"],
     ["card-use", "--json"],
     ["prep", "--json"],
+    ["rotation", "--json"],
     ["prep", "--deck", "Azorius Momo"],
     ["winrate-analysis"],
     ["matchup-matrix"],

@@ -142,6 +142,7 @@ function cardEl(c, opts = {}) {
   const token = !!c.token;
   const cls = ["mc", opts.size || "", token ? "token" : "", c.tapped ? "tapped" : "", c.sick ? "sick" : "", opts.isNew ? "new" : "",
     c.attacking ? "atk" : ""].join(" ");
+  if (c.hidden) return h("div", { class: `mc back ${opts.size || ""}`, title: "A card you never saw" });
   const label = c.face || short(c.name) || "Token";
   const el = h("div", { class: cls, title: c.printed ? `${label} (printed: ${c.printed})` : label });
   if (!token && c.name) {
@@ -200,7 +201,7 @@ async function boot() {
     $("#fmt-status").textContent = "The lab server isn't answering. Start it again with Matchup Lab.bat.";
     return;
   }
-  $("#version").textContent = `mtg-data ${S.info.version}`;
+  Lab.start({ format: () => $("#format").value, pick: pickFormat, formats: newFormats, fresh: (name, said) => { if (name === S.format && !S.poolName) loadFormat(); toast(said || `${name} is up to date.`, true); }, say: toast });
   const st = S.info.settings || {};
   S.games = st.games || 1000;
   S.policy = st.policy || "aggro-tapout";
@@ -231,17 +232,29 @@ async function boot() {
   const sel = $("#format");
   sel.innerHTML = "";
   if (!S.info.formats.length) {
-    $("#fmt-status").textContent = "No formats with scraped lists yet. Run a format's scrape first.";
+    $("#fmt-status").textContent = "No format has any lists yet. Add one from the menu at the top.";
     return;
   }
   for (const f of S.info.formats) sel.append(h("option", { value: f }, f));
   const ask = new URLSearchParams(location.search);  // from the Format page: ?format=Standard&vs=Dimir Midrange
   sel.value = [ask.get("format"), st.format, S.info.formats[0]].find(f => S.info.formats.includes(f));
+  Lab.paint();
   if (S.poolName) showPool();
   setInterval(() => { if (!S.run || S.run.status !== "running") fetch("/api/run").catch(() => {}); }, 20000);  // keeps the server up, during the first load too
   await loadFormat();
   if (ask.get("vs")) tickFrom(ask.get("vs"));
   pollRun(true);
+}
+
+function pickFormat(name) { $("#format").value = name; Lab.paint(); loadFormat(); }
+// The list of formats changed in the header's menu. One that's gone from it isn't on the page any more either.
+async function newFormats() {
+  S.info.formats = (await api("/api/info").catch(() => S.info)).formats;
+  const had = $("#format").value, first = !had;
+  $("#format").replaceChildren(...S.info.formats.map(f => h("option", { value: f }, f)));
+  if (first && S.info.formats.length) return location.reload();
+  if (S.info.formats.includes(had)) $("#format").value = had; else if (S.info.formats.length) loadFormat();
+  Lab.paint();
 }
 
 // One matchup, picked on the Format page. The two pages can name a deck a little differently, so spelling is ignored.
@@ -275,9 +288,10 @@ async function askFormat() {
 
 async function loadFormat() {
   const mine = loadFormat.n = (loadFormat.n || 0) + 1;  // a slow load the user has moved on from must not paint over the next one
-  S.format = $("#format").value;
+  if (S.format !== $("#format").value) { S.format = $("#format").value; Past.load(); }
   $("#fmt-status").textContent = `Loading ${S.format}: card data, Forge scripts and opponents' lists. The first load downloads them and can take several minutes…`;
-  $("#opps tbody").innerHTML = "";
+  $("#opps tbody").replaceChildren(...Array.from({ length: 8 }, (_, i) => h("tr", { class: "ghosts", "aria-hidden": "true" }, h("td", { class: "ck" }), h("td", {}, h("div", { class: "deckcell" }, h("i", { class: "chip" }), h("i", { class: "gl", style: { width: `${150 - 11 * (i % 4)}px` } }))),
+    h("td", { class: "num" }, h("i", { class: "gl", style: { width: "60px" } })), h("td", { class: "num" }, h("i", { class: "gl", style: { width: "22px" } })), h("td", {}, h("i", { class: "gl", style: { width: "130px" } })))));
   try {
     const d = await askFormat();
     if (mine !== loadFormat.n) return;
@@ -426,11 +440,9 @@ $("#pool-file").addEventListener("change", async e => {
 });
 $("#pool-clear").addEventListener("click", async () => { S.poolName = null; showPool(); await loadFormat(); });
 function showPool() {
-  $("#pool-label").textContent = S.poolName ? `Opponents: ${S.poolName}` : "Opponents: scraped lists";
+  $("#pool-label").textContent = S.poolName ? `Opponents from ${S.poolName}.` : "Opponents from your data.";
   $("#pool-clear").classList.toggle("hidden", !S.poolName);
 }
-$("#format").addEventListener("change", loadFormat);
-
 // ------------------------------------------------------------------------------------------ variants
 function renderVariants() {
   const box = $("#variants");
@@ -534,6 +546,8 @@ $("#tick-none").addEventListener("click", () => { S.ticked.clear(); S.mode = "me
 
 // ------------------------------------------------------------------------------------------ tabs
 function tab(name) {
+  if (name === "past") Past.load();
+  if (name === "games") Games.load();
   document.body.classList.toggle("focus", name === "replay");
   $$(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
   $$(".tab").forEach(t => t.classList.toggle("on", t.id === `tab-${name}`));
@@ -576,10 +590,12 @@ async function pollRun(quiet = false) {
   try { S.run = await api("/api/run"); } catch (e) { if (!quiet) setStatus("Lost the lab server: is its window still open?", true); return; }
   paintRun();
   if (S.run.status === "running") pollTimer = setTimeout(pollRun, 700);
-  else if (S.run.results && (!S.results || S.results._id !== S.run.id)) {
+  else if (S.run.results && S.shown !== S.run.id) {  // a run that's over is put on screen once: after that a past one can take its place
+    S.shown = S.run.id;
     S.results = S.run.results;
-    S.results._id = S.run.id;
     renderResults();
+    if (S.results.unkept) toast(S.results.unkept);
+    Past.load();
     if (!quiet) tab("results");
   }
 }
@@ -657,6 +673,7 @@ function renderResults() {
       h("div", { class: "d" }, `${pct(f.win)} win · ${pct(f.loss)} loss`),
       fd ? verdict(fd.delta, fd.margin) : null));
   });
+  box.append(Past.heading(R));
   if (R.cover) box.append(h("p", { class: "rough" }, R.cover));
   box.append(h("div", { class: "summary" }, cards));
 
@@ -686,8 +703,7 @@ function renderResults() {
   box.append(h("div", { class: "res-foot" },
     h("span", {}, `${fmtN(R.games)} games a matchup, ${R.turns} turns, ${R.format}${R.since ? `, opponents' lists since ${R.since}` : ""}. ` +
       `${R.complete ? "" : "Stopped early: the numbers cover the games played. "}Game 1 only. Compare variants and playstyles rather than reading a win rate as a prediction.${R.caution || ""}`),
-    h("button", { type: "button", onclick: () => api("/api/open", { what: "report" }).catch(e => toast(e.message)) }, "Open report"),
-    h("button", { type: "button", onclick: () => api("/api/open", { what: "folder" }).catch(e => toast(e.message)) }, "Open folder")));
+    R.run ? h("button", { type: "button", onclick: () => Past.note(R) }, "Keep the report as a note") : null));
   paintCards(box);
 }
 
@@ -698,6 +714,7 @@ function detailRow(r, vs) {
   const seq = r.seq || "";
   const grid = h("div", { class: "games" }, ...[...seq].slice(0, 400).map((c, i) =>
     h("button", { type: "button", class: `g ${c}`, title: `Game ${i + 1}: ${c === "W" ? "we win" : c === "L" ? "they win" : "still going"}`, onclick: e => { e.stopPropagation(); openReplay("as is", r.opponent, i); } })));
+  if (!seq) return h("tr", { class: "detail" }, h("td", { colspan: 6 + vs.length }, h("h3", {}, "How the games went, as is"), h("div", { class: "kv" }, stats), h("div", { class: "note" }, "This comes from an old report, which kept the totals and not each game, so there's nothing to replay.")));
   const right = [h("h3", {}, `Games 1–${Math.min(400, seq.length)} of ${fmtN(seq.length)}, as is: green we win, red they win, grey still going. Click one to replay it`), grid];
   vs.forEach((v, i) => {
     const x = r.variants[v];
@@ -720,7 +737,7 @@ async function openReplay(variant, opponent, seed) {
   $("#replay").classList.add("hidden");
   stopPlay();
   try {
-    const R = await api("/api/replay", { variant, opponent, seed });
+    const R = await api("/api/replay", { variant, opponent, seed, run: S.results?.run, format: S.results?.format });
     S.replay = prepReplay(R);
     S.step = 0;
     const names = new Set();
@@ -768,6 +785,26 @@ function renderReplay() {
   $("#replay-empty").classList.add("hidden");
   box.classList.remove("hidden");
   box.innerHTML = "";
+  if (R.real) box.append(Games.top(R)); else box.append(...runHead(R));
+
+  const body = h("div", { class: "rp-body" });
+  const tableTop = h("div", { class: "table-top" });
+  body.append(tableTop);
+  const log = h("ol");
+  R.evs.forEach((ev, i) => {
+    if (ev.kind === "turn") log.append(h("li", { class: `turnh ${ev.who}`, "data-i": i, onclick: () => goto(i) }, ev.text));
+    else log.append(h("li", { class: `${ev.kind === "end" ? "end" : ""} k-${ev.kind}`, "data-i": i, onclick: () => goto(i) }, logLine(ev.text, "Opponent", ev.kind)));
+    const it = R.real && Games.beside(R, i);
+    if (it) log.append(it);
+  });
+  body.append(h("div", { class: "log" }, h("div", { class: "lh" }, h("span", {}, "Game log"), h("span", {}, "← → step · Shift jumps a turn · Space plays")), log));
+  box.append(body);
+  sizeTable();
+  paintStep();
+}
+
+// The line above a simulated game: how it came out, and which one to watch next.
+function runHead(R) {
   const variants = S.results ? S.results.variants : [R.variant];
   const opps = S.results ? S.results.rows.map(r => r.opponent) : [R.opponent];
   const vSel = h("select", {}, ...variants.map((v, i) => h("option", { value: v }, i ? `Variant ${i}: ${v}` : "As is")));
@@ -778,26 +815,14 @@ function renderReplay() {
   const go = () => openReplay(vSel.value, oSel.value, Math.max(0, (Number(seedIn.value) || 1) - 1));
   vSel.addEventListener("change", go); oSel.addEventListener("change", go); seedIn.addEventListener("change", go);
   const games = S.results ? (S.results.rows.find(r => r.opponent === R.opponent) || {}).games || 1 : 1;
-  box.append(h("div", { class: "rp-head" },
+  const head = h("div", { class: "rp-head" },
     h("span", { class: "result-pill " + R.res }, R.res === "W" ? "WIN" : R.res === "L" ? "LOSS" : "NOT FINISHED"),
     h("span", { class: "title" }, `vs ${short(R.opponent)}`),
     h("span", { class: "meta" }, `Game ${R.seed + 1} · ${R.on_play ? "you're on the play" : "you're on the draw"} · ${styleName(R.policy)} · ${R.variant === "as is" ? "your list as is" : R.variant}`),
     h("div", { class: "pick" }, vSel, oSel, h("span", { class: "meta" }, "Game"), seedIn,
       h("button", { type: "button", title: "Previous game", onclick: () => { seedIn.value = Math.max(1, R.seed); go(); } }, "‹"),
-      h("button", { type: "button", title: "Next game", onclick: () => { seedIn.value = Math.min(games, R.seed + 2); go(); } }, "›"))));
-
-  const body = h("div", { class: "rp-body" });
-  const tableTop = h("div", { class: "table-top" });
-  body.append(tableTop);
-  const log = h("ol");
-  R.evs.forEach((ev, i) => {
-    if (ev.kind === "turn") log.append(h("li", { class: `turnh ${ev.who}`, "data-i": i, onclick: () => goto(i) }, ev.text));
-    else log.append(h("li", { class: `${ev.kind === "end" ? "end" : ""} k-${ev.kind}`, "data-i": i, onclick: () => goto(i) }, logLine(ev.text, "Opponent", ev.kind)));
-  });
-  body.append(h("div", { class: "log" }, h("div", { class: "lh" }, h("span", {}, "Game log"), h("span", {}, "← → step · Shift jumps a turn · Space plays")), log));
-  box.append(body);
-  sizeTable();
-  paintStep();
+      h("button", { type: "button", title: "Next game", onclick: () => { seedIn.value = Math.min(games, R.seed + 2); go(); } }, "›")));
+  return [head, R.then && R.then !== R.res ? h("p", { class: "rough" }, `When this ran, the game came out ${{ W: "a win", L: "a loss", O: "unfinished" }[R.then]}. The simulator plays some of these cards differently now.`) : ""];
 }
 
 function logLine(text, oppName, kind) {
@@ -868,7 +893,7 @@ function paintStep() {
 function handEl(P, who) {
   const el = h("div", { class: `hand ${who}` });
   for (const c of P.hand) {
-    const el2 = cardEl({ name: c.name, face: c.face }, { size: who === "us" ? "inhand" : "small" });
+    const el2 = cardEl({ name: c.name, face: c.face, hidden: c.hidden }, { size: who === "us" ? "inhand" : "small" });
     if (c.exiled) { el2.classList.add("exiled"); el2.append(h("div", { class: "flag", title: "Exiled, and playable this turn only" }, "EXILED")); }
     el.append(el2);
   }
@@ -883,7 +908,7 @@ function sideEl(P, prevP, who, R, active) {
   const lifeCls = prevP && P.life < prevP.life ? "hit" : prevP && P.life > prevP.life ? "up" : "";
   const name = isUs ? (R.our_commander ? `You · ${shortest(R.our_commander)}` : "You") : `Opponent · ${R.oppName}`;
   const tags = [active ? h("span", { class: "tag active" }, "ACTIVE") : null, P.monarch ? h("span", { class: "tag crown" }, "MONARCH") : null,
-    isUs && P.posture && !S.replay.policy.startsWith("aggro") ? h("span", { class: "tag", title: "the posture the playstyle chose this turn" }, P.posture.toUpperCase()) : null];
+    isUs && P.posture && !R.real && !S.replay.policy.startsWith("aggro") ? h("span", { class: "tag", title: "the posture the playstyle chose this turn" }, P.posture.toUpperCase()) : null];
   const cmdName = P.commander ? P.commander.name : null;
   const whoEl = h("div", { class: "who" },
     cmdName ? artChip(cmdName, "avatar") : null,
@@ -926,7 +951,7 @@ function sideEl(P, prevP, who, R, active) {
   // mana open is spent from lands first: what's left sits in mana creatures and rocks, then lands
   const dorks = P.board.filter(c => c.ramp && !c.tapped && !c.sick).length;
   const landSources = Math.max(0, P.sources - P.rocks.length - dorks);
-  let tapped = Math.max(0, landSources - Math.max(0, P.mana - dorks - P.rocks.length));
+  let tapped = R.real && !R.sim ? 0 : Math.max(0, landSources - Math.max(0, P.mana - dorks - P.rocks.length));
   const rowL = h("div", { class: "row lands" });
   for (const [, g] of lands) {
     const t = Math.min(g.n, Math.max(g.late, 0));

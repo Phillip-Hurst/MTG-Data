@@ -2,16 +2,195 @@
 
 [![ci](https://github.com/Phillip-Hurst/MTG-Data/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Phillip-Hurst/MTG-Data/actions/workflows/ci.yml)
 
-Magic: The Gathering tournament results, from the scrape to a meta read you can
-check, plus a reviewer for your own games that asks before it grades. A Python
-pipeline pulls results from melee.gg, MTGO, mtgtop8 and Scryfall, decides which of
-them belong, labels every deck, and turns what's left into win rates with their
-uncertainty attached. It ships as a Claude plugin with five skills that run the
-pipeline and explain what it found.
+A web app for getting ready to play competitive Magic. It reads tournament results from
+melee.gg, MTGO and mtgtop8 and tells you what you'll face, how your deck does against it, and
+how far to trust that. Then it plays your list against the field thousands of times, and goes
+through your own Arena games turn by turn.
 
-![The Format page: every deck's share, its last two weeks, record, 95% range and estimate](docs/img/format-page.png)
+It runs on your computer and opens in your browser. Your lists, notes and games stay with you.
 
-## The problem
+![The page it opens on: your deck, the field you'll meet, your list beside the others, and what its pilots are changing](docs/img/prep.png)
+
+## Start it
+
+You need Python 3.10 or newer, and git.
+
+```
+git clone https://github.com/Phillip-Hurst/MTG-Data
+cd MTG-Data
+python mtg.py matchup-lab
+```
+
+On Windows you can double-click `Matchup Lab.bat` in place of the last line. Then pick a format.
+It opens once the first lists are in, about 10 minutes, and the rest keeps coming behind it.
+
+![The first time: pick a format to start with](docs/img/first-run.png)
+
+MTGO's results come with that. Paper results come from melee.gg, which only answers a real
+browser, so install one for it once:
+
+```
+pip install -e .
+playwright install chromium
+```
+
+## How to use it
+
+| You want to | Go to |
+|---|---|
+| Know what you'll face on Saturday | [Format, on the Prep tab](#prep-for-an-event) |
+| See what's winning, and how sure that is | [Format, on the Decks and Matchups tabs](#read-the-format) |
+| Find out if a swap helps your deck | [Matchup Lab](#test-your-list) |
+| Go back over your own Arena games | [Matchup Lab, on Your games](#go-over-your-own-games) |
+| Write down what you've learned | [Notes](#keep-notes) |
+| Know what rotation takes from your deck | [Format, on the Rotation tab](#get-ahead-of-rotation) |
+| Add a format, or bring it all up to date | [The format menu and Update data](#keep-it-up-to-date) |
+
+### Prep for an event
+
+That's the picture at the top. Pick your deck, or paste your list and it works out which deck
+you're on. It remembers both.
+
+- **The field you'll meet:** how often you'll see each deck, your matchup with its range, and what
+  that matchup is worth to you. The costliest is on top.
+- **Your list beside the others:** staples you don't have, cards few people play, and where your
+  numbers differ.
+- **What its pilots are changing,** and the newest good results with what each one changed.
+
+When you know the field, **Test plan** splits the practice matches you have time for. You play
+more against decks you'll see often and matchups that aren't settled. It downloads a real list
+for each one, and a log sheet.
+
+![Test plan: 40 practice matches split across the expected field](docs/img/test-plan.png)
+
+### Read the format
+
+**Decks** has every deck's share, its last two weeks, its record and the range the true win rate
+probably sits in. Click one for its matchups, the cards every list plays, and a real list to copy.
+
+![Decks: share, last two weeks, record, 95% range and estimate](docs/img/format-page.png)
+
+**Matchups** is the head-to-head grid with the matches behind each cell. **Cards** is what's
+being played and what's rising. On **What to play** you set the field you expect, and every deck's
+expected result moves with it. **Events** lists what went in and what was left out, with the reason.
+
+### Test your list
+
+This is the simulator. It plays your 60 against real lists people registered, with both sides
+making plays, and shows you every game.
+
+1. **Paste your list.** Moxfield, MTGO and Arena exports all work, and it checks the list is legal.
+2. **Pick opponents.** The top of the field by share, or only the decks you tick.
+3. **Add a swap.** Each variant is played with the same shuffles as your list, so what changes is
+   the card.
+4. **Press Run.** 1,000 games against 10 decks, with one swap, took 9 minutes on 2 cores.
+
+![Setting up a run: your list, a swap, and the field to play against](docs/img/lab-setup.png)
+
+The results give you the change with its margin. Here, a second Erode over Seam Rip costs 0.7 points,
+and that's more than luck. The yellow lines are the simulator telling on itself: those decks win
+more or less in it than they do in real events.
+
+![Results: each matchup, and what the swap changed](docs/img/lab-results.png)
+
+Open a matchup for how the games went. Every square is a game.
+
+![One matchup opened: how the games went, and every game to click](docs/img/lab-games.png)
+
+Click one to watch it. The arrow keys step through it, and Shift jumps a turn. Read a few before you
+trust a number.
+
+![A replay: the table, both hands, and the game log](docs/img/replay.png)
+
+**Past runs** keeps all of them with their replays. Name one, say what you took from it, open it again
+or set it up again.
+
+![Past runs: each run's matchups on one scale](docs/img/past-runs.png)
+
+**What it's good for:** comparing two versions of your list. It can't call a matchup. It picks the
+right favourite 55% of the time, so take matchups from the Format page.
+
+### Go over your own games
+
+Paste your [untapped.gg](https://mtga.untapped.gg) profile link once, and it fetches your Standard and
+Pioneer matches from Arena. Then it puts the simulator in your seat for every turn you played, with
+the cards you had, and shows you where the two of you differ.
+
+![The cards the simulator plays differently, with yours and its rate for each](docs/img/your-games-cards.png)
+
+Open a card to see the turns, and a turn to see the table. What the simulator did is in the log
+beside what you did.
+
+![A turn from a real game, with the simulator's choice beside it](docs/img/your-games.png)
+
+A gap is a question. The simulator can't see your plan or your bluff, and sometimes it's the one
+that's wrong. Your opponents' names are never kept.
+
+### Keep notes
+
+A note for each deck, with its results at the top, beside your match reviews and play profile. The
+decks people play most come first, so you can see which ones you haven't written about. They're
+Markdown files on your computer, and Obsidian or any other editor opens them too.
+
+![Notes: the field on the left, and a deck's note with its results at the top](docs/img/notes.png)
+
+### Get ahead of rotation
+
+It counts the spells and lands your list is about to lose, names cards that stay and do the same job,
+and does it for every deck in the format. It won't guess who survives: we tested 3 ways of forecasting
+that on 5 past rotations, and [all 3 failed](docs/rotation.md).
+
+![Rotation: what leaves, what your list loses, and what each deck loses](docs/img/rotation.png)
+
+### Keep it up to date
+
+Press **Update data**. It reads every source again for every format you track, and shows each step.
+You can close the page while it runs. The bars are the lists on file for each day, so a gap is
+something you can see.
+
+![Your data: each format's lists by day](docs/img/your-data.png)
+
+Update at least once a week, because mtgtop8 only lists its newest 20 events. The page can do it by
+itself when you open it, if you turn that on.
+
+You can also leave an event out of the numbers, or fix the name on one list. Your data lists what
+you've changed, each with an undo.
+
+## New in 4.3
+
+This started as scrapers that Claude read. 4.0 added pages to look at. With 4.3 you run the whole
+thing from them.
+
+- **Add formats and update data from the page.** You don't need a terminal once it's open.
+- **Notes,** with search, editing and your results in them.
+- **Past runs:** every simulation is kept, with its replays.
+- **Your games:** your Arena matches, with the simulator in your seat.
+- **Rotation:** what's leaving, for your list and every deck.
+
+The [changelog](CHANGELOG.md) has the rest.
+
+## With Claude
+
+Everything above works by itself. If you use Claude, the plugin adds five skills that read the same
+data and explain it.
+
+```
+/plugin marketplace add Phillip-Hurst/MTG-Data
+/plugin install mtg-data@mtg-data
+```
+
+| Skill | What it does | Ask it |
+|---|---|---|
+| `mtg-tournament-analysis` | Reads the format: shares, win rates, matchups, what moved, and which cards are quietly performing | "What should I play this weekend?" |
+| `deck-sim` | Runs the simulator and reads the results with you | "Is Spell Snare better than Force Spike in my deck?" |
+| `vod-review` | Finds the decisions that decided a game. It asks what you were thinking before it grades one, and keeps a profile of your habits | "Why did I lose that match?" |
+| `deck-check` | Fixes a deck that's under the wrong name | "This deck's labelled wrong" |
+| `rules-check` | Quotes the Comprehensive Rules, with the rule number | "Can I respond to that?" |
+
+Keep the clone as well: it holds your data, and a plugin update replaces the plugin's own folder.
+[`CLAUDE.md`](CLAUDE.md) says which skill answers what.
+
+## Why you can trust a number here
 
 Tournament results are public and they are dirty. An event index says Standard and
 the decklists say Modern. Pre-ban results sit in the same files as post-ban ones,
@@ -24,9 +203,9 @@ Standard" pool didn't belong, among them a pre-ban event, a Modern team event an
 an Artisan side event. Every script exited 0. A published note put a deck at 6.8%
 of the metagame 17 days after one of its cards was banned.
 
-Most of this repo is the answer to that.
+Most of the code under the page is the answer to that.
 
-## How a number earns its place
+### What it does about that
 
 **Events are judged by their decklists.** Every scraped event is checked against
 the format's legal card pool and the ban list as of the era's start. Events that
@@ -60,142 +239,48 @@ those records would flatter every deck, so only the top 8 bracket does.
 read an event file. A snapshot is refused from a pool that was never validated,
 was validated for another era, or was rescraped since. Each one says why.
 
-**Same data, same output.** `scripts/check_determinism.py` runs 28 offline
+**Same data, same output.** `scripts/check_determinism.py` runs 29 offline
 commands twice on a copy of real data under different hash seeds and compares
 exit codes, output and every file written. Building it turned up three commands
 that broke ties by set order, so the same data printed a different ranking each
-run. All 28 runs match now.
+run. All 29 match now.
 
 Thirty-six rules like these are written down in [data quality](docs/data-quality.md),
 each traced to the code that enforces it and the tests that pin it.
 
-## What's been checked, and what came back
+### What's been checked, and what came back
 
 | Claim | Check | Result |
 |---|---|---|
 | A 95% range holds the truth 95% of the time | Made-up formats with known matchups, 200 of them, in five shapes | 95% on matchups in a format like Standard, 94% on a deck against the field. 89% when matchups are far more lopsided than Standard's. |
 | Unnamed MTGO lists get the right deck name | Hide the name of every list an editor or an organizer named, and guess it from the rest | On the lists people named: it names 89% of them, and 94% of those names match. 71% and 71% with the era before included. The page warns under 85%. |
 | Paper records are counted right | The Format page against the older win-rate report, written separately | The same wins and losses on all 27 decks both list |
-| Same data, same output | 28 commands run twice under different hash seeds | Identical |
+| Same data, same output | 29 commands run twice under different hash seeds | Identical |
 | The simulator plays Standard's cards | The top 22 decks, card by card, weighted by how much each is played | 97% play in full. The rest are named, with what's missing. |
 | The simulator's decks win as often as the real ones | 805 real Standard matches, 1,487 Duel Commander ones | A deck's win rate misses by 11.7 points on average in Standard and 10.0 in Duel Commander. With that many matches, about 5 of those points are luck. |
 | The simulator predicts a matchup | The same matches | No. It picks the right favourite 55% of the time in Standard. The Format page has the real results for that. |
 
-## Reviewing your own games
-
-The other half of the plugin looks at one player instead of the field.
-`vod-review` reads a game from an untapped.gg match log, a YouTube VOD, a pasted
-log or screenshots, and finds the few decisions that decided it.
-
-**It asks before it grades.** For each decision it flags, it asks what the read
-was and what the player was playing around, at most three questions a match. A
-sound read whose line still lost is graded correct, and only the player's answer
-can show that.
-
-**It judges the decision on what was known at the time.** A play that loses to the
-one card that beats it is often right. A play that wins because the opponent had
-nothing is often a punt.
-
-**It counts habits instead of remembering them.** Every finding names one of 31
-patterns in a fixed registry (`config/play_patterns.json`) and is appended to a
-play ledger, one line per game. A pattern becomes a habit at 3 occurrences across 2
-sessions; one bad night is one bad night. Strengths clear the same bar as leaks,
-and a fixed leak stays visible as fixed.
-
-**It flags its own confirmation bias.** The profile is read at the start of a
-review and written at the end, which makes it easy to find the habit you expected.
-A pattern found mostly because the profile predicted it is marked as such and is
-never offered as the thing to work on.
-
-Pace is measured from VOD timestamps or game durations, or declared unmeasurable;
-it's never inferred from a loss. The ledger and the profile stay on the player's
-machine.
-
-## Getting started
-
-You need Python 3.10 or newer and git. Nothing has to be installed first.
-
-```
-git clone https://github.com/Phillip-Hurst/MTG-Data
-cd MTG-Data
-python scripts/setup_workspace.py
-```
-
-Setup asks which formats to track, builds a folder for each one beside the clone, and
-pulls the legal card pool, the current metagame, the newest tournament lists and the last
-two weeks of MTGO with every player's record. Allow ten minutes a format, a little more
-for one with a deep card pool: Scryfall limits how fast it can be asked, and mtgo.com is
-slow. Setup also offers to install Playwright, which only the melee.gg scrape needs. Then:
-
-| Next step | Command | What it needs |
-|---|---|---|
-| Open the Format page and Matchup Lab | `Matchup Lab.bat`, or `python mtg.py matchup-lab` | Nothing. MTGO's win rates are there at once; paper's come with a scrape. |
-| Get paper results and matchups | `scrape.bat` or `./scrape.sh` in the format's folder | A browser: melee.gg only answers a visible Chrome window |
-| Check it's all working | `python mtg.py status` | Nothing. Says what's stale or broken, and the command that fixes it. |
-| Ask about the format | the `mtg-tournament-analysis` skill | A scrape, or the mtgtop8 lists for a first read |
-| Review a game | the `vod-review` skill with a log, VOD or screenshots | Nothing. The ledger needs the workspace. |
-| Look up a rule | the `rules-check` skill | Nothing |
-
-Every pipeline step is also a command: `mtg --help` lists them in the order data
-moves through them, and `python mtg.py --help` does the same with no install. The
-[user guide](docs/user-guide.md) covers each one.
-
-To add the skills to Claude:
-
-```
-/plugin marketplace add Phillip-Hurst/MTG-Data
-/plugin install mtg-data@mtg-data
-```
-
-The plugin brings the skills; the clone holds your data. Keep both. A plugin update
-replaces the plugin's own folder.
-
-To work on the code, `pip install -e ".[dev]"` adds pytest and ruff.
-
-## The Format page
-
-One page for "what do I need to know before I start testing", served from your own
-machine:
-
-- **Prep**, where it opens: pick your deck or paste your list. You get your matchups against the
-  field with what each one is worth to you, your list beside the ones people are playing now,
-  the cards your deck's pilots are changing, and the newest good results with what each one
-  changed. It remembers your deck.
-- **Decks**: share by players, and share now. A set's first big event can fill its window:
-  in late December 2026 the most-played deck in Star Trek's paper events was one the World
-  Championship had been full of six weeks earlier, and 0.6% of that fortnight's lists. Then the win
-  rate with its range, an estimate that discounts small samples, top 8s, and the trend by
-  week. Click a deck for its paper and MTGO records, its matchups, the cards every list
-  plays, and one real list to build, ready to copy.
-- **Matchups**: the head-to-head grid, each cell with the matches behind it.
-- **Cards**: what the format plays, main and side, in which decks, and what's rising.
-- **What to play**: set the field you expect and every deck's expected result against
-  it updates.
-- **Test plan**: pick your deck and how many matches you have time for. It splits them by
-  how often you'll meet each deck and how unsettled the matchup is, and downloads the
-  lists to sleeve up and a log sheet.
-- **Events**: what went in, what was left out, and why.
-
-![The Prep tab: a deck's matchups against the field, a list beside everyone else's, and what its pilots are changing](docs/img/prep.png)
-
-![The Test plan tab: practice matches split across the expected field](docs/img/test-plan.png)
+### When the numbers are thin
 
 It warns when a scrape stopped working, when results are old, when a file can't be read and
 when a sample is too thin to rank. You can read paper alone, pro and major events alone, or
 MTGO alone. Everything exports to CSV, and `python mtg.py format-view` prints the same
 numbers in a terminal. `python mtg.py prep` does that for the Prep tab.
 
-## The five skills
+## From a terminal
 
-| Skill | What it does |
+Every step is also a command. `python mtg.py --help` lists them in the order data moves through them,
+and the [user guide](docs/user-guide.md) covers each one. The ones you'd use most:
+
+| | |
 |---|---|
-| `mtg-tournament-analysis` | Reads the format: meta share, win rates, matchup matrix, what moved week over week, and card-level signal across the field. |
-| `deck-check` | Puts every deck under the right archetype name and pushes that name into the files the numbers are built from. |
-| `deck-sim` | Plays your own list against the format's top decks, or alone, in any two-player constructed format, and compares swaps and ways of playing it. `Matchup Lab.bat` opens the same games in the browser, beside the Format page: pick a format, your list, matchups or the full meta, the games per matchup and variants, then replay any game step by step. |
-| `vod-review` | Reviews your own games, interviews you about the decisions it flags, and keeps a play profile of your habits. |
-| `rules-check` | Answers a rules question by quoting the current Comprehensive Rules with the rule number. |
+| `python mtg.py status` | What's stale or broken, and the command that fixes it |
+| `python mtg.py refresh` | The same thing Update data does, for a schedule |
+| `python mtg.py prep --list mylist.txt` | The Prep tab, as text |
+| `python mtg.py rotation --list mylist.txt` | The Rotation tab, as text |
+| `python scripts/setup_workspace.py` | Setup by questions, if you want your data somewhere else |
 
-[`CLAUDE.md`](CLAUDE.md) is the router between them.
+To work on the code, `pip install -e ".[dev]"` adds pytest and ruff.
 
 ## Architecture
 
@@ -227,7 +312,7 @@ More in [architecture](docs/architecture.md).
 | [Data quality](docs/data-quality.md) | The rules a result has to pass, traced to code and tests |
 | [The classifier](docs/classifier.md) | How a deck gets its name, how well that works, and what it would take to trust it further |
 | [Scope and limitations](docs/limitations.md) | What the numbers hold for, how to read them, and where they stop |
-| [User guide](docs/user-guide.md) | Install, scrape, eras, baselines, the play profile, rules lookups |
+| [User guide](docs/user-guide.md) | Every page and command: install, updating, prep, testing a list, eras, the play profile |
 | [The play profile](skills/vod-review/reference/play-profile.md) | The ledger's schema, the pattern registry, and the trend bar |
 | [Changelog](CHANGELOG.md) | Every release, and the defect behind most of them |
 

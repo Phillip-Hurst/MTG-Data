@@ -136,8 +136,17 @@ limit and every core but one, and stops a few minutes after its last tab closes:
    with the real card images (both hands shown), and the game log beside it. Read a few
    before trusting a number; it's the fastest way to spot a card the engine misplays.
 
-The report goes to the format's insights folder as `[C] matchup-lab <deck> <date>.md`
-with its JSON. Games are played in chunks of 200 and saved under `~/.mtg-data/lab`:
+7. **Past runs:** every run is kept with its options, results and replays, and can be named,
+   commented on, set up again or deleted.
+8. **Your games** (Standard and Pioneer): the user's Arena matches, replayed on the same table, with the
+   simulator set down in each of their turns. `python mtg.py arena check` prints it. That's the best
+   way to find a card the engine misplays: `vod-review` has how to read it.
+
+Each run is a folder in `simulations/`, beside the format's `scrapes/`: `report.md` is the report to
+read, and `run.json` has what was asked, each matchup's result, and the user's name and comment
+for it. **Read those when the user asks about a run they played.** A run you play with `--no-gui`
+goes on the same list, and also writes `[C] matchup-lab <deck> <date>.md` and its JSON to the
+insights folder, or to `--out`. Games are played in chunks of 200 and saved under `~/.mtg-data/lab`:
 Stop keeps them, and any later run with the same list or swap, opponent lists,
 playstyle and engine reuses them (more games, an added matchup, the list as is beside
 a new swap). An engine change starts afresh. The numbers equal deck-sim's for the same

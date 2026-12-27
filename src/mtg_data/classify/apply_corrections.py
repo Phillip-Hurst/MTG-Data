@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-apply_corrections.py — read deck-label decisions back out of Obsidian.
+apply_corrections.py — read deck-label decisions back out of the notes.
 
 The loop
 --------
@@ -8,7 +8,7 @@ The loop
    with an empty `Decision:` line under each flagged deck. Until 4.2.0 every scrape
    wrote one, with the line filled in: an untouched note read as a ruling on every
    deck in it.
-2. You type a name on the lines you want to rule on, in Obsidian. A blank one, or
+2. You type a name on the lines you want to rule on, in any editor. A blank one, or
    `skip`, rules on nothing.
 3. This script reads every review note, records each decision in
    archetype_overrides.json keyed by decklist URL, and applies them to
@@ -189,6 +189,40 @@ def read_notes(notes_dirs):
             files.append(path)
             decisions.extend(parse_note(text, key))
     return decisions, files, searched
+
+
+def name_one(data_dir, url, name, was=None, player="", tournament=""):
+    """Call one list something, from Matchup Lab's event page. The results take it from the rulings at once (analyze/pool.py);
+    the next refresh writes it into the files the older tools read."""
+    have = load_overrides(data_dir)
+    before = have["overrides"].get(url)
+    have["overrides"][url] = {"archetype": name, "was": before["was"] if before else was, "player": player, "tournament": tournament,
+                              "decided": date.today().isoformat(), "by": "lab"}  # fmt: skip
+    save_overrides(data_dir, have)
+
+
+def take_back(data_dir, url):
+    """Forget the ruling on one list, and take its name out of the files a refresh wrote it into. Returns the ruling."""
+    have = load_overrides(data_dir)
+    rec = have["overrides"].pop(url, None)
+    if rec is None:
+        raise ValueError("there's no name like that to take back")
+    save_overrides(data_dir, have)
+    if rec.get("was"):
+        apply_to_pairings(data_dir, {url: {"archetype": rec["was"]}})
+    for name, drop in (("melee_deck_cache.json", False), ("mtgo_classifications.json", True)):
+        path = os.path.join(data_dir, name)
+        got = store.read(path, {})
+        mine = [k for k, e in got.items() if (url in k if drop else k == url) and "human-override" in (e.get("status"), e.get("archetype_source"))]
+        for k in mine:
+            if drop:  # the classifier names it again at the next refresh
+                del got[k]
+            else:
+                got[k].pop("archetype_source")
+                got[k]["archetype"] = rec.get("was")
+        if mine:
+            store.write(path, got)
+    return rec
 
 
 def archive_resolved_notes(files, overrides, data_dir, delete=False):
@@ -400,7 +434,7 @@ def apply_to_classifications(data_dir, overrides, dry_run=False):
 
 
 def main():
-    p = argparse.ArgumentParser(description="Apply deck-label corrections made in Obsidian.")
+    p = argparse.ArgumentParser(description="Apply deck-label corrections made in a Mislabeled Decks note.")
     p.add_argument("--format", default=None, help="Format. Overrides mtg_config.json.")
     p.add_argument("--notes-dir", default=None,
                    help="Folder holding the review notes. Without this, the script "

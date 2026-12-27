@@ -239,7 +239,18 @@ class StandardCards:
         )
         sp = E.SPECIAL.get(x["face"], {})
         v = kws + s.etb_worth(x) + E.auto_value(x) * 0.7 + (3.0 if x.get("removal") else 0)
+        if x["face"] == THEORIX:
+            v += s.theorix_pick(P, opp, x)[1]
         return v + 2.0 * sum(1 for k in sp if k.startswith("etb") or k in ("atraxa", "balemurk", "kefka"))
+
+    def best_copy(s, P):
+        """What Superior Spider-Man would be worth beyond a 4/4, cast now: the best creature card in either graveyard."""
+        opp = s.other(P)
+        return max((s.copy_worth(P, opp, x) for V in (P, opp) for x in V.gy if x["creature"]), default=0.0)
+
+    def waits_to_copy(s, P, c):
+        """Spider-Man with nothing worth copying is a plain 4/4 for four: hold him until there is, unless the game won't wait."""
+        return c["face"] == SPIDER_MAN and P.turn < 8 and P.life > 8 and len(P.held()) <= 7 and s.best_copy(P) < 2.0
 
     # ------------------------------------------------------------------ Bringer of the Last Gift
     def gift_worth(s, P, opp):
@@ -267,8 +278,8 @@ class StandardCards:
                     s.enter(X, x, s.other(X))
 
     # ------------------------------------------------------------------ Uldaros Theorix
-    def do_theorix(s, P, opp, a, src, card):
-        """Exile up to one nonland card of each type from the graveyard and cast copies with total mana value 6 or less."""
+    def theorix_pick(s, P, opp, skip=None):
+        """(the cards Uldaros would copy, what they're worth): up to one nonland card of each type, total mana value 6 or less."""
 
         def worth(x):
             if x["inst_sorc"]:
@@ -278,7 +289,7 @@ class StandardCards:
             return E.threat_value(x) * 0.8 + s.etb_worth(x)
 
         pool = sorted(
-            (x for x in P.gy if not x["land"] and x["mv"] <= 6 and not x.get("x_spell")), key=worth, reverse=True
+            (x for x in P.gy if x is not skip and not x["land"] and x["mv"] <= 6 and not x.get("x_spell")), key=worth, reverse=True
         )[:10]
         best, used = [], None
 
@@ -293,6 +304,11 @@ class StandardCards:
                     search(j + 1, left - x["mv"], types | {t}, picked + [x], v + worth(x))
 
         search(0, 6, frozenset(), [], 0.0)
+        return best, used or 0.0
+
+    def do_theorix(s, P, opp, a, src, card):
+        """Exile up to one nonland card of each type from the graveyard and cast copies with total mana value 6 or less."""
+        best, _worth = s.theorix_pick(P, opp)
         P.gy = [x for x in P.gy if not any(x is y for y in best)]
         P.exile += best
         if best:

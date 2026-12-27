@@ -29,6 +29,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $env:PYTHONUTF8 = '1'
+$env:MTG_RUN_BY = 'schedule'   # Matchup Lab shows this run while it goes, and says who started it
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $RepoDir = Split-Path -Parent $PSScriptRoot

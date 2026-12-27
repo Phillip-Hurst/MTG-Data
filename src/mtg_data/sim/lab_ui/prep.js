@@ -59,7 +59,7 @@ function draw(box) {
   if (PREP.error) return fill(box, h("div", { class: "empty" }, PREP.error, " ", h("button", { type: "button", onclick: () => loadPrep() }, "Try again")));
   if (!p) return fill(box, h("div", { class: "empty" }, "Reading your deck…"));
   const d = p.deck ? v.decks.find(x => x.name === p.deck) : null;
-  if (!v.decks.length) return fill(box, h("div", { class: "empty" }, "Nothing in this window. Pick a wider one above, or scrape the format first."));
+  if (!v.decks.length) return fill(box, h("div", { class: "empty" }, "Nothing in this window. Pick a wider one above, or update your data."));
   fill(box, h("div", { class: "prep" }, d ? band(d, p) : chooser(p),
     h("div", { class: "main" }, fieldPanel(d, p), d ? finishPanel(d, p) : null),
     h("div", { class: "aside" }, d ? [p.list ? listPanel(p) : null, latelyPanel(d, p)] : null, movedPanel(p))));

@@ -114,6 +114,17 @@ def resolve_output_dir(fmt, base_dir=ROOT_DIR):
     return base_dir
 
 
+def mtgo_files(data_dir, fmt=None):
+    """(events, leagues, log) as the MTGO fetchers name them: plain for Standard, with the format's name for any other.
+
+    Until 4.3.0 classify-decks asked every format for Standard's files, so a refresh of Modern always ended in a
+    failure."""
+    slug = re.sub(r"[^a-z0-9]+", "_", (fmt or _default_format()).lower()).strip("_")
+    tag = "" if slug == "standard" else f"{slug}_"
+    names = ("challenge_latest.json", "5-0_latest.json", "deck_log.csv")
+    return tuple(os.path.join(data_dir, f"mtgo_{tag}{name}") for name in names)
+
+
 def _default_format():
     return (os.environ.get("MTG_FORMAT") or "Standard").strip() or "Standard"
 

@@ -18,8 +18,9 @@ from datetime import datetime
 
 from mtg_data.analyze import format_view
 from mtg_data.core import era as mtg_era
+from mtg_data.core import notes, store
 from mtg_data.core.paths import default_data_dir, default_output_dir
-from mtg_data.core.stats import wilson_interval, win_pct
+from mtg_data.core.stats import spelling, wilson_interval, win_pct
 
 # Windows consoles default to cp1252 and choke on box-drawing and accented
 # characters in deck names. Force UTF-8 where the stream supports it.
@@ -64,12 +65,6 @@ TODAY = datetime.now().strftime("%Y-%m-%d")
 # Decks that are really "unclassified" rows, not archetypes.
 JUNK_DECKS = {"", "decklist", "unknown", "deck", "n/a", "-", "—"}
 
-# Map data archetype name → filename slug (file is "[C] {slug}.md")
-NAME_TO_FILENAME = {
-    "Mono-Green Landfall": "Mono Green Landfall",
-    # rest are direct passthrough
-}
-
 # ── Build matchup data section for a single archetype ──────────────────────
 
 def matchup_section(deck, view):
@@ -104,7 +99,7 @@ def matchup_section(deck, view):
     lines = []
     lines.append("## Matchup data")
     lines.append("")
-    lines.append(f"*Updated: {TODAY} · {format_view.sources_line(view)}*")
+    lines.append(f"*Updated: {datetime.now():%Y-%m-%d} · {format_view.sources_line(view)}*")
     lines.append("")
     lo, hi = row["lo"], row["hi"]
     mirror_note = f" · {mirrors // 2} mirror match(es), counted in games only" if mirrors else ""
@@ -125,44 +120,28 @@ def matchup_section(deck, view):
 # ── Update each existing archetype file ────────────────────────────────────
 
 def update_files(view):
+    """Put each deck's numbers in its note. Its own part of the note is all it writes: see core/notes.py."""
     deck_games = format_view.tables(view)[0]
+    by_name = {spelling(notes.title_of(notes.file_name(k))): k for k in deck_games}
     updated = []
     unmatched = []
-    files = glob.glob(os.path.join(ARCH_DIR, "[[]C[]] *.md"))
-    for fp in files:
-        fname = os.path.basename(fp)
-        # Derive deck name from filename: "[C] Izzet Prowess.md" → "Izzet Prowess"
-        slug = re.sub(r"^\[C\]\s*", "", fname).replace(".md", "").strip()
-        # Find matching data key
-        data_key = None
-        for k in deck_games:
-            slug_for_k = NAME_TO_FILENAME.get(k, k)
-            if slug_for_k == slug:
-                data_key = k
-                break
+    for fp in sorted(glob.glob(os.path.join(ARCH_DIR, "[[]C[]] *.md"))):
+        slug = notes.title_of(fp)
+        data_key = by_name.get(spelling(slug))
         if not data_key:
             unmatched.append(slug)
             continue
-
-        with open(fp, encoding="utf-8") as f:
-            content = f.read()
-
         new_section = matchup_section(data_key, view)
         if not new_section:
             continue
-
-        if "## Matchup data" in content:
-            head = content[:content.index("## Matchup data")].rstrip() + "\n\n"
-            new_content = head + new_section
-        else:
-            new_content = content.rstrip() + "\n\n---\n\n" + new_section
+        with open(fp, encoding="utf-8", newline="") as f:
+            content = f.read()
+        new_content = notes.set_part(content.replace("\r\n", "\n"), notes.LIVE, new_section)
 
         # Bump frontmatter date if present
         new_content = re.sub(r"^date:\s*\d{4}-\d{2}-\d{2}",
                              f"date: {TODAY}", new_content, count=1, flags=re.M)
-
-        with open(fp, "w", encoding="utf-8") as f:
-            f.write(new_content)
+        store.write_text(fp, new_content, "\r\n" if "\r\n" in content else "\n")
         updated.append((slug, deck_games[data_key]))
     return updated, unmatched
 
@@ -172,7 +151,7 @@ def documented_slugs():
     slugs = set()
     for fp in glob.glob(os.path.join(ARCH_DIR, "[[]C[]] *.md")):
         fname = os.path.basename(fp)
-        slugs.add(re.sub(r"^\[C\]\s*", "", fname).replace(".md", "").strip())
+        slugs.add(spelling(notes.title_of(fname)))
     return slugs
 
 def build_meta(view):
@@ -300,8 +279,7 @@ def build_meta(view):
     for d, n in real_decks:
         if n < DOC_THRESHOLD:
             continue
-        slug = NAME_TO_FILENAME.get(d, d)
-        if slug not in docs:
+        if spelling(notes.title_of(notes.file_name(d))) not in docs:
             undoc.append((d, n))
     lines.append("## High-volume decks without an archetype file")
     lines.append("")
@@ -331,8 +309,11 @@ def build_meta(view):
     else:
         out_name = f"[C] Meta Snapshot — {FORMAT}.md"
     out = os.path.join(PROJECT_DIR, out_name)
-    with open(out, "w", encoding="utf-8") as f:
-        f.write("\n".join(lines))
+    text = "\n".join(lines)
+    if os.path.exists(out):  # a weekend's recap somebody added below stays
+        with open(out, encoding="utf-8") as f:
+            text = notes.keep_own(f.read(), text, notes.is_snapshot_part)
+    store.write_text(out, text)
     print(f"Meta snapshot written: {out}")
     return out
 

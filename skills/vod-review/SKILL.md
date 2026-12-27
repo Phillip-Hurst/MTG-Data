@@ -166,6 +166,21 @@ from `gameObjects[]` and carry it across `ObjectIdChanged`.
 The replay viewer opens for one reason only: the user asked to see a board, or the log
 endpoint 404s on an incomplete upload. Say which one it is.
 
+#### Let the simulator pick the turns to look at
+
+`python mtg.py arena get` keeps the user's Arena games in the format's `arena/` folder (their profile link
+once, `--profile`), and `python mtg.py arena check` plays every turn of theirs 20 times from the
+position they had. Run both at the start of a batch review. The user has the same thing on Matchup
+Lab's Your games tab, and "Write about it" there starts the note this skill finishes.
+
+- **It finds candidates, never findings.** The simulator plays the cards and a general playstyle. It
+  doesn't know the matchup, the bluff or the plan. A gap goes to the interview as a question.
+- **Check whose mistake it is first.** Superior Spider-Man was the biggest gap in the first 41
+  matches, and the simulator was the one getting him wrong. Watch a turn or two on the page before
+  asking about it, and if the engine's wrong, say so and leave it out of the review.
+- **Only the marked cards are bigger than luck.** `--card "<name>"` lists the turns behind one.
+- Instants and flash aren't compared, so holding up mana still needs you to read the log.
+
 ### YouTube gameplay VOD
 
 Same transcript path `mtg-tournament-analysis` uses for caster recaps, pointed at
@@ -245,8 +260,7 @@ which one you were facing.
    Jace"). Only when none fits does a deck go in as `Unnamed (<five-word shell>)`, and
    it goes to `deck-check` in the same breath. The profile splits on these names, so
    one deck under two names is two decks with half a record each.
-4. Pull the archetype note from
-   `skills/mtg-tournament-analysis/reference/archetypes/` for both. That's where the
+4. Pull the archetype note, `Archetypes/[C] <deck>.md` in the insights folder, for both. That's where the
    game plan, the key cards, and the known matchup numbers live.
 5. **Check the era.** Run `python mtg.py era`. A review of a game from a dead format
    is a history lesson, which is fine, and it should say so. A matchup number quoted
@@ -463,7 +477,7 @@ didn't know to fear.
 Where the card comes from:
 
 - The **Notable cards** and **Key tricks and interactions** tables in the archetype
-  note at `skills/mtg-tournament-analysis/reference/archetypes/`.
+  note, `Archetypes/[C] <deck>.md` in the insights folder.
 - The rogue and deviation lenses of `card-signal`, for cards showing up in that
   archetype's current lists without being in the note yet. That's the good version of
   this question: a card the field has started playing and the note hasn't caught up
@@ -539,7 +553,9 @@ nothing can contradict has stopped being a measurement.
 
 ## Step 6: Write it up
 
-Save to the insights folder as `[C] VOD Review - {opponent deck or event} {YYYY-MM-DD}.md`.
+Save to the insights folder as `[C] VOD Review - {opponent deck or event} {YYYY-MM-DD}.md`. If the user
+started one from Matchup Lab (`VOD Review - {their deck} {date}.md`, no `[C]`), that's their note: ask before
+writing in it.
 
 ```markdown
 ---

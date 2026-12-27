@@ -29,7 +29,7 @@ import re
 from typing import NamedTuple
 
 from mtg_data.classify import card_rules, colours
-from mtg_data.core import cardnames, store
+from mtg_data.core import cardnames, left_out, store
 from mtg_data.core import era as mtg_era
 from mtg_data.core import events as event_index
 from mtg_data.core.paths import CONFIG_DIR
@@ -441,7 +441,7 @@ def _melee(data_dir, fmt, since, until, attrs=None):
         notes["no paper"] = 1
         return [], {}, {}, notes, []
     verdicts, vpath = ce.load_verdicts(data_dir, fmt)
-    index = event_index.load(data_dir, fmt)
+    index, left = event_index.load(data_dir, fmt), left_out.load(data_dir)
     files = {t: p for t, p, _q in ce._event_files(data_dir, fmt, "pairings")}
     tables = {t: p for t, p, _q in ce._event_files(data_dir, fmt, "standings")}
     matches, entries, events, undated = [], {}, {}, []
@@ -450,6 +450,8 @@ def _melee(data_dir, fmt, since, until, attrs=None):
     resolver = deck_labels.Resolver(data_dir)
     resolver.attrs = attrs or {}
     for tid, path in files.items():
+        if tid.lower() in left:
+            continue
         v = verdicts.get(tid) or {}
         if v.get("verdict") in ce.DROP_VERDICTS and not v.get("by_date"):
             notes["ruled out by the validator"] += 1
@@ -561,6 +563,7 @@ def _published_lists(data_dir, since, until, commander, notes, rules=None):
     """MTGO's and mtgtop8's lists, one row each. mtgtop8 first: its editors name every deck, and it carries many of the
     MTGO events too. One player's list on one day at both sites is one list, under whichever name is better."""
     classes, ruled = _trusted_classes(data_dir, notes)
+    by_hand = _by_hand(data_dir)
     rules = rules or card_rules.Rules()
     out, seen, top8 = [], set(), collections.defaultdict(list)
     paths = [("mtgtop8", p) for p in sorted(glob.glob(os.path.join(data_dir, "mtgtop8_*_events.json")))]
@@ -568,6 +571,9 @@ def _published_lists(data_dir, since, until, commander, notes, rules=None):
     events = [(site, ev) for site, path in paths for ev in _read(path, [], notes)
               if re.fullmatch(r"\d{4}-\d\d-\d\d", ev.get("date") or "") and _within(ev["date"], since, until)]  # fmt: skip
     copies = _copies(events)
+    left = left_out.load(data_dir)
+    if left:  # and mtgtop8's copy of an MTGO event goes with it, or it'd come back in under the other site's name
+        events = [(site, ev) for site, ev in events if not {(ev.get("url") or "").lower(), copies.get(ev.get("url") or "", ("", ""))[1].lower()} & left.keys()]
     for site, ev in events:
         date = ev["date"]
         if site == "mtgtop8" and copies.get(ev.get("url") or "", ("",))[0] == "mtgtop8":
@@ -592,6 +598,8 @@ def _published_lists(data_dir, since, until, commander, notes, rules=None):
                     name = next((n for n in (d.get("label"), d.get("deck")) if (n or "").lower() not in ("", "unknown")), None)
                 if name and key not in ruled:  # a person's word on one list is the last one
                     name = rules.settle(normalize(name), d.get("mainboard"))
+                if url.lower() in by_hand:
+                    name, ours = by_hand[url.lower()], False
             x = Decklist(name, date, _spelled(ev.get("name")), str(d.get("place") or d.get("rank") or ""),
                          _spelled(d.get("player")), url, d.get("mainboard") or {}, d.get("sideboard") or {}, site,
                          ev.get("url") or "", _number(ev.get("players")), ours=ours)  # fmt: skip
@@ -654,10 +662,15 @@ def _trusted_classes(data_dir, notes):
     return out, ruled
 
 
+def _by_hand(data_dir):
+    """{a list's address: the name a person gave that one list}"""
+    got = _read(os.path.join(data_dir, "archetype_overrides.json"), {}, collections.Counter()).get("overrides", {})
+    return {u.lower(): r["archetype"] for u, r in got.items() if isinstance(r, dict) and r.get("archetype")}
+
+
 def _ruled(data_dir):
     """The addresses of the lists a person has named one by one."""
-    by_hand = _read(os.path.join(data_dir, "archetype_overrides.json"), {}, collections.Counter()).get("overrides", {})
-    return {u.lower() for u in by_hand} | {k.rpartition(";")[2] for k in _trusted_classes(data_dir, collections.Counter())[1]}
+    return _by_hand(data_dir).keys() | {k.rpartition(";")[2] for k in _trusted_classes(data_dir, collections.Counter())[1]}
 
 
 def tokens(main):
@@ -819,11 +832,11 @@ def lookalikes(lists, least=0.75, sample=25):
 
 def _mtgo(data_dir, since, until, lists, matches, bracket, records, entries, events):
     """Add the MTGO events that publish records and a bracket (fetch_mtgo_json keeps both) to the pool, in place."""
-    named = {x.url.lower(): x for x in lists if x.site == "mtgo"}
+    named, left = {x.url.lower(): x for x in lists if x.site == "mtgo"}, left_out.load(data_dir)
     for path in sorted(glob.glob(os.path.join(data_dir, "mtgo_*challenge_latest.json"))):
         for ev in _read(path, [], collections.Counter()):  # one that won't open was noted when its lists were read
             date, size = ev.get("date") or "", _number(ev.get("players")) or 0
-            if not date or not _within(date, since, until) or "bracket" not in ev:
+            if not date or not _within(date, since, until) or "bracket" not in ev or ev["url"].lower() in left:
                 continue
             eid, decks, played = ev["url"], {}, 0
             for d in ev.get("decks", []):

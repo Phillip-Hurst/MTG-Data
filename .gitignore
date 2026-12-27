@@ -40,6 +40,8 @@ transcripts/
 # Arena match logs pulled by untapped_log.py. The user's own games, and the
 # opponents' names are in them.
 untapped_logs/
+# The same games, cut down for Matchup Lab's Your games tab.
+arena/
 
 # Comprehensive Rules cache, downloaded by rules_lookup.py. About 1 MB, and it
 # is superseded with every set release, so a committed copy is a stale copy.

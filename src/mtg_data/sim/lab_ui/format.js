@@ -65,10 +65,11 @@ async function boot() {
     $("#format").append(...all.map(f => h("option", { value: f }, f)));
     const want = q.get("format") || keep.get("fv-format", all[0]);
     $("#format").value = all.includes(want) ? want : all[0];
+    S.none = !info.formats.length;
+    Lab.start({ format: () => (S.none ? null : $("#format").value), pick: pickFormat, formats: newFormats, fresh: (name, said) => (said ? (name === $("#format").value && load(true), toast(said, true)) : name === $("#format").value ? came(name) : toast(`${name} is up to date.`, true)), say: toast });
   } catch (e) { return fail(e.message); }
   $("#level").value = keep.get("fv-level", "all");
   if (!$("#level").value) $("#level").value = "all";
-  $("#format").addEventListener("change", () => { $("#window").replaceChildren(); load(); });
   $("#window").addEventListener("change", load);
   $("#level").addEventListener("change", load);
   $("#csv").addEventListener("click", exportCsv);
@@ -77,7 +78,26 @@ async function boot() {
   setInterval(() => fetch("/api/info").catch(() => {}), 60000);  // the server stops when no page has asked anything for a while
   addEventListener("hashchange", () => tab(location.hash.slice(1)));
   tab(location.hash.slice(1) || "prep");
+  S.first = q.get("deck");  // from a note about it
+  if (S.none) return $("#tab-prep").replaceChildren(h("div", { class: "empty" }, "There's no format here yet. ", h("button", { type: "button", onclick: () => Lab.open() }, "Pick one")));
   load();
+}
+
+function pickFormat(name) { $("#format").value = name; $("#window").replaceChildren(); Lab.paint(); load(); }
+// The list of formats changed in the header's menu. One that's gone from it isn't on the page any more either.
+async function newFormats() {
+  const all = (await api("/api/info").catch(() => S.info)).formats, had = $("#format").value;
+  if (S.none && all.length) return location.reload();
+  $("#format").replaceChildren(...all.map(f => h("option", { value: f }, f)));
+  if (all.includes(had)) $("#format").value = had; else if (all.length) pickFormat(all[0]);
+  Lab.paint();
+}
+// An update has finished with the format on screen: read it again and say what it brought.
+async function came(name) {
+  const t = S.view && S.view.format === name ? S.view.totals : null;
+  await load(true);
+  const n = S.view && S.view.totals, more = t && n ? [[n.lists - t.lists, "new lists"], [n.matches - t.matches, "new matches"]].filter(([k]) => k > 0).map(([k, what]) => count(k, what)) : [];
+  toast(`${name} is up to date${t ? (more.length ? `: ${more.join(" and ")}` : ". Nothing new since last time") : ""}.`, true);
 }
 
 function tab(name) {
@@ -85,6 +105,8 @@ function tab(name) {
   $$(".tabs button").forEach(b => { b.classList.toggle("on", b.dataset.tab === name); b.setAttribute("aria-selected", b.dataset.tab === name); });
   $$(".tab").forEach(t => t.classList.toggle("on", t.id === `tab-${name}`));
   history.replaceState(null, "", `#${name}`);
+  for (const el of [$("#window"), $("#level")]) el.classList.toggle("hidden", name === "rotation");  // it's always this era, from everywhere
+  if (name === "rotation") Rotation.show();
 }
 
 function fail(text) { S.failed = true; $("#fresh").replaceChildren(h("ul", {}, h("li", { class: "bad" }, text))); }
@@ -121,6 +143,7 @@ async function load(again = false) {  // again: the same view with something new
   S.of = fmt;
   paint();
   if (picked !== PREP.asked || PREP.saving) loadPrep();  // a deck was picked while this was on its way
+  if (S.first) { const name = S.first; S.first = null; if (v.decks.some(d => d.name === name)) openDeck(name); }
 }
 
 function pickers(v) {
@@ -129,7 +152,7 @@ function pickers(v) {
   $("#window").value = v.window.id;
 }
 
-function paint() { fresh(); asks(); prepTab(); decks(); matchups(); cards(); field(); plan(); events(); }
+function paint() { fresh(); asks(); prepTab(); decks(); matchups(); cards(); field(); plan(); events(); Rotation.fresh(); }
 
 function fresh() {
   const v = S.view, t = v.totals, bits = [];
@@ -148,7 +171,10 @@ function fresh() {
 // What's wrong is said outright. What's worth knowing about the numbers is a click away: it's the same four lines every day.
 function notes(all) {
   const loud = all.filter(w => w.kind !== "info"), quiet = all.filter(w => w.kind === "info"), open = keep.get("fv-notes", false);
-  const line = w => h("li", { class: w.kind }, w.text);
+  const line = w => {  // what a terminal would be told to type is a button here
+    const [text, cmd] = w.text.split(/ Run: python mtg\.py refresh/);
+    return h("li", { class: w.kind }, text, cmd === undefined ? null : [" ", h("button", { type: "button", class: "link", onclick: () => Lab.update(S.view.format) }, `Update ${S.view.format}`)]);
+  };
   return all.length ? h("ul", {}, loud.map(line), open ? quiet.map(line) : null, quiet.length ? h("li", { class: "fold" }, h("button", { type: "button", class: "link", "aria-expanded": String(open),
     onclick: () => { keep.set("fv-notes", !open); fresh(); } }, open ? "Hide the notes on these numbers" : `${quiet.length} note${quiet.length === 1 ? "" : "s"} on these numbers`)) : null) : null;
 }
@@ -244,7 +270,7 @@ const SORTS = {
 };
 function decks() {
   const v = S.view, box = $("#tab-decks");
-  if (!v.decks.length) return box.replaceChildren(h("div", { class: "empty" }, "No results in this window. Pick a wider one above, or scrape the format first."));
+  if (!v.decks.length) return box.replaceChildren(h("div", { class: "empty" }, "No results in this window. Pick a wider one above, or update your data."));
   const by = v.share_from === "players" ? "of entries" : "of published lists";
   const top = Math.max(...v.decks.map(d => d.share));
   const now = v.now, moved = signed;
@@ -506,19 +532,60 @@ function logSheet(mine, rows) {
 }
 
 // ------------------------------------------------------------------------------------------ events
+const LEVELS = { pro: "Pro", major: "Major", event: "Local or qualifier", mtgo: "MTGO", league: "MTGO league", mtgtop8: "From mtgtop8", melee: "Paper" };
 function events() {
-  const v = S.view, box = $("#tab-events"), names = { pro: "Pro", major: "Major", event: "Local or qualifier", mtgo: "MTGO" };
-  if (!v.events.length) return box.replaceChildren(h("div", { class: "empty" }, v.published
-    ? `Match results here come from ${v.published.sources.join("; ")}.` : "No events with match results in this window."));
-  const out = Object.entries(v.left_out).map(([k, n]) => `${n} ${k}`).join(", ");
-  const partial = v.events.filter(e => !e.whole).length;
-  fill(box, partial ? h("p", { class: "lead" }, `MTGO publishes the top 32. Where that's the whole field, or nearly, everyone's record counts. In the ${partial} larger one${partial === 1 ? "" : "s"} marked `
-    + "top 8, only the bracket does: the records of the best 32 of 90 players would flatter every deck.") : null, h("table", { class: "fmt-t" },
-    h("thead", {}, h("tr", {}, h("th", {}, "Date"), h("th", {}, "Event"), h("th", {}, "Level"), h("th", { class: "num" }, "Players"), h("th", { class: "num", title: "Every match on file, draws and mirrors included. The total above counts only the ones that say which deck won." }, "Matches"))),
-    h("tbody", {}, v.events.map(e => h("tr", { onclick: () => window.open(e.url, "_blank", "noopener") }, h("td", {}, e.date),
-      h("td", {}, h("a", { href: e.url, target: "_blank", rel: "noopener", class: "name", style: { color: "inherit" }, onclick: x => x.stopPropagation() }, e.name)),
-      h("td", { class: "muted" }, names[e.level]), h("td", { class: "num" }, e.players ? N(e.players) : ""), h("td", { class: "num" }, N(e.matches), e.whole ? "" : h("span", { class: "tag" }, "top 8")))))),
-    out ? h("p", { class: "foot" }, `Left out: ${out}.`) : null);
+  const v = S.view, box = $("#tab-events"), all = [...v.events, ...(v.others || [])].sort((a, b) => b.date.localeCompare(a.date) || (b.players || 0) - (a.players || 0)), kept = v.kept_out || [];
+  const out = Object.entries(v.left_out).map(([k, n]) => `${n} ${k}`).join(", "), partial = v.events.filter(e => !e.whole).length;
+  const theirs = kept.length ? h("section", { class: "kept-out" }, h("h3", {}, "Left out by you"), h("ul", {}, kept.map(e => h("li", {}, h("span", {}, e.name || e.id), h("span", { class: "muted" }, e.date), h("button", { type: "button", class: "link", onclick: x => leaveOut(e, false, x.target) }, "Put back"))))) : null;
+  if (!all.length) return fill(box, h("div", { class: "empty" }, v.published ? `Match results here come from ${v.published.sources.join("; ")}.` : "No events in this window."), theirs);
+  fill(box, h("p", { class: "lead" }, "Everything on file. Open an event to see who played what, put a deck's name right, or leave the event out of the numbers."
+      + (partial ? ` MTGO publishes the top 32. Where that's the whole field, or nearly, everyone's record counts. In the ${partial} larger one${partial === 1 ? "" : "s"} marked top 8, only the bracket does: the records of the best 32 of 90 players would flatter every deck.` : "")),
+    theirs,
+    h("table", { class: "fmt-t" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Date"), h("th", {}, "Event"), h("th", {}, "Level"), h("th", { class: "num" }, "Players"), h("th", { class: "num" }, "Lists"), h("th", { class: "num", title: "Every match on file, draws and mirrors included. The total above counts only the ones that say which deck won." }, "Matches"))),
+      h("tbody", {}, all.map(e => h("tr", { onclick: () => openEvent(e) }, h("td", {}, e.date), h("td", {}, h("button", { type: "button", class: "name" }, e.name)),
+        h("td", { class: "muted" }, LEVELS[e.level]), h("td", { class: "num" }, e.players ? N(e.players) : ""), h("td", { class: "num" }, e.lists ? N(e.lists) : ""),
+        h("td", { class: "num" }, e.matches ? N(e.matches) : h("span", { class: "muted" }, "none"), !e.matches || e.whole ? "" : h("span", { class: "tag" }, "top 8")))))),
+    out ? h("p", { class: "foot" }, `Left out by the tool: ${out}.`) : null);
+}
+const place = p => (p ? placed(p) : "");
+// One event in the drawer: who played what. Naming a list here is about that list; naming the deck, in its own drawer, is about all of them.
+async function openEvent(e) {
+  const v = S.view, box = $("#drawer"), mine = (openDeck.n = (openDeck.n || 0) + 1), site = (/^https?:\/\/(?:www\.)?([^/]+)/.exec(e.url || "") || [])[1];
+  if (box.classList.contains("hidden")) openDeck.from = document.activeElement;
+  const body = h("div", {}, h("p", { class: "muted" }, "Reading its lists…")), one = h("button", { type: "button", onclick: x => leaveOut(e, true, x.target) }, "Leave this event out");
+  box.replaceChildren(h("div", { class: "head" }, h("div", {}, h("h2", {}, e.name), h("div", { class: "muted" }, [weekdayOf(e.date), e.players ? `${N(e.players)} players` : null, LEVELS[e.level].replace(/^F/, "f")].filter(Boolean).join(", "))), h("button", { type: "button", onclick: closeDeck, "aria-label": "Close" }, "Close")),
+    h("div", { class: "acts" }, one, site ? h("a", { class: "btn", href: e.url, target: "_blank", rel: "noopener" }, `See it on ${site}`) : null), body);
+  box.classList.remove("hidden"); $("button", box).focus();
+  let d;
+  try { d = await api("/api/event/open", { format: v.format, since: v.window.id, level: v.level, id: e.id }); } catch (x) { if (mine === openDeck.n) body.replaceChildren(h("p", { class: "muted" }, x.message)); return; }
+  if (mine !== openDeck.n) return;
+  const known = new Set(v.decks.map(x => x.name)), scored = d.rows.some(r => r.record), ranked = d.rows.some(r => r.place), commander = /Commander/.test(v.format);
+  const deckCell = r => {
+    const cell = h("td", {}), show = () => cell.replaceChildren(r.deck ? known.has(r.deck) ? h("button", { type: "button", class: "name", onclick: () => openDeck(r.deck) }, short(r.deck)) : h("span", { class: "name" }, short(r.deck)) : h("span", { class: "muted" }, "No name"),
+      ...[r.by_hand ? h("span", { class: "tag" }, "named by you") : r.guess ? h("span", { class: "tag", title: "Named after the closest lists, which don't all agree" }, "a guess") : null, r.url && !commander ? h("button", { type: "button", class: "pen", "aria-label": `Name ${r.player}'s list`, onclick: ask }, "Rename") : null].filter(Boolean));
+    const ask = () => {
+      const t = h("input", { type: "text", list: "ev-decks", value: "", placeholder: short(r.deck) || "Its deck", maxlength: 60, "aria-label": `What ${r.player} played`, onkeydown: x => { if (x.key === "Escape") { x.stopPropagation(); show(); } } });
+      cell.replaceChildren(h("form", { class: "rename", onsubmit: async x => { x.preventDefault(); if (!t.value.trim()) return show(); const b = $("button", x.target); b.disabled = true;
+        try { const got = await api("/api/event/name", { format: v.format, since: v.window.id, level: v.level, id: e.id, url: r.url, name: t.value, event: e.name }); await load(true); toast(`${r.player}'s list is ${got.name} from here on. It's under Changed by you in Your data.`, true); openEvent(e); } catch (y) { b.disabled = false; toast(y.message); } } }, t, h("button", { type: "submit" }, "Save")));
+      t.focus();
+    };
+    show();
+    return cell;
+  };
+  fill(body, h("datalist", { id: "ev-decks" }, d.names.map(n => h("option", { value: n }))),
+    h("table", { class: "fmt-t still players" }, h("thead", {}, h("tr", {}, ranked ? h("th", {}, "Place") : null, h("th", {}, "Player"), h("th", {}, "Deck"), scored ? h("th", { class: "num" }, "Record") : null)),
+      h("tbody", {}, d.rows.map(r => h("tr", {}, ranked ? h("td", { class: "muted" }, place(r.place)) : null, h("td", {}, r.cards && r.url ? h("a", { href: r.url, target: "_blank", rel: "noopener" }, r.player) : r.player), deckCell(r), scored ? h("td", { class: "num" }, r.record.replace(/-/g, "–")) : null)))));
+}
+const weekdayOf = d => { const t = new Date(`${d}T12:00`); return `${t.toLocaleDateString("en-GB", { weekday: "long" })} ${t.getDate()} ${t.toLocaleDateString("en-GB", { month: "long" })}`; };
+async function leaveOut(e, out, button) {
+  button.disabled = true; button.textContent = out ? "Leaving it out…" : "Putting it back…";
+  const send = o => api("/api/event/out", { format: S.view.format, id: e.id, name: e.name, date: e.date, out: o });
+  try {
+    await send(out);
+    await load(true);
+    if (out) Lab.offer(`${e.name} is out of every number.`, "Put it back", async () => { try { await send(false); await load(true); } catch (x) { toast(x.message); } }); else toast(`${e.name} counts again.`, true);
+  } catch (x) { button.disabled = false; button.textContent = out ? "Leave this event out" : "Put back"; toast(x.message); }
 }
 
 // ------------------------------------------------------------------------------------------ one deck
@@ -531,7 +598,9 @@ async function openDeck(name) {
   const lab = h("p", { class: "links" }, h("a", { href: `index.html?format=${encodeURIComponent(v.format)}&vs=${encodeURIComponent(name)}` }, "Play against it in Matchup Lab"),
     name === yourDeck() ? h("span", { class: "muted" }, "Your deck") : d.vague ? null : link("Make it your deck", () => { closeDeck(); setDeck(name); tab("prep"); }));
   if (box.classList.contains("hidden")) openDeck.from = document.activeElement;  // and the keyboard goes back there after
-  box.replaceChildren(head, lab, body);
+  const yours = h("div", { class: "your-note" });
+  box.replaceChildren(head, lab, yours, body);
+  noteFor(name, yours, () => mine === openDeck.n);
   box.classList.remove("hidden");
   $("button", box).focus();
   let k;
@@ -566,6 +635,21 @@ async function openDeck(name) {
 }
 const copyList = (st, mtgo = false) => (mtgo ? copyText(st.mtgo, "Copied, with MTGO's names for the Spider-Man cards.")
   : copyText(st.text, st.mtgo === st.text ? "Copied. It pastes into Moxfield, MTGO, Arena and Matchup Lab." : "Copied, with the names cards have on paper. It pastes into Moxfield and Matchup Lab."));
+// What you've written about a deck, the start of it, with the way to the rest.
+async function noteFor(name, box, still) {
+  const f = S.view.format, to = id => `notes.html?format=${encodeURIComponent(f)}#${encodeURIComponent(id)}`;
+  let id, list;
+  try {
+    list = (await api("/api/notes/decks", { format: f })).decks;
+    const d = list.find(x => x.name === name);
+    id = d && d.note;
+    if (!still()) return;
+    if (!d) return;
+    if (!id) return fill(box, h("p", { class: "muted" }, "No note yet. ", h("button", { type: "button", class: "link", onclick: async () => { try { const n = await api("/api/notes/new", { format: f, kind: "deck", title: name }); location.href = to(n.id); } catch (e) { toast(e.message); } } }, "Start one")));
+    const n = (await api("/api/notes/list", { format: f })).notes.find(x => x.id === id);
+    if (still() && n) fill(box, h("h3", {}, "Your note"), h("p", {}, n.lead || "It has no words yet.", " ", h("a", { href: to(id) }, "Read all of it")));
+  } catch (e) { /* the deck's results are what the drawer is for */ }
+}
 async function copyText(text, done) {
   try { await navigator.clipboard.writeText(text); toast(done, true); }
   catch (e) { toast("The browser wouldn't copy it. Use Download instead."); }
@@ -581,6 +665,13 @@ function exportCsv() {
   const v = S.view;
   if (!v) return;
   const name = kind => `${slug(v.format)}_${kind}_${v.window.since}.csv`;
+  if ($("#tab-rotation").classList.contains("on")) {
+    const got = Rotation.csv();
+    if (!got) return;
+    save(name("rotation_cards"), csvText(got.cards), "text/csv");
+    setTimeout(() => save(name("rotation_decks"), csvText(got.decks), "text/csv"), 400);
+    return toast("Saved two files: the leaving cards, and what each deck loses.", true);
+  }
   const keys = ["name", "players", "lists", "share", "share_lo", "share_hi", "wins", "losses", "draws", "mirrors", "rate", "lo", "hi", "est", "good", "cuts", "cut_of", "now", "move"];
   const halfs = d => [...d.paper, ...d.mtgo, ...(d.late || ["", ""])];
   save(name("decks"), csvText([[...keys, "paper_wins", "paper_losses", "mtgo_wins", "mtgo_losses", "recent_wins", "recent_losses"], ...v.decks.map(d => [...keys.map(k => d[k]), ...halfs(d)])]), "text/csv");

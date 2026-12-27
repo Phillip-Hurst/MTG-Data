@@ -96,7 +96,13 @@ def _report(d, window_start, validated):
 
 
 def test_a_snapshot_is_refused_when_the_pool_was_never_validated(baseline_dir):
+    (baseline_dir / "melee_standard_1_pairings.csv").write_text("x\n", encoding="utf-8")
     assert "never been validated" in build_baseline.validation_status(ERA)
+
+
+def test_a_format_with_no_paper_events_has_none_to_validate(baseline_dir):
+    """Pioneer's first fill had 480 matches, all of them MTGO's, and no snapshot could be taken of it."""
+    assert build_baseline.validation_status(ERA) is None
 
 
 def test_a_snapshot_is_refused_for_a_pool_validated_under_another_era(baseline_dir):

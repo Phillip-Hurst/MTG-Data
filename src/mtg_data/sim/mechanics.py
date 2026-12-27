@@ -972,6 +972,8 @@ class Mechanics:
             return -1.0 if not any(x["creature"] and E.threat_value(x) >= 8 for x in P.gy) else v
         if P.storm and c["inst_sorc"] and "counter" not in c["roles"]:
             return v + 4  # with Ral's emblem a cantrip is worth a hand, and burn the game
+        if c["face"] == standard_cards.THEORIX and any(x["face"] == standard_cards.SPIDER_MAN for x in P.hand):
+            return min(v, 0.5) if not any(x["face"] == standard_cards.THEORIX for x in P.gy) else v  # better in the graveyard
         return v
 
     def entomb(s, P, n, flt):
@@ -1004,6 +1006,8 @@ class Mechanics:
         spell = E.AUTO.get(c["face"], {}).get("spell", ())
         n = sum(s.val(a[1], P, c) for a in spell if a[0] == "draw") + (c.get("draw") or 0)
         if n and n >= len(P.lib) - 1 and P.had_library:
+            return True
+        if s.waits_to_copy(P, c):
             return True
         back = [a[1] for a in spell if a[0] == "reanimate_energy"]
         if back and not any(E.matches(x, back[0]) for x in P.gy):
@@ -1306,4 +1310,4 @@ class Mechanics:
 
 from . import engine as E  # noqa: E402  (after the class: engine imports this module as it loads)
 from . import forge as forgemod  # noqa: E402
-from . import standard, staples  # noqa: E402
+from . import standard, standard_cards, staples  # noqa: E402

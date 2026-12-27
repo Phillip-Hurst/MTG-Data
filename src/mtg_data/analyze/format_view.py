@@ -36,7 +36,7 @@ import sys
 from mtg_data.analyze import builds
 from mtg_data.analyze import pool as pools
 from mtg_data.classify import card_rules
-from mtg_data.core import cardnames
+from mtg_data.core import cardnames, left_out
 from mtg_data.core import era as mtg_era
 from mtg_data.core import events as event_index
 from mtg_data.core.paths import CONFIG_DIR, ROOT_DIR, resolve_data_dir
@@ -371,7 +371,7 @@ def build(fmt, data_dir=None, since=None, until=None, level="all", today=None, p
                     newest=max(dates, default=None), newest_list=max((x.date for x in online_lists), default=None),
                     cut_rate=round(100 * cut_rate, 1)),
         decks=rows, grid=grid, weeks=[dict(start=w, n=n) for w, n, _x in weeks],
-        events=sorted(events.values(), key=lambda e: (e["date"], e["players"] or 0), reverse=True),
+        **on_file(pool, data_dir),
         left_out={k: n for k, n in notes.items() if k in ("outside the window", "ruled out by the validator")}, undated=pool.undated,
         unreadable=[k.partition(": ")[2] for k in notes if k.startswith("unreadable: ")], no_paper="no paper" in notes,
         never_validated=notes["never validated"],
@@ -382,6 +382,50 @@ def build(fmt, data_dir=None, since=None, until=None, level="all", today=None, p
     out.update(_names(fmt, pool, now, data_dir))
     out["warnings"] = _warnings(out, data_dir, today)
     return out
+
+
+def on_file(pool, data_dir):
+    """Every event on file: events are the ones with match results, others the ones that only have lists, and kept_out the
+    ones somebody has left out."""
+    rows, names = collections.Counter(), {}
+    for x in pool.lists:
+        rows[x.event_url.lower()] += 1
+        names.setdefault(x.event_url.lower(), x)
+    played = [dict(e, lists=rows.pop(e["url"].lower(), 0)) for e in pool.events.values()]
+    others = [dict(id=x.event_url, name=f"MTGO {x.event}" if x.site == "mtgo" else x.event, date=x.date, players=x.of, matches=0, whole=False,
+                   level="league" if pools.league(x) else x.site, url=x.event_url, lists=rows[u]) for u, x in names.items() if u in rows and u]  # fmt: skip
+    def newest(e):
+        return e["date"], e["players"] or 0, e["name"]
+    return dict(events=sorted(played, key=lambda e: newest(e)[:2], reverse=True), others=sorted(others, key=newest, reverse=True) if pool.source == "all" else [],
+                kept_out=sorted(left_out.load(data_dir).values(), key=lambda e: (e["when"], e["date"]), reverse=True))  # fmt: skip
+
+
+def event(pool, id_, data_dir):
+    """One event up close: who played what and how they did, the best first. by_hand: a person has named that list."""
+    hand, want = pools._by_hand(data_dir), str(id_).lower()
+    ev = next((e for e in pool.events.values() if e["id"].lower() == want), None)
+    url = (ev["url"] if ev else str(id_)).lower()
+    got = {}
+    for x in pool.lists:
+        if x.event_url.lower() == url:
+            place = "" if pools.league(x) else re.sub(r"\s*-\s*", "–", x.place)
+            got[x.player.strip().lower(), x.url.lower()] = dict(player=x.player, deck=x.name, place=place, record="5-0" if pools.league(x) else "", url=x.url,
+                                                                cards=bool(x.main), guess=not x.sure)  # fmt: skip
+            ev = ev or dict(id=str(id_), name=x.event, date=x.date, players=x.of, matches=0, url=x.event_url, level=x.site, whole=False)
+    for (tid, who), e in pool.entries.items():
+        if ev and tid == ev["id"]:
+            key = who.strip().lower(), (e["url"] or "").lower()
+            row = got.setdefault(key, dict(player=who, deck=e["deck"], place="", record="", url=e["url"], cards=bool(e["main"]), guess=False))
+            row.update(place=str(e["rank"]) if e.get("rank") else row["place"], record=e.get("record") or row["record"])
+    if ev is None:
+        raise ValueError("that event isn't in these results")
+
+    def best(r):
+        m = re.match(r"\d+", r["place"])
+        return int(m.group()) if m else 9999, r["player"].lower()
+
+    rows = [dict(r, by_hand=(r["url"] or "").lower() in hand) for r in sorted(got.values(), key=best)]
+    return dict(event=ev, rows=rows, decks=[n for n, _k in collections.Counter(r["deck"] for r in rows if r["deck"]).most_common()])
 
 
 def _names(fmt, pool, now, data_dir):

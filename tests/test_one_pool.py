@@ -404,6 +404,7 @@ def test_a_scheduled_run_for_one_format_sends_the_other_to_its_own_folder(two_fo
 
 def test_a_pc_without_a_browser_does_the_rest_and_says_so(two_formats, monkeypatch):
     monkeypatch.setattr(refresh, "can_browse", lambda: False)
+    open(os.path.join(two_formats[FMT]["scrapes"], f"melee_{FMT.lower()}_1_pairings.csv"), "w").close()
     ran = []
     rows = refresh.one_format(FMT, runner=lambda argv, env: ran.append(argv[0]) or 2 * (argv[0] == "validate-events"))
     assert "fetch-melee" not in ran and ran.index("validate-events") < ran.index("build-refs-from-melee") < ran.index("classify-decks")

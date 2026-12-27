@@ -11,6 +11,10 @@ The games themselves are matchup_lab's: same engine, same seeds, chunks saved un
 goes on a background thread; the page polls /api/run for progress. A replay plays one of the run's games
 again with a board state at every step (matchup_lab.replay).
 
+The data behind the pages is looked after from them too (lab_data.py): the formats tracked, how fresh each source is, and the
+Update button, which runs refresh here. While it runs, a format's pages keep the numbers they had, and change once when that
+format is done: a page made halfway through a scrape would mix this week's results with last week's names.
+
 Only 127.0.0.1 is served, and only the files under lab_ui/ and the JSON API below. Being local isn't enough on its own:
 any web page the user has open can send requests to their own machine. So a request has to name this server as its host
 (which stops a hostile domain pointed at 127.0.0.1), and one that changes anything has to come from this server's own
@@ -33,12 +37,14 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from mtg_data import __version__
-from mtg_data.analyze import card_use, format_view, prep
+from mtg_data.analyze import card_use, format_view, prep, rotation
 from mtg_data.analyze.pool import SOURCES
 from mtg_data.classify import card_rules, deck_rule
-from mtg_data.core import era
+from mtg_data.core import bin as bin_
+from mtg_data.core import era, notes, workspace
 from mtg_data.core.paths import resolve_data_dir, resolve_output_dir
-from mtg_data.sim import cardpool, formats, strategy
+from mtg_data.review import arena
+from mtg_data.sim import cardpool, formats, lab_arena, lab_data, lab_notes, runs, strategy
 from mtg_data.sim import matchup_lab as lab
 
 UI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lab_ui")
@@ -47,7 +53,7 @@ SETTINGS = os.path.join(HOME, "lab_settings.json")
 CARD_CACHE = os.path.join(HOME, "scryfall_cards.json")
 POOLS = os.path.join(HOME, "lab_pools")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png"}  # fmt: skip
+         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"}  # fmt: skip
 SCRYFALL = "https://api.scryfall.com/cards/collection"
 LOCAL = {"127.0.0.1", "localhost"}
 MAX_BODY = 32 * 2**20  # an opponent pool file is the largest thing the page sends
@@ -55,16 +61,11 @@ CSP = ("default-src 'self'; img-src 'self' https://*.scryfall.io https://*.scryf
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")  # fmt: skip
 
 
-BETTER = {"LW", "OW", "LO"}  # as is -> with the variant, for one seed
-WORSE = {"WL", "WO", "OL"}
-
-
 class Lab:
     """Everything the page works on: loaded formats, the run in progress and its results."""
 
     def __init__(s):
         s.lock = threading.Lock()
-        s.formats = None
         s.loaded = {}  # (format, pool file) -> (when its files last changed, FormatData)
         s.load_lock = threading.Lock()  # one load at a time: a first load downloads and takes minutes
         s.busy = 0  # requests being answered now: the server never stops under one
@@ -74,23 +75,33 @@ class Lab:
         s.views = {}  # (format, window, level), and the deck when it's too rare for everybody's page -> (when its files last changed, the page's numbers, the pool behind them)
         s.memo = {}  # format -> (when its files last changed, what pool.load keeps between windows)
         s.mine = {}  # format -> the deck and list somebody gave, where the home folder wouldn't take them
+        s.card_names = {}  # format -> (when its files last changed, every card on file in it)
         s.view_lock = threading.Lock()
+        s.turns = {}  # format -> (when its files last changed, the cards, what rotation takes, copies played now)
+        s.desk = lab_data.Desk()
+        s.arena = lab_arena.Job()  # your Arena games being fetched, or played by the simulator
+        s.held = {}  # format -> when its files last changed, as it was when an update started on them
         s.seen = None  # when the page last asked anything: the server goes when no page has for a while
 
     # ------------------------------------------------------------------ formats and lists
     def format_list(s):
-        if s.formats is None:
-            s.formats = [name for name, _d in lab.available_formats()]
-        return s.formats
+        return [name for name, _d in lab.available_formats()]  # asked each time: a format can be added while this is up
+
+    def stamp(s, fmt):
+        """_stamp(), standing still while an update is changing this format's files."""
+        if s.desk.working_on(fmt) is None:
+            s.held.pop(fmt, None)
+            return _stamp(fmt)
+        return s.held.setdefault(fmt, (s.memo.get(fmt) or (None,))[0] or _stamp(fmt))
 
     def format_data(s, fmt, pool=None):
         """The format's cards and opponents, read again when a scrape has changed the files under them."""
         key = (fmt, pool)
         with s.load_lock:  # a paste during a load waits for that load instead of downloading again
             stamp, had = s.loaded.get(key, (None, None))
-            if stamp != _stamp(fmt):
+            if stamp is None or stamp != s.stamp(fmt):
                 had = lab.FormatData(fmt, top=30, pool_file=pool, log=lambda m: None)
-                s.loaded[key] = (_stamp(fmt), had)  # read again: a first load saves card data in the folder
+                s.loaded[key] = (s.stamp(fmt), had)  # read again: a first load saves card data in the folder
             return had
 
     def view(s, fmt, since="era", level="all"):
@@ -100,7 +111,7 @@ class Lab:
         since = since or "era"
         if since not in ("era", "last", "month") and era.parse_date(since) is None:
             raise lab.LabError(f"no stretch of time called {since!r}")
-        key, stamp = (fmt, since, level if level in SOURCES else "all"), _stamp(fmt)
+        key, stamp = (fmt, since, level if level in SOURCES else "all"), s.stamp(fmt)
         with s.view_lock:
             folder = resolve_data_dir(fmt)
             if s.views.get(key, (None,))[0] != stamp:
@@ -160,7 +171,7 @@ class Lab:
 
     def idle(s, start, limit):
         """True when nothing has been asked for `limit` seconds, no request is open and no run is going."""
-        if s.busy or (s.run is not None and s.run["status"] == "running"):
+        if s.busy or s.desk.going or s.arena.going() or (s.run is not None and s.run["status"] == "running"):
             return False
         return time.time() - (s.seen or start) > limit
 
@@ -206,9 +217,9 @@ class Lab:
             deck, variants, opps, policy, turns, policies=styles, realistic=req.get("realistic", True) is not False
         )
         run = dict(status="running", done=0, total=len(variants) * len(opps) * games, resumed=None,
-                   started=time.time(), finished=None, error=None, state=state, fd=fd, games=games,
-                   deck_name=req.get("deck_name") or _deck_name(deck), out=None, report=None,
+                   started=time.time(), finished=None, error=None, state=state, results=None, kept=None, unkept=None,
                    stop=threading.Event(), id=int(time.time() * 1000))  # fmt: skip
+        setup = dict(req, games=games, turns=turns, opponents=opps, styles=styles, policy=policy, deck_name=req.get("deck_name") or _deck_name(deck))
 
         def progress(done, total, v, o):
             if run["resumed"] is None:
@@ -218,8 +229,14 @@ class Lab:
         def go():
             try:
                 out = lab.run(state, games, workers=workers, on_progress=progress, stop=run["stop"])
-                run["out"] = out
-                run["report"], _j = lab.write_report(fd, state, run["deck_name"], games, out)
+                took = round(time.time() - run["started"], 1)
+                run["results"] = runs.results(fd, state, out, setup["deck_name"], games, took)
+                if run["results"]["rows"]:  # stopped before a game was over, there's nothing to keep
+                    try:
+                        run["kept"] = runs.keep(fd, state, out, setup, took)
+                    except (Exception, SystemExit) as e:  # a full disk, or a folder that won't be written to: the numbers still show
+                        run["unkept"] = f"It couldn't be saved to Past runs: {e}"
+                        traceback.print_exc()
                 run["status"] = "done" if out["complete"] else "stopped"
             except Exception as e:  # shown on the page rather than lost on a console nobody watches
                 run["status"], run["error"] = "error", f"{type(e).__name__}: {e}"
@@ -241,8 +258,8 @@ class Lab:
         took = round((r["finished"] or time.time()) - r["started"], 1)
         out = dict(status=r["status"], done=r["done"], total=r["total"], resumed=r["resumed"] or 0,
                    elapsed=took, error=r["error"], id=r["id"])  # fmt: skip
-        if r["status"] in ("done", "stopped") and r["out"] is not None:
-            out["results"] = s.results()
+        if r["status"] in ("done", "stopped") and r["results"] is not None:
+            out["results"] = dict(r["results"], run=r["kept"], unkept=r["unkept"], replays=True)
         return out
 
     def stop(s):
@@ -250,79 +267,20 @@ class Lab:
             s.run["stop"].set()
         return s.progress()
 
-    def results(s):
-        r = s.run
-        if not r or r["out"] is None:
-            return None
-        st, out = r["state"], r["out"]
-        res, outc, shares = out["results"], out["outcomes"], st["shares"]
-        base = res.get("as is", {})
-        rows = []
-        for o in st["pools"]:
-            b = base.get(o)
-            if not b:
-                continue
-            seq = outc["as is"].get(o, "")
-            lists = st["pools"][o]["lists"]
-            row = dict(opponent=o, commander=lists[0].get("commander") if lists else None,
-                       share=shares[o], policy=st["policies"][o], games=b["games"], win=b[lab.WIN], loss=b[lab.LOSS],
-                       open=round(100 - b[lab.WIN] - b[lab.LOSS], 1), margin=_margin(b[lab.WIN], b["games"]),
-                       stats=_stats(b), variants={}, fit=r["fd"].fit(o), full=r["fd"].played_in_full(o),
-                       face=r["fd"].face(o))  # fmt: skip
-            for v in st["order"][1:]:
-                other = outc.get(v, {}).get(o)
-                pr = lab.paired(seq, other) if other else None
-                if pr:
-                    d, m, n = pr
-                    changed = [i for i in range(n) if seq[i] != other[i]]
-                    row["variants"][v] = dict(delta=d, margin=m, games=n, win=res[v][o][lab.WIN],
-                                              loss=res[v][o][lab.LOSS], changed=len(changed),
-                                              better=[i for i in changed if seq[i] + other[i] in BETTER][:200],
-                                              worse=[i for i in changed if seq[i] + other[i] in WORSE][:200],
-                                              after="".join(other[:5000]))  # fmt: skip
-            row["seq"] = seq[:5000]
-            rows.append(row)
-        field = {}
-        for v in st["order"]:
-            if res.get(v):
-                field[v] = dict(win=lab.field(res[v], shares, lab.WIN), loss=lab.field(res[v], shares, lab.LOSS))
-        sound = {o: b for o, b in base.items() if not (r["fd"].fit(o) or {}).get("off")}
-        trusted = None
-        if sound and len(sound) < len(base):
-            trusted = dict(win=lab.field(sound, shares, lab.WIN), loss=lab.field(sound, shares, lab.LOSS),
-                           decks=len(sound), left_out=len(base) - len(sound))  # fmt: skip
-        fdelta = {}
-        for v in st["order"][1:]:
-            parts = [(shares[r["opponent"]], r["variants"][v]) for r in rows if v in r["variants"]]
-            if not any(w for w, _ in parts):
-                parts = [(1, x) for _, x in parts]
-            tot = sum(w for w, _ in parts)
-            if tot:
-                d = sum(w * x["delta"] for w, x in parts) / tot
-                m = (sum((w / tot) ** 2 * x["margin"] ** 2 for w, x in parts)) ** 0.5
-                fdelta[v] = dict(delta=round(d, 2), margin=round(m, 2))
-        return dict(
-            deck=r["deck_name"], commander=st["cmd"], format=st["prof"]["name"], games=r["games"], turns=st["turns"],
-            complete=out["complete"], played=out["games_played"], resumed=out["resumed"], report=r["report"],
-            realistic=st["realistic"], variants=st["order"], rows=rows, field=field, trusted=trusted,
-            caution=lab.forecast_words(r["fd"].fit_file(), st["prof"]["name"]),
-            cover=lab.cover_words(r["fd"], {o: w for o, w in shares.items() if o in base},
-                                  r["fd"].cover(st["variants"]["as is"], st["cmd"])[0]).strip(),
-            field_delta=fdelta, since=st["since"],
-            elapsed=round((r["finished"] or time.time()) - r["started"], 1),
-        )  # fmt: skip
-
-    def replay(s, variant, opp, seed):
-        r = s.run
-        if not r or r["state"] is None:
-            raise lab.LabError("run some games first: a replay plays one of them again")
-        st = r["state"]
-        if variant not in st["variants"] or opp not in st["pools"]:
-            raise lab.LabError("that game isn't in the last run")
-        out = lab.replay(st, variant, opp, int(seed))
-        out.update(variant=variant, opponent=opp, seed=int(seed), turns=st["turns"], policy=st["policies"][opp],
-                   our_commander=st["cmd"])  # fmt: skip
-        return out
+    def replay(s, req):
+        """A game of the last run, or of a past one when the page names it."""
+        variant, opp, seed, r = req["variant"], req["opponent"], int(req["seed"]), s.run
+        if req.get("run") and not (r and r["kept"] == req["run"]):
+            out = runs.replay(req["format"], req["run"], variant, opp, seed)
+        else:
+            if not r or r["state"] is None:
+                raise lab.LabError("run some games first: a replay plays one of them again")
+            st = r["state"]
+            if variant not in st["variants"] or opp not in st["pools"]:
+                raise lab.LabError("that game isn't in the last run")
+            out = lab.replay(st, variant, opp, seed)
+            out.update(turns=st["turns"], policy=st["policies"][opp], our_commander=st["cmd"])
+        return dict(out, variant=variant, opponent=opp, seed=seed)
 
     # ------------------------------------------------------------------ card images
     def card_info(s, names):
@@ -351,8 +309,9 @@ class Lab:
                     found[c["name"].split(" // ")[0]] = info
                     for f in c.get("card_faces") or []:
                         found.setdefault(f["name"], info)
+                found = {k.lower(): v for k, v in found.items()}  # a note's cards are asked for in lower case
                 for n in batch:
-                    s.cards[n] = found.get(n) or found.get(n.split(" // ")[0]) or {}
+                    s.cards[n] = found.get(n.lower()) or found.get(n.lower().split(" // ")[0]) or {}
                 time.sleep(0.1)
             if todo:
                 _write_json(CARD_CACHE, s.cards)
@@ -415,19 +374,6 @@ def _images(c):
     return dict(name=c["name"], faces=faces, colors=c.get("color_identity", []), uri=c.get("scryfall_uri"))
 
 
-def _margin(pct, n):
-    p = pct / 100
-    return round(100 * 1.96 * (p * (1 - p) / max(1, n)) ** 0.5, 1)
-
-
-def _stats(summary):
-    keep = ("mulligan %", "land drop 4 by turn 4 %", "threat down by our T3 %", "our commander resolved by T5 %",
-            "fundamental turn (first untap with a threat), mean", "untapped with a threat by our T5 %",
-            "we countered their commander %")  # fmt: skip
-    names = {"fundamental turn (first untap with a threat), mean": "first turn untapping with a threat, average"}
-    return {names.get(k, k): (round(summary[k], 1) if k.endswith("mean") else summary[k]) for k in keep if k in summary}
-
-
 def _deck_name(deck):
     return deck["cmd"].split(" // ")[0].split(",")[0] if deck.get("cmd") else "deck"
 
@@ -466,9 +412,10 @@ def _write_json(path, obj):
         pass
 
 
-def _open_path(path):
+def open_path(path):
+    """A folder of the lab's own, in this computer's file manager."""
     if sys.platform.startswith("win"):
-        os.startfile(path)  # a report the lab wrote, or its folder
+        os.startfile(path)
     elif sys.platform == "darwin":
         subprocess.Popen(["open", path])
     else:
@@ -543,9 +490,14 @@ def handler_for(app):
                 if path == "/api/info":
                     return self._send(200, dict(version=__version__, formats=app.format_list(),
                                                 settings=_settings(), cores=os.cpu_count() or 2,
-                                                positions=strategy.POSITIONS, pacings=strategy.PACINGS))  # fmt: skip
+                                                positions=strategy.POSITIONS, pacings=strategy.PACINGS,
+                                                rotates=rotation.on_file()))  # fmt: skip
                 if path == "/api/run":
                     return self._send(200, app.progress())
+                if path == "/api/data":
+                    return self._send(200, app.desk.state())
+                if path == "/api/data/log":
+                    return self._send(200, dict(lines=app.desk.log()))
                 if path in ("/", "/index.html"):
                     path = "/index.html"
                 f = os.path.normpath(os.path.join(UI, path.lstrip("/")))
@@ -553,6 +505,8 @@ def handler_for(app):
                     return self._send(404, {"error": "not found"})
                 with open(f, "rb") as fh:
                     return self._send(200, fh.read(), TYPES.get(os.path.splitext(f)[1], "application/octet-stream"))
+            except SystemExit as e:  # store.Unreadable, as below
+                return self._send(500, {"error": str(e)})
             except Exception as e:
                 traceback.print_exc()
                 return self._send(500, {"error": f"{type(e).__name__}: {e}"})
@@ -579,6 +533,21 @@ def handler_for(app):
                     return self._send(200, format_view.deck(req["format"], str(req["name"]), v, pool=pool))
                 if path == "/api/prep":
                     return self._send(200, app.prep(req))
+                if path == "/api/data/days":
+                    v, pool = app.view(req["format"])
+                    return self._send(200, lab_data.days(pool, v))
+                if path == "/api/data/update":
+                    app.desk.start(req.get("formats"), by="opened" if req.get("due") else "page", only_due=bool(req.get("due")))
+                    return self._send(200, app.desk.state())
+                if path == "/api/data/stop":
+                    app.desk.stop()
+                    return self._send(200, app.desk.state())
+                if path == "/api/data/formats":
+                    app.desk.change(req)
+                    return self._send(200, app.desk.state())
+                if path == "/api/data/auto":
+                    app.desk.set_auto(req.get("on"))
+                    return self._send(200, app.desk.state())
                 if path == "/api/name-rule":
                     return self._send(200, dict(saved=_name_rule(app, req)))
                 if path == "/api/format-cards":
@@ -602,7 +571,7 @@ def handler_for(app):
                 if path == "/api/stop":
                     return self._send(200, app.stop())
                 if path == "/api/replay":
-                    return self._send(200, app.replay(req["variant"], req["opponent"], req["seed"]))
+                    return self._send(200, app.replay(req))
                 if path == "/api/cards":
                     return self._send(200, app.card_info(req.get("names", [])))
                 if path == "/api/tokens":
@@ -610,16 +579,23 @@ def handler_for(app):
                 if path == "/api/settings":
                     _write_json(SETTINGS, req)
                     return self._send(200, {"ok": True})
-                if path == "/api/open":
-                    r = app.run
-                    if r and r.get("report"):
-                        _open_path(r["report"] if req.get("what") != "folder" else os.path.dirname(r["report"]))
-                        return self._send(200, {"ok": True})
-                    return self._send(400, {"error": "no report yet"})
+                for part in ("notes", "runs", "event", "changes"):
+                    if path.startswith(f"/api/{part}/"):
+                        got = getattr(lab_notes, part)(app, path.rpartition("/")[2], req)
+                        if got is not None:
+                            return self._send(200, got)
+                if path.startswith("/api/arena/"):
+                    got = lab_arena.arena(app, path.rpartition("/")[2], req)
+                    if got is not None:
+                        return self._send(200, got)
+                if path == "/api/rotation":
+                    return self._send(200, _rotation(app, req))
                 return self._send(404, {"error": "not found"})
             except lab.LabError as e:
                 return self._send(400, {"error": str(e), "problems": e.problems})
-            except prep.TooLong as e:
+            except notes.Changed as e:
+                return self._send(409, {"error": str(e), "changed": True})
+            except (prep.TooLong, workspace.NotDone, lab_data.Busy, notes.NotDone, runs.NotDone, bin_.NotThere, arena.NotDone, rotation.NoRotation) as e:
                 return self._send(400, {"error": str(e)})
             except deck_rule.Unlike as e:
                 return self._send(409, {"error": str(e), "sure": True})
@@ -634,6 +610,23 @@ def handler_for(app):
                 return self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
     return H
+
+
+def _rotation(app, req):
+    """What the next rotation takes from the format, from each deck, and from the list kept on the Prep tab."""
+    fmt = req["format"]
+    turn, stamp = rotation.upcoming(fmt), app.stamp(fmt)
+    if app.turns.get(fmt, (None,))[0] != stamp:
+        _view, pool = app.view(fmt)
+        cards = rotation.Cards(app.format_data(fmt).atomic, turn, fmt)
+        app.turns[fmt] = (stamp, cards, rotation.build(fmt, pool, cards), rotation.played(pool))
+    _stamp_, cards, view, copies = app.turns[fmt]
+    mine, own = app.mine.get(fmt) or prep.saved(fmt), None
+    if mine["list"]:
+        with contextlib.suppress(ValueError):  # a list that can't be read any more: Prep says so
+            own = rotation.own(mine["list"], cards, copies)
+    stays = {c["card"]: rotation.instead(c["card"], set("WUBRG"), cards, copies) for c in view["cards"] if c["seen"]}
+    return dict(view, own=own, deck=mine["deck"], instead=stays, sets=rotation.set_names(turn))
 
 
 def _name_rule(app, req):

@@ -67,12 +67,14 @@ narrowest rule that says what they said, and tell them how many lists it moved.
 
 ## Ruling on one list at a time
 
+The quickest way is the page: Matchup Lab, Format, Events, open the event, Rename. It writes the same ruling, and Your data lists every one with an Undo. The rest of this section does it from a file.
+
 For a list that's wrong by itself, or when the user asks to go through them. Neither note is written unless it's asked for.
 
 ```
 build-refs-from-melee --rebuild-only --mislabels   →  [C] Mislabeled Decks YYYY-MM-DD.md
                                       ↓
-                            you type names on Decision: lines in Obsidian
+                            you type names on Decision: lines, in any editor
                                       ↓
 apply-corrections         →  archetype_overrides.json  (the durable ruling)
                                       ↓
@@ -201,7 +203,7 @@ python mtg.py audit-refs --apply-aliases      # collapse duplicates
 
 **The canonical name is always one carried by `config/archetype_names.json`.** That file is the vocabulary the matchup tables, snapshots and win-rate numbers are written in. Adding an alias for a name it doesn't carry splits a deck instead of merging it, and a test fails if you try.
 
-The archetype notes in `skills/mtg-tournament-analysis/reference/archetypes/` are local working notes rather than shipped content, so a fresh install has the names and none of the notes. Never treat a missing note as a missing archetype.
+The archetype notes are the user's own, in `Archetypes/` in the format's insights folder (`mtg_workspace.json` has the path, and Matchup Lab's Notes page shows them). A fresh install has the names and none of the notes. Never treat a missing note as a missing archetype.
 
 So naming a new deck is two steps, not one: write the note, then add the alias.
 
@@ -220,7 +222,7 @@ A collision the aliases don't resolve is a real question about what a deck *is*,
 That's one archetype with no name, not 37 brews. To bring it in:
 
 1. **Name it** by what the deck does, not by its colours. mtgtop8 filed the Amalia deck as "Orzhov Aggro"; it gains life, so it's Orzhov Lifegain.
-2. **Add the name to `config/archetype_names.json`**, then **write the note** in `reference/archetypes/`. The manifest is what ships and what the alias test checks; the note is the local detail. Card text from Scryfall — a note describing cards from memory reads as authoritative and isn't. Say which cards are unverified rather than guessing.
+2. **Add the name to `config/archetype_names.json`**, then **write the note** as `Archetypes/[C] <name>.md` in the format's insights folder, never inside the plugin: an update replaces the plugin's folder. The manifest is what ships and what the alias test checks; the note is the local detail. Card text from Scryfall — a note describing cards from memory reads as authoritative and isn't. Say which cards are unverified rather than guessing.
 3. **Add the alias** in `core/stats.py` so every source's spelling resolves to the new name.
 4. `python mtg.py build-refs-from-melee --rebuild-only` picks it up once enough decks carry the label. Or skip steps 2 to 4 and run `deck-rule "<the tool's name for it>" --call "<yours>"`, which works at once.
 

@@ -33,6 +33,7 @@ Notes:
 """
 
 import argparse
+import glob
 import json
 import os
 import re
@@ -219,6 +220,9 @@ def validation_status(era):
     """
     report_path = os.path.join(DATA_DIR, f"event_quarantine_{_FMT_SLUG}.json")
     if not os.path.isfile(report_path):
+        paper = glob.glob(os.path.join(DATA_DIR, f"melee_{_FMT_SLUG}_*_pairings*.csv"))
+        if not paper and not os.path.isfile(STANDINGS):
+            return None  # no paper events on file, so nothing to judge: MTGO's are the format's own
         return "the event pool has never been validated (no event_quarantine file)"
     try:
         with open(report_path, encoding="utf-8") as f:

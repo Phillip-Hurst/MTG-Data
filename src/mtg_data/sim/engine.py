@@ -2867,7 +2867,8 @@ class Game(
         if lead is c:
             return 9.7
         if "threat" in c["roles"]:
-            return 4 + threat_value(c) * 0.5 + (3.0 if s.sage_twice(P, c) else 0)
+            copy = min(5.0, s.best_copy(P)) - 1.5 if c["face"] == standard_cards.SPIDER_MAN else 0
+            return 4 + threat_value(c) * 0.5 + (3.0 if s.sage_twice(P, c) else 0) + copy
         if "draw" in c["roles"]:
             return 5
         if c["inst_sorc"] and c.get("forge") and not c["roles"]:  # Practiced Offense, Daydream: worth what it does now
@@ -6704,6 +6705,10 @@ class Game(
         s.saga_lands(P, opp)
         s.wires(P, orb, lands_up)
         s.refresh_statics()
+        s.from_main(P, opp)
+
+    def from_main(s, P, opp):
+        """The turn from main phase 1 on. sim/side_by_side.py starts here, from a position out of a real game."""
         for b in list(P.board):  # "at the beginning of your first main phase"
             if AUTO.get(b["card"]["face"], {}).get("main1") and b in P.board and not s.phased(P, b):
                 s.run_atoms(P, opp, AUTO[b["card"]["face"]]["main1"], b, b["card"])
@@ -7025,6 +7030,8 @@ class Game(
             return not (c["inst_sorc"] and spell and spell[0][0] == "blink")  # Daydream waits for the creature we warp in
         if P.surge == s.turn_id:
             return True  # The Naked Time: what enters this turn has haste
+        if c["face"] == standard_cards.SPIDER_MAN:
+            return s.best_copy(P) >= 2.0  # as something that does its work as it enters
         if AUTO.get(c["face"], {}).get("combat"):
             return True  # Ouroboroid: "at the beginning of combat" counts this turn
         if any(a[0] == "counters_all" for b in P.board for a in AUTO.get(b["card"]["face"], {}).get("combat", ())):

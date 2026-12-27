@@ -28,6 +28,7 @@ Usage
 """
 import argparse
 import collections
+import glob
 import itertools
 import json
 import os
@@ -181,8 +182,8 @@ def check_coverage(refs, data_dir, since):
     """What's being played that no reference covers."""
     cls = load_json(os.path.join(data_dir, "mtgo_classifications.json")) or {}
     total = named = 0
-    for fname in ("mtgo_challenge_latest.json", "mtgo_5-0_latest.json"):
-        for ev in load_json(os.path.join(data_dir, fname)) or []:
+    for path in sorted(glob.glob(os.path.join(data_dir, "mtgo_*latest.json"))):
+        for ev in load_json(path) or []:
             if since and ev.get("date", "") < since:
                 continue
             for d in ev.get("decks", []):

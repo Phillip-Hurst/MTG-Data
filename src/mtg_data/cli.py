@@ -89,6 +89,8 @@ STAGES = {
          "Before you play: your deck against the field, what's moved, and your list beside everyone else's"),
         ("card-use", "mtg_data.analyze.card_use",
          "Which cards the format plays, main and side, and which are rising or falling"),
+        ("rotation", "mtg_data.analyze.rotation",
+         "What the next rotation takes from the format, each deck and your list"),
         ("winrate-analysis", "mtg_data.analyze.winrate_analysis",
          "Win rates per archetype over the validated pool"),
         ("matchup-matrix", "mtg_data.analyze.matchup_matrix",
@@ -113,6 +115,8 @@ STAGES = {
          "How much of a format deck-sim reads, and the unread templates to teach it next"),
     ],
     "review": [
+        ("arena", "mtg_data.review.arena",
+         "Your Arena games, and the cards you and the simulator play differently"),
         ("untapped-log", "mtg_data.review.untapped_log",
          "Pull Arena match logs from untapped.gg and parse them"),
         ("play-profile", "mtg_data.review.play_profile",

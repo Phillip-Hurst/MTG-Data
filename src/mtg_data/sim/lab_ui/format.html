@@ -6,17 +6,17 @@
 <title>Format</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="data.css">
 <link rel="stylesheet" href="format.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img src="icon.svg" alt="" width="22" height="22"><a href="index.html">Matchup Lab</a><a href="format.html" class="here" aria-current="page">Format</a></div>
-  <div class="fmt"><label for="format">Format</label><select id="format"></select></div>
-  <div class="fmt"><label for="window">Results</label><select id="window"></select></div>
-  <div class="fmt"><label for="level">From</label>
-    <select id="level"><option value="all">Paper and MTGO</option><option value="paper">Paper only</option>
-      <option value="top">Paper, pro and major only</option><option value="mtgo">MTGO only</option></select></div>
-  <button type="button" class="ghost csv" id="csv">Export CSV</button>
+  <a class="mark" href="format.html" aria-label="Matchup Lab, the first page"><img src="icon.svg" alt=""></a>
+  <nav class="pages" aria-label="Pages"><a href="format.html" aria-current="page">Format</a><a href="index.html">Matchup Lab</a><a href="notes.html">Notes</a></nav>
+  <div class="pick" id="pick"></div>
+  <select id="format" hidden></select>
+  <div class="grow"></div>
+  <div id="data-control"></div>
 </header>
 
 <main class="fv">
@@ -29,7 +29,14 @@
     <button type="button" role="tab" data-tab="cards">Cards</button>
     <button type="button" role="tab" data-tab="field">What to play</button>
     <button type="button" role="tab" data-tab="plan">Test plan</button>
+    <button type="button" role="tab" data-tab="rotation" class="hidden">Rotation</button>
     <button type="button" role="tab" data-tab="events">Events</button>
+    <div class="filters">
+      <select id="window" aria-label="Results from when"></select>
+      <select id="level" aria-label="Results from where"><option value="all">Paper and MTGO</option><option value="paper">Paper only</option>
+        <option value="top">Paper, pro and major only</option><option value="mtgo">MTGO only</option></select>
+      <button type="button" class="ghost csv" id="csv">Export CSV</button>
+    </div>
   </nav>
   <div class="tab on" id="tab-prep"></div>
   <div class="tab" id="tab-decks"></div>
@@ -37,12 +44,15 @@
   <div class="tab" id="tab-cards"></div>
   <div class="tab" id="tab-field"></div>
   <div class="tab" id="tab-plan"></div>
+  <div class="tab" id="tab-rotation"></div>
   <div class="tab" id="tab-events"></div>
 </main>
 <aside class="drawer hidden" id="drawer" aria-label="Deck details"></aside>
 <div class="toast hidden" id="toast" role="alert"></div>
 <div class="zoom hidden" id="peek"><img alt=""></div>
+<script src="data.js"></script>
 <script src="prep.js"></script>
+<script src="rotation.js"></script>
 <script src="format.js"></script>
 </body>
 </html>

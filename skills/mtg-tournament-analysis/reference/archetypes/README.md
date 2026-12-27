@@ -1,8 +1,9 @@
 # Archetype reference notes
 
-**This folder ships empty.** One note per Standard archetype lands here as you build
-them: game plan, key cards with verified text, play patterns, and matchup data from
-your own scrapes.
+**This folder ships empty, and since 4.3.0 nothing writes here.** Your notes go in
+`Archetypes/` in the format's insights folder, one per archetype: game plan, key cards with
+verified text, play patterns, and matchup data from your own scrapes. An update of the
+plugin replaces this folder, and leaves that one alone. Matchup Lab's Notes page shows them.
 
 ## Why it's empty
 
@@ -22,9 +23,9 @@ if an alias ever points at a name the manifest doesn't carry — that's how "Izz
 briefly got mapped to "Izzet Elementals", which nothing recognised, while "Izzet
 Spellementals" was the real name.
 
-## Filling it
+## What a note looks like
 
-`mtg-tournament-analysis` Step 5 writes a note here after any session that produces
+`mtg-tournament-analysis` Step 5 writes a note after any session that produces
 matchup data. `deck-check` writes one when it names a new archetype, and adds the name
 to `config/archetype_names.json` in the same move. `vod-review` adds cards and interactions it
 verified while reviewing a game, and may add a clearly-labelled personal-experience
@@ -72,7 +73,7 @@ A 1-2 in a single match is one data point about one match. It earns a place here
 the texture the numbers don't carry — which card actually beat you, which sideboard
 card was blank — and nothing more.
 
-## These notes stay local
+## Notes left here stay local
 
 `.gitignore` keeps `[C] *.md` in this folder out of the repo, and `scripts/build_plugin.py` keeps
 them out of the bundle. They're your working notes about your metagame. Nothing here

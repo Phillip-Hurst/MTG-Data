@@ -241,6 +241,15 @@ class FormatData:
             keys += [k for k in hit if k not in keys]
         return keys
 
+    def card_data(s, keys):
+        """(the card data, the Forge scripts) for these cards alone: what goes to a worker."""
+        db, forge = s.index.subset(keys), {}
+        for k in db:
+            for name in {k, k.split(" // ")[0], *(f.get("faceName") for f in s.atomic[k] if f.get("faceName"))}:
+                if name in s.scripts:
+                    forge[name] = s.scripts[name]
+        return db, forge
+
     def state(
         s, deck, variants, opps, policy=strategy.DEFAULT, turns=15, hold_weight=1.0, policies=None, realistic=True
     ):
@@ -258,12 +267,7 @@ class FormatData:
         for o in opps:
             for lst in s.pools[o]["lists"]:
                 keys |= set(lst["cards"]) | ({lst["commander"]} if lst["commander"] else set())
-        db = s.index.subset(keys)
-        forge = {}
-        for k in db:
-            for name in {k, k.split(" // ")[0], *(f.get("faceName") for f in s.atomic[k] if f.get("faceName"))}:
-                if name in s.scripts:
-                    forge[name] = s.scripts[name]
+        db, forge = s.card_data(keys)
         return dict(
             prof=s.prof,
             db=db,
@@ -537,8 +541,8 @@ def fit_words(f):
     )
 
 
-def write_report(fd, state, deck_name, games, out, out_dir=None):
-    """The report and its JSON, in the format's insights folder. Returns (markdown path, json path)."""
+def report(fd, state, deck_name, games, out):
+    """(the report in Markdown, its numbers for a program)"""
     ours = list(state["variants"]["as is"]) + ([state["cmd"]] if state["cmd"] else [])
     with using(state["db"], state["forge"], state.get("types")):
         cov_ours = coverage.summarise(ours, fd.atomic, state["ident"])
@@ -546,8 +550,6 @@ def write_report(fd, state, deck_name, games, out, out_dir=None):
     shares = state["shares"]
     ours = fd.cover(state["variants"]["as is"], state["cmd"])[0]
     res = out["results"]
-    out_dir = out_dir or resolve_output_dir(fd.prof["name"])
-    os.makedirs(out_dir, exist_ok=True)
     stamp = datetime.date.today().isoformat()
     name = _slug(deck_name)
     base = res.get("as is", {})
@@ -621,12 +623,21 @@ def write_report(fd, state, deck_name, games, out, out_dir=None):
         "fit": fits,
         "field": {v: {k: field(r, shares, k) for k in next(iter(r.values()))} for v, r in res.items() if r},
     }
+    return "\n".join(lines), payload
+
+
+def write_report(fd, state, deck_name, games, out, out_dir=None):
+    """The report and its JSON, in the format's insights folder. Returns (markdown path, json path)."""
+    text, payload = report(fd, state, deck_name, games, out)
+    out_dir = out_dir or resolve_output_dir(fd.prof["name"])
+    os.makedirs(out_dir, exist_ok=True)
+    name, stamp = _slug(deck_name), datetime.date.today().isoformat()
     mpath = os.path.join(out_dir, f"[C] matchup-lab {name} {stamp}.md")
     jpath = os.path.join(out_dir, f"matchup_lab_{name}_{stamp}.json")
     with open(jpath, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, indent=1, ensure_ascii=False)
     with open(mpath, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines))
+        fh.write(text)
     return mpath, jpath
 
 
@@ -680,7 +691,8 @@ def main(argv=None):
     try:
         fd = FormatData(a.format, top=max(a.top, 30), since=a.since, pool_file=a.pool)
         with open(a.deck, encoding="utf-8") as fh:
-            deck = fd.deck(fh.read(), a.commander)
+            text = fh.read()
+        deck = fd.deck(text, a.commander)
         variants = fd.variants(deck, a.swap)
         named = [v.split("=", 1) for v in a.vs]
         opps, styles = [], {}
@@ -714,8 +726,16 @@ def main(argv=None):
     stop.set()
     if not out["complete"]:
         print(f"matchup-lab: stopped after {out['games_played']} games; run the same command again to go on")
-    mpath, jpath = write_report(fd, state, os.path.splitext(os.path.basename(a.deck))[0], a.games, out, a.out)
+    name = os.path.splitext(os.path.basename(a.deck))[0]
+    mpath, jpath = write_report(fd, state, name, a.games, out, a.out)
     print(f"matchup-lab: wrote {mpath}\n             and {jpath}")
+    if out["results"].get("as is"):
+        from mtg_data.sim import runs  # here: it reads this module
+
+        asked = dict(deck=text, deck_name=name, swaps=a.swap, opponents=opps, styles=styles, policy=a.policy,
+                     games=a.games, turns=a.turns, realistic=not a.simple_opponents)  # fmt: skip
+        runs.keep(fd, state, out, asked, round(time.time() - t0, 1), by="terminal")
+        print("             It's under Past runs in Matchup Lab, with its replays.")
     return 0
 
 

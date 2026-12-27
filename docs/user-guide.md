@@ -1,32 +1,46 @@
 # User guide
 
-How to install mtg-data, pull data, and run each part of the pipeline. For how it
-works and why, start at the [README](../README.md) and the
+How to install MTG Data, use each page, and run each part of the pipeline by hand. For a
+quick look start at the [README](../README.md), and for how it works, the
 [architecture](architecture.md).
 
 ## Install
 
-Two steps. Step 1 gives Claude the skills. Step 2 builds the place the data lives, and you can't skip it, because the scrapers run on your machine rather than inside a Claude session.
+You need Python 3.10 or newer, and git.
 
-### 1. Add the plugin
+### 1. Open the page
+
+```
+git clone https://github.com/Phillip-Hurst/MTG-Data
+cd MTG-Data
+python mtg.py matchup-lab          # or double-click Matchup Lab.bat on Windows; python3 on macOS and Linux
+```
+
+It opens in your browser, at an address only your computer can reach. Pick a format and it makes the folders, fills it, and opens once the first lists are in, about 10 minutes.
+
+![The first time: pick a format to start with](img/first-run.png)
+
+Your data goes in a folder called `MTG Data` beside the clone. To put it somewhere else, or to answer questions in a terminal instead, run `python scripts/setup_workspace.py`. Details in [Set up local scraping](#set-up-local-scraping) below.
+
+### 2. Add paper results
+
+melee.gg only answers a real browser, so its scraper drives one. Install it once, and the next update reads paper events too:
+
+```
+pip install -e .
+playwright install chromium
+```
+
+### 3. Add the skills to Claude (optional)
 
 ```
 /plugin marketplace add Phillip-Hurst/MTG-Data
 /plugin install mtg-data@mtg-data
 ```
 
-### 2. Run setup (required)
+Keep the clone. The plugin's own copy is replaced on every update, so your data can't live there, and the skills read what the clone has. Without any data they can still look up a rule or review a game you paste, and every question about the format comes back "no local data."
 
-Clone the repo and run setup from the clone. The plugin's own copy is replaced on every update, so your data can't live there:
-
-```
-python scripts/setup_workspace.py       # Windows, or double-click scripts\setup.bat
-python3 scripts/setup_workspace.py      # macOS / Linux
-```
-
-Setup is what makes the skills useful. Without it there's no workspace, no scrape script, and no archetype baseline, so every question comes back "no local data." Details in [Set up local scraping](#set-up-local-scraping) below.
-
-Then `python mtg.py status` says what you have, how old it is, and what to run next.
+`python mtg.py status` says what you have, how old it is, and what to run next.
 
 Prefer a file? `python scripts/build_plugin.py` builds `mtg-data.plugin`, a zip of the plugin layout, for installing from a local checkout.
 
@@ -78,10 +92,11 @@ Setup will:
      Standard/
        scrapes/        melee + MTGO data lands here
          baselines/
-       insights/       analysis output ([C] *.md, win-rate tracker, matrix)
+       insights/       your notes and the tool's ([C] *.md, win-rate tracker, matrix)
          Archetypes/
          Snapshots/
          transcripts/
+       simulations/    the runs Matchup Lab has played, one folder each
        scrape.bat / scrape.sh    one-click fetch for this format
      Modern/
        ...
@@ -92,11 +107,27 @@ Setup will:
 
 The workspace sits beside the clone by default, and every command run from the clone finds it there.
 
-Re-run `scripts/setup_workspace.py` any time to add a format. It won't clobber a config you've tuned.
+To add a format later, open Matchup Lab and pick it from the format menu, or re-run `scripts/setup_workspace.py`. Neither one clobbers a config you've tuned.
 
 ## Pull data
 
-One command brings every format in your workspace up to date, data and reports:
+Press **Update data** in Matchup Lab. It brings every format you track up to date, and shows each step as it goes.
+
+![Your data: each format's lists by day](img/your-data.png)
+
+| On the sheet | What it tells you |
+|---|---|
+| The run | Each step, where it reads, how long it took last time and about how long is left. You can close the page: the update carries on. "Stop after this step" keeps what's been read. |
+| On file, day by day | The lists on file for each of the last eight weeks' days, MTGO and paper apart. A dot is a day with nothing. The shaded part is before this era started. |
+| Update, Pause, Remove | One format at a time. A paused format keeps its pages and is left out of updates. Removing one leaves its files on your computer. |
+| Add a format | Makes its folders and fills it from nothing. It opens once the first lists are in, about 10 minutes, and the rest can take another half hour. mtgo.com turns a lot of pages away, so expect to update it again an hour later. |
+| When to update | By hand, or by itself when you open the lab and a format's more than a day old. |
+
+Your pages keep the numbers they had until a format is done, then change once.
+
+**Don't leave it longer than a week.** mtgtop8 lists only its newest 20 events. For Standard that reached back 9 days on 2026-12-27, and an event that drops off before you update can't be read later. MTGO and melee.gg keep theirs, so those catch up. If you don't open the lab every week, keep the schedule below.
+
+The same thing in a terminal:
 
 ```
 python mtg.py refresh
@@ -124,7 +155,7 @@ python mtg.py melee-scraper 471980
 
 Their draft rounds are recognised and left out.
 
-**Unattended, on Windows**: `scripts\run_scheduled.ps1` is the version for Task Scheduler. It finds Python, keeps a log, and runs `refresh`: the format you give it first, then the others in the workspace.
+**Unattended, on Windows**: `scripts\run_scheduled.ps1` is the version for Task Scheduler. It finds Python, keeps a log, and runs `refresh`: the format you give it first, then the others in the workspace. Only one refresh runs at a time. If you've pressed Update when the schedule comes round, the scheduled one says so and stops.
 
 Under the hood the script sets three environment variables and calls the fetchers:
 
@@ -167,6 +198,111 @@ python mtg.py prep --list mylist.txt                    works out which deck it 
 python mtg.py prep                                      the deck and list the page has
 ```
 
+## Test your list
+
+The **Matchup Lab** page plays your 60 against real lists from your data, and shows you every game. It's best at one question: is this version of my list better than that one?
+
+![Setting up a run: your list, a swap, and the field to play against](img/lab-setup.png)
+
+| Step | What to know |
+|---|---|
+| Your list | Paste or open a Moxfield, MTGO or Arena export. It checks the list is legal. It plays game 1, so the sideboard sits out. |
+| Matchups | The top of the field by share, or tick the decks you want. Set your playstyle for one matchup here if it's different there. |
+| Variants | Each one swaps cards into the same places in the library, so every version sees the same shuffles. `+ swap` puts 2 changes in one variant. |
+| Run | More games make a smaller margin: about 3 points either way on a matchup at 1,000. With one swap against 10 decks that took 9 minutes on 2 cores. You can close the tab and come back. |
+| How you play | Position is who's the beatdown: Aggro, Midrange or Control. Pacing is Tapout (spend it all every turn), Cautious (keep an answer up) or Adaptive (choose each turn). |
+
+### Read the results
+
+![Results: each matchup, and what the swap changed](img/lab-results.png)
+
+- **Start with the variant's card.** It's the change over the whole field, with its margin, and it says when that's inside the noise.
+- **Yellow lines are decks the simulator gets wrong,** from checking it against real events. The first card has your win rate without them.
+- **Click a matchup** for how its games went and a square for each one. Under those are the games the swap turned around, which are the quickest way to see what a card did.
+
+![One matchup opened: how the games went, and every game to click](img/lab-games.png)
+
+### Watch a game
+
+![A replay: the table, both hands, and the game log](img/replay.png)
+
+The arrow keys step, Shift and an arrow jumps a turn, and Space plays it through. Hold the pointer over a card to read it. You see both hands, so it's easy to spot a card the simulator plays badly. If you find one, that number's worth less.
+
+## Notes
+
+The third page, **Notes**, has everything written about a format: a note for each deck, your match reviews, your play profile and the snapshots. They're Markdown files in the format's `insights/` folder. You don't need another program to read or change them, and Obsidian still opens the same files if you like it.
+
+![A deck's note, with its results at the top](img/notes.png)
+
+| On the page | What it does |
+|---|---|
+| Decks people play | The field in order of share. A picture means you have a note, a plus starts one. The bar on top is how much of the field you've written about. |
+| A deck's note | Its share and record are read from today's results. Hold the pointer over a card's name to see the card. |
+| Edit | Every section has its own, and "Edit the whole note" shows what it'll look like beside what you type. Ctrl+S saves. What you've typed survives a closed tab. |
+| Rewritten at every update | The matchup table. An update replaces that section and nothing else in the note, so write under any other heading. |
+| Find | Every word of every note. Press / to get there. |
+| Delete | Goes to the bin at the bottom of the list, and comes back from there. Nothing empties it but you. |
+
+If another program or the other PC changed a note while you were writing in it, saving says so and writes nothing.
+
+## Past runs
+
+Matchup Lab keeps every run under **Past runs**: what you asked for, the results, and the replays. They're drawn on one scale, so you can hold one against another.
+
+![Past runs, each with its matchups on one scale](img/past-runs.png)
+
+- **Open** puts it back on the Results tab as it was. Click a game to replay it.
+- **Set up again** fills in the list, swaps and options. The opponents' lists are the current ones, so the numbers can move.
+- **Name or comment** is for what you were testing and what you took from it.
+- **Keep the report as a note**, under the results, puts it with your notes.
+
+Runs are in `simulations/` in the format's folder. A longer run of the same thing takes the place of the shorter one. Reports from before 4.3.0 are on the list too, without replays.
+
+## Your games
+
+Matchup Lab has a **Your games** tab for Standard and Pioneer, the formats Arena has. It reads your games from untapped.gg, so you need their tracker running when you play.
+
+1. Open your profile on mtga.untapped.gg and copy the address. It looks like `mtga.untapped.gg/profile/…/…`.
+2. Paste it on the tab and press **Get my games**. The first time takes the newest two sets, about 2 seconds a match. After that it only reads what's new.
+
+![The cards the simulator plays differently, with yours and its rate for each](img/your-games-cards.png)
+
+| On the tab | What it does |
+|---|---|
+| Play my turns | Puts the simulator in your seat for every turn on file and plays each one 20 times. 41 matches took half a minute. |
+| Cards the simulator plays differently | How often each of you casts a card when it's in hand with the mana there. The ones on top are apart by more than luck would do over that many games. Open a card to see the turns. |
+| Matches | Press W or L to replay that game with your real draws. Beside each of your turns is what the simulator did there, and you can watch that too. |
+| Write about it | Starts a review in your notes, with the turns the simulator played another way already in it. |
+| Delete | Goes to the bin, and stays deleted at the next fetch. |
+
+![One turn from an Arena game, with what the simulator did in the same seat](img/your-games.png)
+
+**A gap is a question.** The simulator can't see a plan, a bluff or what you were playing around. It isn't told what the opponent held, and neither were you. Instants and flash cards aren't compared, because holding one for their turn looks the same as not casting it. Neither are turns the game ended in.
+
+Everything stays in the format's `arena/` folder on your computer: about 15 KB a match, and no opponents' names. In a terminal:
+
+```
+python mtg.py arena get --profile <your profile link>    then just: arena get
+python mtg.py arena list
+python mtg.py arena check                                 --card "Superior Spider-Man" goes through one card turn by turn
+```
+
+## When a rotation's coming
+
+The **Rotation** tab on the Format page counts what's about to leave: the sets, how much of the format goes, what your list loses, what each deck loses, and the jobs with nobody left to do them. Your list is the one on your Prep tab. Next to each card you lose is one that stays and does the same job. Check it before you build on it: the jobs are read from rules text.
+
+![The Rotation tab](img/rotation.png)
+
+It counts, and stops there. [What rotation tells you](rotation.md) has the three forecasts that failed.
+
+## Put the data right
+
+- **Leave an event out.** On the Format page, open **Events**, then the event. It's out of every number, on every page and in the simulator's opponents, until you put it back.
+- **Rename one list.** Same place: hold the pointer over a deck's name and press Rename. To rename a deck everywhere, open the deck.
+- **See what you've changed.** **Your data** lists it all, each with an Undo.
+
+Nothing here deletes a result. The next update would read it again, and mtgtop8 only lists its newest 20 events, so one you deleted might not come back.
+
 ## Read the format
 
 ```
@@ -175,6 +311,8 @@ python mtg.py format-view --format Standard             the same table in the te
 python mtg.py format-view --since last --csv out        this era and the one before, as CSV files
 python mtg.py format-view --level paper                 melee.gg alone; also top (pro and major) and mtgo
 python mtg.py card-use --sort rising                    the cards being picked up, and the decks they're in
+python mtg.py rotation                                  what the next rotation takes from the format and each deck
+python mtg.py rotation --list mylist.txt                what it takes from yours, and who stays to do each job
 ```
 
 How to read a row:
@@ -323,7 +461,7 @@ Stdlib only, no browser. Every result prints the CR version alongside it, becaus
 
 Point an alias at a name the manifest doesn't carry and you split a deck instead of merging it. A test fails if you try, and another fails if the alias table ever chains A to B to C.
 
-**The archetype notes themselves don't ship.** `skills/mtg-tournament-analysis/reference/archetypes/` arrives empty apart from its README. The notes are one person's reading of a metagame at a moment, they go stale the week the format moves, and you need none of them to run the plugin. `mtg-tournament-analysis` writes your own as you scrape; `deck-check` adds the name to the manifest when it names a new deck.
+**The archetype notes themselves don't ship.** `Archetypes/` in the format's insights folder starts empty. The notes are one person's reading of a metagame at a moment, they go stale the week the format moves, and you need none of them to run the plugin. `mtg-tournament-analysis` writes your own as you scrape; `deck-check` adds the name to the manifest when it names a new deck.
 
 ## Data freshness
 

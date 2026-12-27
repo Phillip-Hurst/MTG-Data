@@ -6,22 +6,16 @@
 <title>Matchup Lab</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="data.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img src="icon.svg" alt="" width="22" height="22"><span>Matchup Lab</span><a class="nav" href="format.html">Format</a></div>
-  <div class="fmt">
-    <label for="format">Format</label>
-    <select id="format"></select>
-    <span class="fmt-status" id="fmt-status">Looking for formats…</span>
-  </div>
-  <div class="opp-source">
-    <span id="pool-label">Opponents: scraped lists</span>
-    <button class="link" id="pool-pick" type="button">Use a pool file…</button>
-    <button class="link hidden" id="pool-clear" type="button">Use the scrapes</button>
-    <input type="file" id="pool-file" accept=".json" hidden>
-  </div>
-  <div class="ver" id="version"></div>
+  <a class="mark" href="format.html" aria-label="Matchup Lab, the first page"><img src="icon.svg" alt=""></a>
+  <nav class="pages" aria-label="Pages"><a href="format.html">Format</a><a href="index.html" aria-current="page">Matchup Lab</a><a href="notes.html">Notes</a></nav>
+  <div class="pick" id="pick"></div>
+  <select id="format" hidden></select>
+  <div class="grow"></div>
+  <div id="data-control"></div>
 </header>
 
 <main class="layout">
@@ -106,6 +100,8 @@
       <button type="button" role="tab" data-tab="matchups" class="on">Matchups</button>
       <button type="button" role="tab" data-tab="results">Results</button>
       <button type="button" role="tab" data-tab="replay">Replay</button>
+      <button type="button" role="tab" data-tab="past">Past runs</button>
+      <button type="button" role="tab" data-tab="games">Your games</button>
     </nav>
 
     <div class="tab on" id="tab-matchups">
@@ -117,6 +113,13 @@
         <div class="tab-tools">
           <button type="button" class="ghost" id="tick-none">Untick all</button>
         </div>
+      </div>
+      <div class="opp-source">
+        <span class="fmt-status" id="fmt-status">Looking for formats…</span>
+        <span class="from"><span id="pool-label">Opponents from your data.</span>
+          <button class="link" id="pool-pick" type="button">Use a pool file…</button>
+          <button class="link hidden" id="pool-clear" type="button">Go back to your data</button></span>
+        <input type="file" id="pool-file" accept=".json" hidden>
       </div>
       <table class="grid opps" id="opps">
         <thead><tr><th class="ck"></th><th>Opponent</th><th class="num">Share</th><th class="num">Lists</th><th>Your playstyle</th></tr></thead>
@@ -134,11 +137,18 @@
       <div class="empty" id="replay-empty">Pick a game from the results to watch it played out, step by step.</div>
       <div id="replay" class="hidden"></div>
     </div>
+
+    <div class="tab" id="tab-past"></div>
+
+    <div class="tab" id="tab-games"></div>
   </section>
 </main>
 
 <div class="toast hidden" id="toast"></div>
 <div class="zoom hidden" id="zoom"><img alt=""></div>
+<script src="data.js"></script>
 <script src="app.js"></script>
+<script src="past.js"></script>
+<script src="games.js"></script>
 </body>
 </html>

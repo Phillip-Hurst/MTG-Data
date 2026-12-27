@@ -423,7 +423,7 @@ anecdote, in that word, and above it the phrasing softens to "worth reading". It
 never becomes data.
 
 **Tournament data outranks it at every sample size.** The matchup tables in
-`skills/mtg-tournament-analysis/reference/archetypes/` are built on hundreds of
+the archetype notes (`Archetypes/` in the insights folder) are built on hundreds of
 matches from melee and MTGO. A 1-2 in one match is not evidence that a matchup is
 bad; it is evidence about one match. Where the two disagree, the archetype note
 wins, the deck note says so, and neither the review nor the profile ever quotes a

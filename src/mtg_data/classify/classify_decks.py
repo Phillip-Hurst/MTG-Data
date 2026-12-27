@@ -41,7 +41,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
 
 from mtg_data.classify import classifier, refs_store
 from mtg_data.core import cardnames, store
-from mtg_data.core.paths import default_data_dir, default_output_dir
+from mtg_data.core.paths import default_data_dir, default_output_dir, mtgo_files
 
 # Data is read from MTG_DATA_DIR (defaults to the checkout root, the flat
 # single-format workflow). setup_workspace.py sets it per format.
@@ -52,9 +52,7 @@ _PROJECT_DIR = default_output_dir()
 
 REFS_FILE     = os.path.join(DATA_DIR, "archetype_refs.json")
 CLASS_FILE    = os.path.join(DATA_DIR, "mtgo_classifications.json")
-CHALL_JSON    = os.path.join(DATA_DIR, "mtgo_challenge_latest.json")
-DUMP_JSON     = os.path.join(DATA_DIR, "mtgo_5-0_latest.json")
-DECK_LOG      = os.path.join(DATA_DIR, "mtgo_deck_log.csv")
+CHALL_JSON, DUMP_JSON, DECK_LOG = mtgo_files(DATA_DIR)
 
 # Thresholds (out of 60 maindeck card slots)
 CONFIDENT_SLOTS = 45

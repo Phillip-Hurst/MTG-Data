@@ -80,6 +80,7 @@ python mtg.py format-view --format Standard          # shares, records, ranges, 
 python mtg.py format-view --since last --json        # this era and the one before, with the matchup grid
 python mtg.py card-use --format Standard --sort rising   # cards being picked up, main and side, and where
 python mtg.py prep --format Standard --deck "Azorius Momo"   # one player's view: matchups, what's moved, new results
+python mtg.py rotation --deck "Jund Sacrifice"           # what the next rotation takes; --list for theirs, alone for the format
 ```
 
 Run `status` before quoting anything. A line marked BROKEN means the pool can't be quoted: run the command it names, or say so.
@@ -89,6 +90,8 @@ Run `status` before quoting anything. A line marked BROKEN means the pool can't 
 **When someone names their deck, or pastes a list, start with `prep`.** `--deck` takes a name and `--list` a file, and with neither it reads the deck they gave the Prep tab. Worth is what a matchup adds to or takes from 50%: talk about the biggest ones first, and quote the ±. Most matchups' ranges cross 50%, so say the results lean a way and can't call it. Then their list beside the others, then what's moved. Don't tell them a card is wrong because few people play it. Say how many do, and ask.
 
 **Now** is the share of the last two weeks, with its move on the weeks before. **Share** is of every player in the window, and a set's first big event can dominate it for weeks: in late December 2026 Boros Pixie was 5% of Star Trek's players and 0.6% of the last fortnight's lists. Answer "what's being played" from **now**, and say so when the two disagree.
+
+**Rotation.** `rotation` counts what leaves. Quote spells and lands apart, and the pilots behind a deck. Don't say which decks survive, or that a card is held down by one that's leaving, as if it were measured: three ways of forecasting that failed on past rotations (`docs/rotation.md`). An opinion is fine if it's called one, names the card, and says what would prove it wrong. The job groups come from rules text by pattern, so check a card on Scryfall before building advice on one.
 
 **Paper and MTGO.** Records count both. `--level paper`, `top` or `mtgo` reads one. MTGO records come only from events whose whole field is published, include mirrors, and rest on deck names given by likeness (the output says how often that's right). When a deck's paper and MTGO records disagree, say which one you're quoting.
 
@@ -179,7 +182,7 @@ Until there are enough post-ban events to stand on their own, lean on three thin
 
 ## This is a local-first tool: where the data comes from
 
-The cleanest, most complete data comes from the local scrapers running on the user's own machine. `scripts/setup_workspace.py` sets that up, and `scrape.bat` / `scrape.sh` pull melee + MTGO into a per-format folder. Cowork reads what they produce. Prefer local data whenever it's present and fresh.
+The cleanest, most complete data comes from the local scrapers running on the user's own machine. `scripts/setup_workspace.py` sets that up. After that, `python mtg.py refresh` or the Update data button in Matchup Lab brings every format up to date, and Matchup Lab's format menu adds one. Cowork reads what they produce. Prefer local data whenever it's present and fresh.
 
 What you can fetch live in a Cowork session, with no local data:
 
@@ -591,7 +594,9 @@ Decks that performed well in the prior window but haven't shown up in the recent
 
 ## Step 5: Update archetype files
 
-After any session that produces matchup data, update the archetype files in `02 Projects/MTG Tournament Analysis Skill/Archetypes/`.
+After any session that produces matchup data, update the archetype files in `Archetypes/`, in the format's insights folder (`mtg_workspace.json` has the path).
+
+**The user reads and writes these too,** on the Notes page of Matchup Lab. `update-archetypes`, a step of every refresh, rewrites the `## Matchup data` section and the `date:` line, and leaves every other word as it was. So put what you learn under any other heading, and never under that one: it'd be gone at the next refresh. Don't reword what the user wrote without asking.
 
 **Always look cards up on Scryfall when building a reference file.** You are explicitly allowed and expected to fetch Scryfall to learn what any card does. Do not write a card's role from a guess, and do not hedge with "needs verification" when you can just check. If a card is unfamiliar, fetch it (Step 0 verification pattern) and describe what it actually does. The only time you flag a card as unconfirmed is when Scryfall is genuinely unreachable that session — and then you say so plainly. A reference file with verified card text is the whole point; a file full of "unverified" placeholders is a half-finished job.
 
@@ -658,7 +663,7 @@ If the transcript surfaces a distinct variant (e.g., monumentless Izzet Lessons)
 
 ## Step 6: Update the meta snapshot
 
-The current set has one canonical snapshot file: `02 Projects/MTG Tournament Analysis Skill/[C] Meta Snapshot — {Set Name}.md`. This is the user-facing summary of the format and gets re-read every session.
+The current set has one canonical snapshot file in the insights folder: `[C] Meta Snapshot — {Set Name}.md`. This is the user-facing summary of the format and gets re-read every session.
 
 After a YouTube recap is processed, append a `## Weekend recap — {Events} ({YYYY-MM-DD})` section at the bottom of the snapshot. Don't rewrite the existing headline or tier list — those represent the larger-sample read. The weekend recap is a delta against that.
 

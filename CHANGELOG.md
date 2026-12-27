@@ -1,5 +1,126 @@
 # Changelog
 
+## 4.3.0 - 2026-12-27
+
+This was a set of scrapers for Claude to read. Now it's a web app you run from the page. Add a
+format, update your data, test your list, go back over your Arena games and keep your notes, all in
+the browser and all on your computer. Claude's skills still read the same data, and you don't need
+them, a terminal or Obsidian to use it.
+
+### Add a format
+
+- **The format menu lists every format you could add,** with how far back its cards go. Click
+  one, and it makes the folders, fills it and puts it on your list. It opens as soon as the
+  first lists are in, and the rest keeps coming behind it.
+- **First time here?** Matchup Lab asks which format to start with. You don't have to go through
+  setup first, unless you want your data somewhere else.
+- **Pause a format or remove it** from Your data. Its files stay where they are either way, and
+  a format you add back picks up where it was.
+
+### Update data
+
+- **One button runs the same steps the schedule does.** You see each step, how long it took last
+  time and about how long is left.
+- **Your pages keep their numbers while it runs.** They change once, when that format is done,
+  and it says how many new lists and matches came.
+- **You can close the page.** The update carries on, and the page picks it up when you're back.
+  "Stop after this step" keeps what's been read.
+- **A run you typed or scheduled shows up too,** and so does one on another PC that shares the
+  folder. Only one goes at a time, because two would write the same files.
+- **It can start by itself when you open the lab,** if a format's more than a day old. That's off
+  until you turn it on.
+
+### Your data
+
+- **Every day gets a bar,** MTGO and paper apart. A day with nothing on it is a gap you can see.
+- **mtgtop8 lists only its newest 20 events.** For Standard that was 9 days on 27 December.
+  Update at least once a week, by schedule or by hand, because what drops off that page is gone.
+- **Leave an event out** from the Events tab, which lists every event on file now, not only the
+  ones with match results. It's out of every page, report and simulated opponent until you put
+  it back.
+- **Rename one list** inside its event.
+- **Your data lists what you've changed,** and each change has an undo. Deleted notes and runs go to
+  a bin that only you empty.
+
+### Your games
+
+- **A new tab in Matchup Lab holds your Arena games.** Paste your untapped.gg profile link once,
+  and one button fetches what's new. Open any game and replay it on the same table the simulator
+  uses, with your real draws. Opponents' names are never kept.
+- **The simulator plays your turns beside you.** It gets your position, with the cards you'd seen,
+  and plays the turn 20 times. The list shows which cards you and it use differently, and only the
+  gaps that luck wouldn't make are marked.
+- **Read a gap as a question about one of you.** Over 89 games it cast exactly what I did 55% of the
+  time, and the first gap it found was its own mistake (below). It can't see a plan or a bluff,
+  so grading a line still takes a review.
+- **Start a review from a match.** It opens a note with the turns worth a look already in it.
+- `python mtg.py arena get` and `arena check` do the same from a terminal. Arena has Standard and
+  Pioneer, so the tab's only there for those.
+
+### Notes
+
+- **A third page has everything written about a format:** a note for each deck, your match
+  reviews, your play profile and the snapshots, with search across all of it.
+- **The decks people play come first,** by share, with a plus beside each one you haven't written
+  about. A new deck note starts with its results in it.
+- **Edit one section or the whole note.** An update that lands while you're writing doesn't get in
+  the way. If another program changed your words, saving says so and writes nothing.
+- **Hold the pointer over a card's name** to see the card.
+- **A deck's panel on the Format page** shows the start of your note.
+
+### Past runs
+
+- **Every run is kept,** with its options, results and replays. Name it, say what you took from it,
+  open it, or set it up again. Runs from the command line go on the same list.
+- **They're drawn on one scale,** each matchup a dot, so you can compare runs at a glance.
+- The page doesn't write a report to your notes folder after every run any more. "Keep the report
+  as a note" does it when you want one. A second run that day used to write over the first's.
+
+### Rotation
+
+- **A Rotation tab says what you're about to lose.** 7 sets leave Standard on January 29, or
+  February 2 on Arena, and take 1,643 cards. It counts the spells and lands your list loses, and
+  names a card that stays for each job one of them was doing.
+- **Every deck too,** spells and lands apart, one vote a player, and nothing ranked on fewer than 10
+  players. Gruul Aggro would've topped the table on 34 lists by 6 people.
+- **It doesn't forecast.** Three ways of saying who survives and what rises were tested on five past
+  rotations, and all three failed. The numbers are in `docs/rotation.md`.
+- `python mtg.py rotation` prints it.
+
+### The simulator
+
+- **Superior Spider-Man waits for something worth copying.** With Uldaros or Deceit in the graveyard
+  I cast him 64% of the time I could, and the simulator 28%. Now it's 74%. With neither
+  there, both of us wait.
+- **It knows what copying Uldaros is worth:** the instants and sorceries he'd copy with it.
+- Checked on the 13 matchups with the most real results, 1,260 matches: the average miss went from
+  15.8 points to 13.0. Over the whole format it's level, 12.5 to 12.9 on 549 matches. Decks without
+  Spider-Man play exactly as they did. Run `sim-check --save` once to bring the
+  "real" figures beside your opponents up to date.
+
+### Changed
+
+- The header is the same on every page. The results window and source sit with the tabs they
+  change.
+- `python mtg.py refresh` fills a new format from nothing, skips paused ones, and stops if
+  another refresh is going.
+- Setup and the page share one list of formats (`core/workspace.py`).
+- **The README and the guide start from the page now,** with pictures of each part and how to use it.
+- A clone opens with `python mtg.py matchup-lab` and nothing else to run first. Setup in the terminal
+  is still there.
+
+### Fixed
+
+- **A refresh cut deck notes short.** It replaced everything from the first Matchup data heading
+  down, so it took the numbers frozen at a ban and anything written below the table. It replaces
+  its own section now, and a recap added to a snapshot stays too.
+- **`deck-check` and `vod-review` kept notes inside the plugin,** where an update deletes them. All the
+  skills use the notes folder now.
+- A name given to one mtgtop8 or MTGO list applies at once, not after the next refresh.
+- **Formats other than Standard refresh cleanly.** `classify-decks` was reading Standard's file
+  names for every format, so Modern and Pioneer always ended with a failure. A format with only
+  MTGO results gets its weekly snapshot now too.
+
 ## 4.2.0 - 2026-12-27
 
 The page opens on your deck now. Pick what you're playing, or paste your list, and the Prep

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mtg-data"
 dynamic = ["version"]
-description = "Magic: The Gathering tournament results, from the scrape to a meta read you can audit."
+description = "A web app for getting ready to play competitive Magic: tournament results, a matchup simulator, and your own games."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Phillip Hurst" }]
@@ -58,19 +58,31 @@ ignore = [
 "tests/test_pool.py" = ["E501"]
 "tests/test_deck_names.py" = ["E501"]
 "tests/test_prep.py" = ["E501"]
+"tests/test_rotation.py" = ["E501"]
+"tests/test_arena.py" = ["E501"]
 "tests/test_page_js.py" = ["E501"]
 "tests/test_format_view.py" = ["E501"]
+"tests/test_lab_notes.py" = ["E501"]
 # Report builders: each long line is one sentence of the generated note, kept whole
 # so the prose can be read and edited as written.
 "src/mtg_data/analyze/update_archetypes.py" = ["E501"]
 "src/mtg_data/analyze/pool.py" = ["E501"]
 "src/mtg_data/analyze/builds.py" = ["E501", "E741"]
 "src/mtg_data/analyze/prep.py" = ["E501"]
+"src/mtg_data/analyze/rotation.py" = ["E501"]
+"src/mtg_data/review/arena.py" = ["E501"]
+"src/mtg_data/sim/side_by_side.py" = ["E501"]
+"src/mtg_data/sim/lab_arena.py" = ["E501"]
 "src/mtg_data/classify/card_rules.py" = ["E501"]
 "src/mtg_data/classify/colours.py" = ["E501"]
 "src/mtg_data/classify/deck_rule.py" = ["E501"]
 "src/mtg_data/ingest/fetch_named_lists.py" = ["E501"]
 "src/mtg_data/analyze/winrate_analysis.py" = ["E501"]
+"src/mtg_data/core/notes.py" = ["E501"]
+"src/mtg_data/core/bin.py" = ["E501"]
+"src/mtg_data/classify/apply_corrections.py" = ["E501"]
+"src/mtg_data/sim/runs.py" = ["E501"]
+"src/mtg_data/sim/lab_notes.py" = ["E501"]
 # The game engine is a port of the script the method was validated on (2026-12-18).
 # Its closures are called inside the loop iteration that defines them, and `l` is
 # a land throughout. Kept as validated rather than restyled under a release.
@@ -94,6 +106,10 @@ ignore = [
 "src/mtg_data/quality/status.py" = ["E501"]
 "src/mtg_data/quality/data_check.py" = ["E501"]
 "src/mtg_data/ingest/refresh.py" = ["E501"]
+"src/mtg_data/ingest/run_state.py" = ["E501"]
+"src/mtg_data/core/workspace.py" = ["E501"]
+"src/mtg_data/sim/lab_data.py" = ["E501"]
+"tests/test_lab_data.py" = ["E501"]
 "tests/test_one_pool.py" = ["E501"]
 "src/mtg_data/sim/sim_check.py" = ["E501", "E741", "E731", "B905"]
 # HTML fixtures are pasted whole, and each section imports what it tests.

@@ -1,0 +1,18 @@
+{
+  "note": "Which sets leave a format and when. rotation reads the first entry whose day hasn't passed, or the latest one. A card leaves when it has a printing in a set under leaves and none under stays or joins. Special Guests, Mystical Archive, Commander decks and the like make nothing legal in Standard, so they aren't listed: Bitter Triumph has four newer printings and still leaves. Add the next rotation here when Wizards names the sets.",
+  "formats": {
+    "Standard": [
+      {
+        "name": "Nauctis: The Sunken Realm",
+        "tabletop": "2027-01-29",
+        "arena": "2027-02-02",
+        "release": "2027-02-05",
+        "leaves": ["WOE", "LCI", "MKM", "OTJ", "BIG", "BLB", "DSK"],
+        "names": {"WOE": "Wilds of Eldraine", "LCI": "The Lost Caverns of Ixalan", "MKM": "Murders at Karlov Manor", "OTJ": "Outlaws of Thunder Junction", "BIG": "The Big Score", "BLB": "Bloomburrow", "DSK": "Duskmourn: House of Horror"},
+        "stays": ["FDN", "DFT", "TDM", "FIN", "EOE", "SPM", "OM1", "TLA", "ECL", "TMT", "SOS", "MSH", "HOB", "FRA", "TRK"],
+        "joins": ["NAU"],
+        "url": "https://magic.wizards.com/en/news/announcements/banned-and-restricted-october-12-2026"
+      }
+    ]
+  }
+}

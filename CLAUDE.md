@@ -3,10 +3,9 @@
 Read this before opening a SKILL.md. It's deliberately small. Detail lives in the
 skills and their reference folders, not here.
 
-**What this plugin is:** Magic: The Gathering tournament data, from the scrape through
-to the meta read, plus the three things you do with a meta read: test your own list, check your own
-play, and check what the rules actually say. Playwright scrapers run on your machine.
-Claude reads what they produce.
+**What this is:** a web app for getting ready to play Magic (`python mtg.py matchup-lab`, served from the
+user's own machine), and five skills that read the same data. The user can do nearly everything on
+the page: updating, prep, simulations, their Arena games, notes. Point them at it when seeing beats telling.
 
 **Every step is a command.** Run `python mtg.py <command>` from the plugin root;
 `python mtg.py --help` lists them in pipeline order. The code is in
@@ -22,8 +21,12 @@ hyphens: `card_signal.py` is `card-signal`.
 | What's winning, what moved, what's the matchup matrix | `mtg-tournament-analysis` | It reads the field. It never names a deck. |
 | I'm playing this deck, what should I know | `mtg-tournament-analysis` | `prep`: matchups by what they're worth, your list beside the others, what's moved. The Format page opens on it |
 | The numbers for that, at a glance | `mtg-tournament-analysis` | `format-view` prints them, `--csv` exports, and the Format page in Matchup Lab shows them. Its ranges and estimates allow for sample size |
+| What does rotation take from the format, this deck, my list | `mtg-tournament-analysis` | `rotation`. It counts losses; it doesn't forecast, and `docs/rotation.md` says why |
 | Is the data fresh, did a scrape break | any skill | `python mtg.py status`: what's stale or broken, and the command that fixes it |
-| Bring the data up to date | any skill | `python mtg.py refresh`: every format, the steps the scheduled task runs |
+| Bring the data up to date | any skill | `python mtg.py refresh`: every format, the steps the scheduled task runs. Or the Update data button in Matchup Lab, which runs it |
+| Add, pause or remove a format | any skill | The format menu in Matchup Lab, or `scripts/setup_workspace.py` to add one. `core/workspace.py` writes the list |
+| What do I know about a deck, what did I simulate | any skill | The user's notes: `Archetypes/` and the rest of the insights folder. Their past runs: `simulations/` in the format's folder. Matchup Lab shows and edits both |
+| Leave an event out, or put one list's name right | any skill | The Events tab in Matchup Lab: `left_out.json` and `archetype_overrides.json` beside the data |
 | Do the tools agree | any skill | `python mtg.py data-check`: one pool behind the page, the reports, the card report and the ledger |
 | Which cards are quietly performing | `mtg-tournament-analysis` | `card-signal`, five lenses: rogue, deviation, trend, adoption, unnamed |
 | What the field is boarding, week by week | `mtg-tournament-analysis` | `card-signal --lens adoption`. Reads sideboards, which nothing did before 2026-09-08 |
@@ -31,6 +34,7 @@ hyphens: `card_signal.py` is `card-signal`.
 | Name this unnamed shell | `deck-check` | Analysis hands it over on purpose |
 | Is this one deck or two, rename this deck | `deck-check` | `deck-rule`: one answer settles every list like it. The Format page asks the few that matter |
 | Why did I lose that game | `vod-review` | Untapped.gg replay, YouTube VOD, or a pasted log |
+| Which cards do I play differently from the simulator | `vod-review` | `arena get`, then `arena check`, or Your games in Matchup Lab. A gap is a question for the interview, never a grade |
 | Was that the right line on turn 4 | `vod-review` | It grades decisions against the information you had at the time, after asking you what you were thinking |
 | What are my recurring habits, am I rushing | `vod-review` | `play_log.jsonl` and `[C] Play Profile.md` in the insights folder, counted rather than remembered |
 | Does this trigger go on the stack before or after | `rules-check` | The Comprehensive Rules, quoted with the rule number |
@@ -145,9 +149,10 @@ event on the seat records. Judge events by what they are.
 **5. `config/archetype_names.json` is the vocabulary.** Those are the canonical names every
 source resolves onto, through `mtg_stats.ARCHETYPE_ALIASES`. Point an alias at a name
 the manifest doesn't carry and you split a deck instead of merging it. A test fails if
-you try. The archetype notes in
-`skills/mtg-tournament-analysis/reference/archetypes/` are local working notes: they
-stay out of the repo and out of the bundle, and a fresh install has none.
+you try. The archetype notes are the user's, in `Archetypes/` in the insights folder. Not in the
+plugin: an update replaces its folder. A refresh owns one section of each, `## Matchup data`,
+and `core/notes.py` says which parts of any note are a refresh's. Code that writes one goes through
+`notes.set_part` or `notes.keep_own`: until 4.3.0 a refresh cut off everything below its table.
 
 **The tool names decks without asking.** `analyze/pool.py` names a list after the closest named ones, and
 `analyze/builds.py` checks each name holds one deck. A person's answer is a rule: `deck_rules.json` beside the data
@@ -201,6 +206,7 @@ they'll tell you what you forgot.
 | How we think and talk about Magic (role, fundamental turn, life as a resource) | `docs/strategy-lens.md` |
 | How the sim decides what a card does | `docs/card-fidelity.md` |
 | The canonical archetype names | `config/archetype_names.json` |
+| What rotation tells you, and the forecasts that failed | `docs/rotation.md` |
 | Version history | `CHANGELOG.md` |
 
 **Keep this file under 2,000 tokens.** If an edit pushes past that, move something

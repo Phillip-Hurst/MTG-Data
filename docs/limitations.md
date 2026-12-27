@@ -15,7 +15,7 @@ decision bigger than which deck to register on Saturday.
 | | In scope | Out of scope |
 |---|---|---|
 | Format | Standard, built and tested on it. Other constructed formats run through the same code with far less data behind them. | Limited (draft, sealed) |
-| Sources | melee.gg events with published decklists; MTGO Challenge and 5-0 league lists; mtgtop8 meta share; Scryfall for card legality | Arena ladder win rates, except the player's own games in `vod-review` |
+| Sources | melee.gg events with published decklists; MTGO Challenge and 5-0 league lists; mtgtop8 meta share; Scryfall for card legality | Arena ladder win rates, except the player's own games in `vod-review` and Your games |
 | Time | One format era: from the latest set release or ban to now | Comparisons across a ban or a rotation |
 
 Outside those conditions the commands still run. The numbers stop meaning what the
@@ -120,6 +120,18 @@ field have fewer of their cards coded. Matchup Lab shows how much of each deck i
 each opponent's real and simulated win rate side by side. What it's for is comparing versions of one list, with the same opponents
 and the same shuffles for each. `python mtg.py sim-check --format <format>` repeats the check
 on your own data.
+
+**Setting it beside your own games finds its mistakes as well as yours.** Over 89 of the author's
+Arena games it cast exactly the same cards 55 to 59% of the time, depending on the playstyle it's
+given. The biggest gap was the simulator's: it threw Superior Spider-Man out with nothing worth
+copying. The opponent's unseen cards are dealt from the nearest list on file, 20 times over, so a
+line that was right against what they really held can look wrong. It needs 8 chances with a card
+before it says anything about it, and it never grades a turn. Arena only, and untapped.gg's feed
+is unofficial: if they change it, the games you've fetched stay and new ones stop.
+
+**Jeskai Artifacts loses every game in it.** Against real Dimir Uldaros decks it won 62% of 82
+matches. The engine doesn't make Simulacrum Synthesizer's tokens or play United Battlefront, and
+that's most of how the deck wins. Skip that matchup until it does.
 
 **Some decks are only as named as the organizer made them.** A paper list with only its
 colours for a name ("Dimir") goes with the lists most like it. When there are none, it keeps

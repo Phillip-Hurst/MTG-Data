@@ -30,3 +30,11 @@ def _tests_leave_config_alone():
     before = _config()
     yield
     assert _config() == before, "a test changed a file in config/"
+
+
+@pytest.fixture(autouse=True)
+def _runs_of_its_own(monkeypatch, tmp_path):
+    """A test that plays a run keeps it in its own folder. In a checkout with a workspace it'd be on the user's list."""
+    from mtg_data.sim import runs
+
+    monkeypatch.setattr(runs, "folder", lambda fmt: str(tmp_path / "simulations"))

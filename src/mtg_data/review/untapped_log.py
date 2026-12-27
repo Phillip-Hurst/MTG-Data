@@ -124,11 +124,12 @@ class Cards:
 
     def __init__(self, cards, loc):
         text = {x["id"]: x["text"] for x in loc}
-        self.name, self.types, self.rules = {}, {}, {}
+        self.name, self.types, self.rules, self.size = {}, {}, {}, {}
         for c in cards:
             g = c["grpid"]
             self.name[g] = text.get(c.get("titleId"), "#%d" % g)
             self.types[g] = set(c.get("types") or [])
+            self.size[g] = [c.get("power"), c.get("toughness")]
             self.rules[g] = " ".join(
                 text.get(a.get("TextId"), "") for a in c.get("abilities") or [])
         self.by_name = {}
@@ -137,6 +138,10 @@ class Cards:
 
     def nm(self, grp):
         return self.name.get(grp, "#%s" % grp)
+
+    def base(self, grp):
+        """[power, toughness] as printed, None for a side that isn't a number."""
+        return [int(x) if str(x).lstrip("-").isdigit() else None for x in self.size.get(grp, [None, None])]
 
     def is_land(self, name):
         return T_LAND in self.types.get(self.by_name.get(name), set())

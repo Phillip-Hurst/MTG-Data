@@ -34,6 +34,8 @@ import re
 import sys
 
 from mtg_data.core import era as mtg_era
+from mtg_data.core import notes
+from mtg_data.core.paths import default_output_dir
 
 for _stream in (sys.stdout, sys.stderr):
     try:
@@ -41,13 +43,8 @@ for _stream in (sys.stdout, sys.stderr):
     except (AttributeError, ValueError):
         pass
 
-# Where the vault's archetype notes live. update_archetypes.py resolves the same
-# folder from MTG_OUTPUT_DIR; fall back to the known vault path.
-DEFAULT_ARCH_DIR = os.environ.get("MTG_ARCHETYPE_DIR") or os.path.join(
-    os.path.expanduser("~"),
-    "OneDrive - Connected Sensors", "Documents", "Claude", "Second Brain Starter",
-    "02 Projects", "MTG Tournament Analysis Skill", "Archetypes",
-)
+# Where the archetype notes live: the folder update_archetypes.py and the Notes page use.
+DEFAULT_ARCH_DIR = os.environ.get("MTG_ARCHETYPE_DIR") or os.path.join(default_output_dir(), notes.DECKS)
 
 BANNER_MARK = "> [!warning] Banned"
 FROZEN_RE = re.compile(r"^## Matchup data \(", re.MULTILINE)

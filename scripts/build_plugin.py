@@ -58,7 +58,7 @@ SHIPPED_DIRS = ("skills", "src", "config", "scripts", "docs", ".claude-plugin")
 # without it), archetype_vocabulary.json is deck-check's first lookup, and
 # archetype_names.json is the vocabulary every deck label resolves onto.
 KEEP_JSON = {"set_releases.json", "mtg_config.json", "bans.json",
-             "archetype_names.json", "archetype_rules.json", "play_patterns.json",
+             "archetype_names.json", "archetype_rules.json", "play_patterns.json", "rotations.json",
              "archetype_vocabulary.json", "hand_coded.json", "mtgo_card_names.json",
              "real_results_duel-commander.json", "sim_fit_duel-commander.json"}
 
@@ -91,6 +91,8 @@ REQUIRED = {
     "matchup lab page": lambda p: p == Path("src/mtg_data/sim/lab_ui/app.js"),
     "format page": lambda p: p == Path("src/mtg_data/sim/lab_ui/format.js"),
     "prep tab": lambda p: p == Path("src/mtg_data/sim/lab_ui/prep.js"),
+    "header and data sheet": lambda p: p == Path("src/mtg_data/sim/lab_ui/data.js"),
+    "notes page": lambda p: p == Path("src/mtg_data/sim/lab_ui/notes.js"),
     "prep": lambda p: p == Path("src/mtg_data/analyze/prep.py"),
     "matchup lab launcher": lambda p: p == Path("Matchup Lab.bat"),
     "rules reference": lambda p: (
@@ -135,7 +137,8 @@ def should_ship(rel: Path) -> bool:
         return len(rel.parts) == 2 and rel.name in KEEP_SCRIPTS
     if top == "src":
         # the Matchup Lab page is served from src/mtg_data/sim/lab_ui
-        return rel.suffix == ".py" or ("lab_ui" in rel.parts and rel.suffix in (".html", ".css", ".js", ".svg"))
+        page = (".html", ".css", ".js", ".svg", ".woff2", ".md")  # .md: the font's licence
+        return rel.suffix == ".py" or ("lab_ui" in rel.parts and rel.suffix in page)
     if top == "docs":
         # The README links into docs/, and shows the pictures in docs/img, so the bundle carries both.
         return (len(rel.parts) == 2 and rel.suffix == ".md") or (rel.parts[1] == "img" and rel.suffix == ".png")

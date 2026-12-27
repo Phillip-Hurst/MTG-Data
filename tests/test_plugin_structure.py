@@ -279,6 +279,8 @@ def test_package_excludes_data_logs_tests_and_vault_notes():
         "transcripts/anything.md",
         "untapped_logs/PLACEHOLDER0000.json",
         "untapped_logs/_cards/cards.json",
+        "arena/matches.json",
+        "arena/PLACEHOLDER0000.json.gz",
         "baselines/meta_baseline_standard.json",
         "archive/through-2026-08-10/manifest.json",
         "__pycache__/mtg_stats.cpython-313.pyc",
