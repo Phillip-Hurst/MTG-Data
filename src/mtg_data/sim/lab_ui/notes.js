@@ -25,7 +25,7 @@ async function boot() {
   setInterval(() => fetch("/api/info").catch(() => {}), 60000);  // the server stops when no page has asked anything for a while
   if (!all.length) return $("#page").replaceChildren(h("p", { class: "empty" }, "There's no format here yet. ", h("button", { type: "button", onclick: () => Lab.open() }, "Pick one")));
   $("#find").addEventListener("input", seek);
-  $("#new").addEventListener("click", () => leave(() => startNew("note")));
+  $("#new").addEventListener("click", () => leave(() => startNew("note"))); $("#new").disabled = false;  // off until a click does something
   addEventListener("hashchange", route);
   addEventListener("beforeunload", e => { if (dirty()) e.preventDefault(); });
   document.addEventListener("keydown", keys);

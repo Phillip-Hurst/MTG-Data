@@ -8,7 +8,6 @@ import os
 import shutil
 import subprocess
 import threading
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -43,7 +42,7 @@ def test_every_page_holds_up_in_a_browser(monkeypatch):
     _write(Path(workspace.formats()[FMT]["scrapes"]), *[_event(rows, f"2026-12-{d}", url=f"m/{d}", bracket=[]) for d in ("04", "18", "20")])
     monkeypatch.setattr(cardpool, "load_atomic", offline)
     monkeypatch.setattr(refresh, "can_browse", lambda: False)
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), lab_server.handler_for(lab_server.Lab()))
+    httpd = lab_server.Server(("127.0.0.1", 0), lab_server.handler_for(lab_server.Lab()))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     node, playwright = _playwright()
     try:

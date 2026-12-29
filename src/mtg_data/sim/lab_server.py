@@ -681,6 +681,10 @@ def _running_lab(port):
 
 
 class Server(ThreadingHTTPServer):
+    # How many connections can wait to be picked up. A page asks for everything it needs at once, and Python's own number is 5:
+    # past that, Windows refuses the rest, and the page comes up without some of its scripts.
+    request_queue_size = 128
+
     def handle_error(self, request, client_address):
         """A tab closed before its answer came is nobody's error."""
         if not isinstance(sys.exc_info()[1], ConnectionError):

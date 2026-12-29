@@ -40,6 +40,8 @@ and the page got a going-over.
 
 - **The Notes page is fixed.** In 4.3.0 a style meant for Your games squashed the list of notes to
   one line.
+- **A page can't come up half loaded on Windows.** It asks for everything at once, and the app only
+  let five requests wait, so on a busy PC the rest could be turned away. Now 128 can.
 - **The page with the simulator is called Simulate.** It had the app's own name, Matchup Lab.
 - **Every page says it's loading.** You used to get an empty one for a few seconds. The numbers come
   in about half the time, too.

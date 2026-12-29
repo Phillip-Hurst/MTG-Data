@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -468,6 +469,18 @@ def test_the_server_stays_up_while_its_updating(home, monkeypatch):
     Proc.started[-1].end()
     lab_data.wait_until_quiet(app.desk)
     assert app.idle(0, 180)
+
+
+def test_everything_a_page_asks_for_at_once_can_wait_its_turn(home):
+    """On Windows a full queue turns the rest away, and a page came up without the script that starts it."""
+    srv, held = lab_server.Server(("127.0.0.1", 0), lab_server.handler_for(lab_server.Lab())), []
+    try:
+        for _ in range(30):  # nobody is picking up yet
+            held.append(socket.create_connection(srv.server_address, timeout=2))
+    finally:
+        for s in held:
+            s.close()
+        srv.server_close()
 
 
 @pytest.fixture

@@ -25,7 +25,7 @@ body {
   -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums;
 }
 /* Digits all one width line up in a column, and stretch every hyphen by 40%. So words get the ordinary ones. */
-:is(p, h1, h2, h3, h4, th, a, button, label, option, select, .label, .name, .deckname, .decksub, .cmd-name, .note, .foot, .tag, .k, .legend, .log li, .cardref, .text, .by, .play .row > span, td.muted:not(.num)) { font-variant-numeric: normal; }
+:is(p, h1, h2, h3, h4, th, a, button, label, option, select, .label, .name, .deckname, .decksub, .cmd-name, .note, .foot, .tag, .k, .legend, .log li, .cardref, .text, .by, .play .row > span, td.muted:not(.num), .rp-head .title) { font-variant-numeric: normal; }
 button, input, select, textarea { font: inherit; color: inherit; }
 .hidden { display: none !important; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -27,6 +27,7 @@ async function visit(browser, page, [width, height]) {
   tab.setDefaultTimeout(8000);
   tab.on("pageerror", e => wrong.push(`error: ${e.message}`));
   tab.on("console", m => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) wrong.push(`console: ${m.text()}`); });
+  tab.on("requestfailed", r => { if (r.url().startsWith(base) && r.failure().errorText !== "net::ERR_ABORTED") wrong.push(`${r.url().slice(base.length)} never came: ${r.failure().errorText}`); });
   // card pictures come from scryfall.com, and a test doesn't ask it for any
   await tab.route(/\/api\/(cards|tokens)$/, r => r.fulfill({ contentType: "application/json", body: "{}" }));
   try {
@@ -37,6 +38,7 @@ async function visit(browser, page, [width, height]) {
     if (!tabs.length) wrong.push(...await tab.evaluate(look));
     if (tabs.length) await tab.focus(`[data-tab="${tabs[0]}"]`);
     for (const name of tabs) {  // along the row with the arrow key, as a keyboard would
+      await tab.waitForFunction(() => document.querySelector(".tab.on").innerText.trim(), null, { timeout: 5000 }).catch(() => {});  // some ask the server first
       const at = await tab.evaluate(() => {
         const on = document.querySelector(".tab.on"), b = document.activeElement;
         return { on: on.id, focus: b.dataset.tab, selected: b.getAttribute("aria-selected"), empty: !on.innerText.trim() };

@@ -83,7 +83,7 @@ making plays, and shows you every game.
 2. **Pick opponents.** The top of the field by share, or only the decks you tick.
 3. **Add a swap.** Each variant is played with the same shuffles as your list, so what changes is
    the card.
-4. **Press Run.** 1,000 games against 10 decks, with one swap, took 9 minutes on 2 cores.
+4. **Press Run.** 1,000 games against 10 decks, with one swap, took 6 minutes on 4 cores.
 
 ![Setting up a run: your list, a swap, and the field to play against](docs/img/lab-setup.png)
 

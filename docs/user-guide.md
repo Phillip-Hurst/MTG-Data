@@ -220,7 +220,7 @@ The **Simulate** page plays your 60 against real lists from your data, and shows
 | Your list | Paste or open a Moxfield, MTGO or Arena export. It checks the list is legal. It plays game 1, so the sideboard sits out. |
 | Matchups | The top of the field by share, or tick the decks you want. Set your playstyle for one matchup here if it's different there. |
 | Variants | Each one swaps cards into the same places in the library, so every version sees the same shuffles. `+ swap` puts 2 changes in one variant. |
-| Run | More games make a smaller margin: about 3 points either way on a matchup at 1,000. With one swap against 10 decks that took 9 minutes on 2 cores. You can close the tab and come back. |
+| Run | More games make a smaller margin: about 3 points either way on a matchup at 1,000. With one swap against 10 decks that took 6 minutes on 4 cores. You can close the tab and come back. |
 | How you play | Position is who's the beatdown: Aggro, Midrange or Control. Pacing is Tapout (spend it all every turn), Cautious (keep an answer up) or Adaptive (choose each turn). |
 
 ### Read the results
