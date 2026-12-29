@@ -6,6 +6,7 @@ A name can't claim a colour the deck doesn't play. With only the current set's r
 white card there is.
 """
 
+import functools
 import re
 
 NAMES = {
@@ -31,12 +32,13 @@ def is_land(card, attrs):
     return "Land" in facts(card, attrs).get("type_line", "")
 
 
+@functools.cache  # naming one format asks it 1.6 million times, about 100 names
 def claimed(name):
     """The colours a deck's name says it is: {"W", "G"} for Selesnya Landfall, nothing for Omniscience Combo."""
     words = re.sub(r"[^a-z]+", " ", re.sub(r"\(.*?\)", "", (name or "").lower())).split()
     if words[:1] == ["mono"]:
         words = words[1:]
-    return _SAYS.get(words[0], set()) if words else set()
+    return frozenset(_SAYS.get(words[0], ())) if words else frozenset()
 
 
 def played(main, side, attrs, sure=False):

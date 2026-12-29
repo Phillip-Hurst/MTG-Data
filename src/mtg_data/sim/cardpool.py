@@ -53,7 +53,11 @@ def load_atomic(data_dir, refresh=False):
             os.replace(tmp, path)
         except OSError as e:
             if not os.path.exists(path):
-                raise RuntimeError(f"no card data: download failed ({e}) and there is no cache at {path}") from e
+                why = getattr(e, "reason", None) or e
+                raise RuntimeError(
+                    f"Card data wouldn't download from mtgjson.com ({why}), and there's no earlier copy to use. "
+                    "Check the connection, then try again."
+                ) from e
             print(
                 f"deck-sim: card data download failed ({e}); using the cache from "
                 f"{time.strftime('%Y-%m-%d', time.localtime(os.path.getmtime(path)))}"

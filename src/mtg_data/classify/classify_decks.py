@@ -41,6 +41,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
 
 from mtg_data.classify import classifier, refs_store
 from mtg_data.core import cardnames, store
+from mtg_data.core import era as mtg_era
 from mtg_data.core.paths import default_data_dir, default_output_dir, mtgo_files
 
 # Data is read from MTG_DATA_DIR (defaults to the checkout root, the flat
@@ -88,7 +89,10 @@ def save_refs(archetypes, source="mtgo-classifications", replace=False):
 
 
 def load_events(*json_paths):
-    """Load all events from one or more JSON files. Returns flat list of events."""
+    """This era's events from one or more JSON files. Returns flat list of events. The files hold older
+    ones too, which the pool names after lists of their own era: these references are this era's."""
+    mtg_era.DATA_DIR = DATA_DIR
+    since = mtg_era.resolve_era(os.environ.get("MTG_FORMAT", "").strip() or "Standard")["start_str"]
     events = []
     for path in json_paths:
         if not os.path.exists(path):
@@ -96,7 +100,7 @@ def load_events(*json_paths):
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
         if isinstance(data, list):
-            events.extend(data)
+            events.extend(e for e in data if (e.get("date") or since) >= since)
     return events
 
 

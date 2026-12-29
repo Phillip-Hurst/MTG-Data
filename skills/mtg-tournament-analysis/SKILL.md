@@ -164,7 +164,7 @@ It prints the current era, the date it started, why it started there, and what t
 ### When a ban lands
 
 1. Add the announcement to `config/bans.json` (effective date, format, cards, decks hit, the WotC URL).
-2. `python mtg.py archive-era --dry-run`, then `python mtg.py archive-era`. That moves every scraped CSV, the MTGO dumps, and the closing era's baseline into `archive/through-YYYY-MM-DD/` with a manifest. The analysis scripts glob the data folder non-recursively, so this is what actually takes the old data out of the live pool.
+2. Leave the older files where they are. Every reader cuts its window by date, and `--since last`, `--since all` or a date looks further back. `archive-era` is only for taking them away altogether.
 3. `python mtg.py fetch-melee`. The window now opens at the ban date, so the new scrape only pulls post-ban events.
 4. Freeze the archetype files: rename the live `## Matchup data` heading to `## Matchup data (pre-ban, through YYYY-MM-DD)` and add a ban banner to every deck that ran a banned card. Don't delete anything.
 
@@ -354,7 +354,7 @@ Wait for the user to paste the CSV before proceeding to Step 2. If they paste it
 
 **Staleness check (mandatory before using on-disk data):** check the newest event date in the combined pairings file (`melee_<format>_all_pairings.csv`, e.g. `melee_standard_all_pairings.csv`) and the `date` fields in `mtgo_*_latest.json` before treating them as current. If the newest data is older than the recent window, say so plainly ("local data ends YYYY-MM-DD") and ask the user to run the fetch scripts rather than presenting old data as the live meta. The scheduled scrape can fail silently — file dates are the only honest signal.
 
-**Era check (also mandatory):** run `python mtg.py era` and confirm the data folder holds data from *this* era. Right after a ban the folder is empty by design — `archive-era` moved the old files out. An empty data folder means "no post-ban data scraped yet," not "no data exists." Say which of those it is. Do not reach into `archive/` to fill the gap and present it as current.
+**Era check (also mandatory):** run `python mtg.py era` and confirm the data folder holds data from *this* era. Right after a ban or a set this era's window is empty by design, and the older results are still on file. Empty means "nothing scraped since the ban yet," not "no data exists." Say which of those it is. If you widen the window with `--since` to fill the gap, say so and don't present it as current.
 
 ---
 

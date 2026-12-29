@@ -492,7 +492,7 @@ def test_every_page_and_script_ships():
     from build_plugin import repo, should_ship
 
     page = open(os.path.join(UI, "notes.html"), encoding="utf-8").read()
-    assert all(f'src="{f}"' in page for f in ("data.js", "md.js", "notes.js"))
+    assert all(f'src="{f}"' in page for f in ("ui.js", "data.js", "md.js", "notes.js"))
     for f in ("notes.html", "notes.js", "notes.css", "md.js", "past.js"):
         assert should_ship((repo / os.path.relpath(os.path.join(UI, f), repo)).relative_to(repo)), f
     for page in ("index.html", "format.html", "notes.html"):

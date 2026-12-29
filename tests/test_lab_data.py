@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -269,10 +270,17 @@ def test_a_refresh_that_dies_says_its_over(home, monkeypatch):
         raise OSError("no more disk")
 
     monkeypatch.setattr(refresh.one_format, "__defaults__", (False, broken, False, None))
-    with pytest.raises(OSError):
-        refresh.main(["--format", "Standard"])
+    assert refresh.main(["--format", "Standard"]) == 1  # since 4.3.1 it says so, and goes on to what else there is
     got = run_state.read()
-    assert got["finished"] and got["code"] == 1 and "no more disk" in got["lines"][0]
+    assert got["finished"] and got["code"] == 1 and any("no more disk" in x for x in got["lines"])
+
+    def stopped(argv, env):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(refresh.one_format, "__defaults__", (False, stopped, False, None))
+    with pytest.raises(KeyboardInterrupt):
+        refresh.main(["--format", "Standard"])
+    assert run_state.read()["finished"] and run_state.read()["code"] == 1
 
 
 def test_everything_paused_is_said(home, monkeypatch, capsys):
@@ -463,6 +471,18 @@ def test_the_server_stays_up_while_its_updating(home, monkeypatch):
     assert app.idle(0, 180)
 
 
+def test_everything_a_page_asks_for_at_once_can_wait_its_turn(home):
+    """On Windows a full queue turns the rest away, and a page came up without the script that starts it."""
+    srv, held = lab_server.Server(("127.0.0.1", 0), lab_server.handler_for(lab_server.Lab())), []
+    try:
+        for _ in range(30):  # nobody is picking up yet
+            held.append(socket.create_connection(srv.server_address, timeout=2))
+    finally:
+        for s in held:
+            s.close()
+        srv.server_close()
+
+
 @pytest.fixture
 def served(home, monkeypatch):
     Proc.started = []
@@ -531,10 +551,10 @@ def test_whatever_the_pages_name_is_there_and_ships():
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
     from build_plugin import repo, should_ship
 
-    for page in ("index.html", "format.html"):
+    for page in ("index.html", "format.html", "notes.html"):
         text = open(os.path.join(UI, page), encoding="utf-8").read()
         named = re.findall(r'(?:src|href)="([^"#:?]+\.(?:js|css|svg|html))"', text)
-        assert {"data.js", "data.css"} <= set(named) and all(os.path.isfile(os.path.join(UI, n)) for n in named)
+        assert {"ui.js", "data.js", "data.css"} <= set(named) and all(os.path.isfile(os.path.join(UI, n)) for n in named)
     named = re.findall(r'url\("([^"]+)"\)', open(os.path.join(UI, "data.css"), encoding="utf-8").read())
     assert named and all(os.path.isfile(os.path.join(UI, n)) and should_ship((repo / os.path.relpath(os.path.join(UI, n), repo)).relative_to(repo)) for n in named)
     assert should_ship((repo / os.path.relpath(os.path.join(UI, "fonts", "LICENSE.md"), repo)).relative_to(repo)), "the font's licence goes where the font goes"

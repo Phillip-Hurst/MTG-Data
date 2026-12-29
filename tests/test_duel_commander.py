@@ -352,14 +352,13 @@ def test_a_commander_format_never_reaches_the_browser_fetcher(monkeypatch, tmp_p
     assert stop.value.code == 1 and "browser" not in capsys.readouterr().out
 
 
-def test_how_far_back_the_plain_fetch_reads(monkeypatch, tmp_path):
+def test_how_far_back_the_plain_fetch_reads(tmp_path):
+    """The era before this one as well, and no less than the format's own weeks."""
     today = datetime(2026, 12, 23)
-    era = {"start_str": "2026-11-10"}
-    monkeypatch.setattr(mj.mtg_era, "resolve_era", lambda fmt: era)
-    assert mj.default_since("Standard", "standard", str(tmp_path), today) == "2026-11-10"
-    era["start_str"] = "2026-08-01"
-    assert mj.default_since("Standard", "standard", str(tmp_path), today) == "2026-11-08"  # 45 days
-    assert mj.default_since("Duel Commander", "duel-commander", str(tmp_path), today) == "2026-09-23"  # 13 weeks
+    assert mj.default_since("Standard", str(tmp_path), today) == "2026-09-29"
+    assert mj.default_since("Modern", str(tmp_path), today) == "2026-10-28"  # Star Trek is closer than 8 weeks
+    (tmp_path / "mtg_config.json").write_text(json.dumps({"weeks_window": 13}))
+    assert mj.default_since("Duel Commander", str(tmp_path), today) == "2026-09-23"
 
 
 def test_the_deck_log_is_only_ever_added_to(tmp_path):

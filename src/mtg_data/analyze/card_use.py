@@ -21,7 +21,6 @@ import os
 import sys
 
 from mtg_data.analyze import pool as pools
-from mtg_data.core import era
 from mtg_data.core.paths import ROOT_DIR, resolve_data_dir
 from mtg_data.core.stats import only_colours
 from mtg_data.ingest import build_card_pool
@@ -98,7 +97,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="mtg card-use", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
     p.add_argument("--format", default=os.environ.get("MTG_FORMAT", "Standard"))
-    p.add_argument("--since", default="era", help="era (default), last (this era and the one before), month or a date")
+    p.add_argument("--since", default="era", help="era (default), last (and the one before), month, all or a date")
     p.add_argument("--sort", choices=("played", "main", "side", "rising", "falling"), default="played")
     p.add_argument("--card", help="one card, by name or the start of it")
     p.add_argument("--top", type=int, default=40)
@@ -106,8 +105,8 @@ def main(argv=None):
     a = p.parse_args(argv)
     if formats.profile(a.format) is None:
         p.error(f"no format called {a.format!r}. Known: {', '.join(formats.known())}")
-    if a.since not in ("era", "last", "month") and era.parse_date(a.since) is None:
-        p.error(f"--since takes era, last, month or a date like 2026-11-10, not {a.since!r}")
+    if not format_view.asked(a.since):
+        p.error(f"--since takes era, last, month, all or a date like 2026-11-10, not {a.since!r}")
     got = table(a.format, format_view.read(a.format, since=a.since))
     rows = got["cards"]
     if a.card:

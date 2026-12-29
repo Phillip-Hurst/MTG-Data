@@ -44,6 +44,7 @@ import sys
 
 from mtg_data.classify import classifier, refs_store
 from mtg_data.classify import classify_decks as cd
+from mtg_data.classify.build_refs_from_melee import deck_belongs, era_filter
 from mtg_data.core.paths import default_data_dir
 from mtg_data.core.stats import normalize
 
@@ -74,8 +75,9 @@ def labelled_pools():
         try:
             with open(CACHE_FILE, encoding="utf-8") as fh:
                 cache = json.load(fh)
-            for data in cache.values():
-                if data.get("mainboard") and not data.get("failed"):
+            pool, banned = era_filter(os.environ.get("MTG_FORMAT", "").strip() or "Standard")
+            for data in cache.values():  # it holds older eras' decks too
+                if data.get("mainboard") and not data.get("failed") and deck_belongs(data["mainboard"], pool, banned):
                     pools.setdefault(_alias(data["archetype"]), []).append(
                         data["mainboard"])
         except (OSError, ValueError):

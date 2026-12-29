@@ -36,6 +36,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install -e ".[dev]"
+      # tests/test_pages.py opens every page in it
+      - run: python -m playwright install --with-deps chromium
       # Tests marked local_data read the author's scraped data and skip here.
       - run: pytest
       - run: mtg --help

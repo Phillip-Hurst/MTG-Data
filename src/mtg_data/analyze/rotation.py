@@ -699,7 +699,7 @@ def main(argv=None):
         prog="mtg rotation", description=__doc__.split("\n\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter
     )
     p.add_argument("--format", default=os.environ.get("MTG_FORMAT", "Standard"))
-    p.add_argument("--since", default="era", help="era (default), last (this era and the one before), month or a date")
+    p.add_argument("--since", default="era", help="era (default), last (this era and the one before), month, all or a date")
     one = p.add_mutually_exclusive_group()
     one.add_argument("--deck", help="one deck's losses")
     one.add_argument("--list", metavar="FILE", help="your own list's losses (- reads what you paste)")
@@ -710,8 +710,8 @@ def main(argv=None):
     a = p.parse_args(argv)
     if formats.profile(a.format) is None:
         p.error(f"no format called {a.format!r}. Known: {', '.join(formats.known())}")
-    if a.since not in ("era", "last", "month") and era.parse_date(a.since) is None:
-        p.error(f"--since takes era, last, month or a date like 2026-11-10, not {a.since!r}")
+    if not format_view.asked(a.since):
+        p.error(f"--since takes era, last, month, all or a date like 2026-11-10, not {a.since!r}")
     if a.top < 1:
         p.error("--top takes 1 or more")
     data_dir = resolve_data_dir(a.format, ROOT_DIR)

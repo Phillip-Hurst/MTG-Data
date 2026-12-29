@@ -6,7 +6,7 @@ The format defaults to Standard; change it in mtg_config.json or with --format.
 The search window opens at the start of the current format era: the later of
 the newest set release (set_releases.json) and the newest B&R announcement for
 this format (bans.json). See era.py. Formats with neither fall back to
-'weeks_window' weeks (default 8).
+twelve weeks, when neither is on file.
 
 Usage:
     python mtg.py fetch-melee                       # Standard since the era started
@@ -39,9 +39,10 @@ from playwright.sync_api import sync_playwright
 from mtg_data.core import era as mtg_era
 from mtg_data.core import events as event_index
 from mtg_data.core.paths import (
-    CONFIG_DIR,
     ROOT_DIR,
+    config_path,
     default_data_dir,
+    load_config,
     resolve_data_dir,
     resolve_output_dir,
     subprocess_env,
@@ -63,15 +64,10 @@ WOTC_STANDARD_URL  = "https://magic.wizards.com/en/formats/standard"
 DATA_DIR           = default_data_dir()
 
 
-def _find_config(name):
-    """Look in the data folder first, fall back to the shipped copy."""
-    p = os.path.join(DATA_DIR, name)
-    return p if os.path.exists(p) else os.path.join(CONFIG_DIR, name)
-
-
-SET_RELEASES_PATH  = _find_config("set_releases.json")
-CONFIG_PATH        = _find_config("mtg_config.json")
+SET_RELEASES_PATH  = config_path("set_releases.json", DATA_DIR)
 MIN_PLAYERS        = 30    # 30+ players only
+SEARCH_WAITS       = (20, 90)  # seconds before each further go at the event search
+SCRAPE_LIMIT       = 2 * 3600  # seconds. A browser that hangs would otherwise hold the whole refresh
 SETTLED_DAYS       = 3     # after its start, an event's results are final
 
 DATE_PATTERNS = [
@@ -126,22 +122,7 @@ def save_set_releases(sets):
         json.dump(existing, f, indent=2)
 
 
-def load_config():
-    """Load mtg_config.json. Returns dict with 'format' and 'weeks_window'."""
-    defaults = {"format": "Standard", "weeks_window": 8}
-    if not os.path.exists(CONFIG_PATH):
-        return defaults
-    try:
-        with open(CONFIG_PATH, encoding="utf-8") as f:
-            data = json.load(f)
-        defaults.update({k: v for k, v in data.items() if not k.startswith("_")})
-    except Exception as e:
-        print(f"  ! couldn't read {os.path.basename(CONFIG_PATH)} ({e}); using "
-              f"defaults (format={defaults['format']}, weeks_window={defaults['weeks_window']}).")
-    return defaults
-
-
-def get_window_start(since_override=None, fmt="Standard", weeks_window=8):
+def get_window_start(since_override=None, fmt="Standard"):
     """
     Returns the datetime to use as the search window start.
 
@@ -154,17 +135,12 @@ def get_window_start(since_override=None, fmt="Standard", weeks_window=8):
     Priority:
       1. --since override from CLI
       2. Era start: latest set release or latest ban, whichever is later
-      3. Non-Standard with no recent ban: weeks_window weeks ago
-      4. Fallback: 12 weeks ago
+      3. Fallback, with no set or ban on file: 12 weeks ago
     """
-    era = mtg_era.resolve_era(fmt=fmt, weeks_window=weeks_window,
-                              since_override=since_override)
+    era = mtg_era.resolve_era(fmt=fmt, since_override=since_override)
     print(f"  Window start: {era['start_str']} — {era['label']}")
     print(f"  Why: {era['reason']}")
-    if era["anchor"] == "ban":
-        print(f"  Pre-{era['start_str']} results are a different era. Archive them "
-              f"with: python mtg.py archive-era")
-    elif era["anchor"] == "fallback":
+    if era["anchor"] == "fallback":
         print("  Run: python mtg.py fetch-melee --fetch-sets   to auto-populate from WotC.")
     return era["start"]
 
@@ -257,6 +233,15 @@ def find_tournaments(page, since_dt, fmt="Standard", debug=False):
     return sorted(found, key=lambda x: x[2], reverse=True)
 
 
+def known_events(data_dir, fmt, since_dt):
+    """[(id, name, date)] from the event index: what earlier runs saw listed. For when the search won't load, since an
+    event's own page is another address. melee moved its search in November 2026 and kept its events."""
+    blank = dict(name="", date=None, players=None, tags=[], organizer="", status="")
+    cards = [dict(blank, **facts, id=tid) for tid, facts in event_index.load(data_dir, fmt).items()]
+    found = [(c["id"], c["name"], c["date"]) for c in cards if not melee_search.admit(c, since_dt, fmt, MIN_PLAYERS)]
+    return sorted(found, key=lambda x: x[2], reverse=True)
+
+
 def on_file(data_dir, fmt, results):
     """The ids among these events whose pairings were read once the event was over, so there's nothing more to get.
     One scraped sooner may have been mid-tournament, and is read again."""
@@ -294,9 +279,8 @@ def main():
                         help="Skip the post-scrape event check. Not recommended.")
     args = parser.parse_args()
 
-    config = load_config()
+    config = load_config(DATA_DIR)
     fmt = (args.format or config.get("format", "Standard")).strip()
-    weeks_window = config.get("weeks_window", 8)
 
     print(f"\nSearching melee.gg for {fmt} tournaments...\n")
 
@@ -307,13 +291,17 @@ def main():
         build_card_pool.build(fmt, data_dir, max_age_days=7)
     except (OSError, SystemExit) as e:
         print(f"  ! couldn't refresh the card pool ({e}); using the one on disk.")
-    since_dt = get_window_start(since_override=args.since, fmt=fmt, weeks_window=weeks_window)
+    since_dt = get_window_start(since_override=args.since, fmt=fmt)
 
     with sync_playwright() as pw:
         # melee.gg's bot protection 403s every headless mode (probed 2026-06-10);
         # only real headful Chrome gets through. Spoofed UA removed for the same
         # reason — a mismatched fingerprint makes the block more likely.
-        browser = launch_browser(pw, headless=False)
+        try:
+            browser = launch_browser(pw, headless=False)
+        except SystemExit as e:  # said where the numbers are read, and not only in the log
+            event_index.note_status(data_dir, "melee.gg", False, str(e).splitlines()[0])
+            raise
         ctx = browser.new_context(
             viewport={"width": 1440, "height": 900},
         )
@@ -323,18 +311,28 @@ def main():
 
         if args.fetch_sets:
             fetch_set_dates_from_wotc(page)
-            since_dt = get_window_start(since_override=args.since, fmt=fmt, weeks_window=weeks_window)
+            since_dt = get_window_start(since_override=args.since, fmt=fmt)
 
-        try:
-            results = find_tournaments(page, since_dt, fmt=fmt, debug=args.debug)
-        except melee_search.SearchChanged as e:
-            browser.close()
-            event_index.note_status(data_dir, "melee.gg", False, str(e))
-            print(f"\nfetch-melee: {e}.\n  No events were read, so the pool is as old as the last good run. "
-                  "Known events can still be scraped by id:\n    python mtg.py melee-scraper <id>")
-            sys.exit(1)
+        results, trouble = None, ""
+        for wait in (*SEARCH_WAITS, None):
+            try:
+                results = find_tournaments(page, since_dt, fmt=fmt, debug=args.debug)
+                break
+            except Exception as e:  # the page changed, or the connection went, which Playwright raises in its own words
+                trouble = (str(e).splitlines() or [type(e).__name__])[0].rstrip(".")
+                print(f"  ! {trouble}." + (f" Asking again in {wait} s." if wait else ""), flush=True)
+                if wait:
+                    time.sleep(wait)
+                    page = ctx.new_page()
 
         browser.close()
+
+    if results is None:
+        results = known_events(data_dir, fmt, since_dt)
+        print(f"\nThe event search didn't load. Going on with the {len(results)} event(s) earlier runs saw listed: "
+              "anything newer has to wait.")  # fmt: skip
+    else:
+        trouble = ""
 
     print(f"\n{'─' * 50}")
     print(f"Tournaments found: {len(results)}")
@@ -352,7 +350,7 @@ def main():
 
     if args.dry_run:
         print("--dry-run." + (f" To scrape manually:\n  python mtg.py melee-scraper {' '.join(ids)}" if ids else ""))
-        sys.exit(0)
+        sys.exit(1 if trouble else 0)
 
     env = os.environ.copy()
     env["MTG_FORMAT"] = fmt
@@ -366,26 +364,34 @@ def main():
     if ids:
         print(f"Running python mtg.py melee-scraper with {len(ids)} tournament(s)...\n")
         scrape = [sys.executable, "-m", "mtg_data", "melee-scraper", *ids]
-        code = subprocess.run(scrape, cwd=ROOT_DIR, env=env).returncode
-        if code != 0:
-            event_index.note_status(data_dir, "melee.gg", False, "the event scraper hit errors", len(ids))
+        try:
+            code = subprocess.run(scrape, cwd=ROOT_DIR, env=env, timeout=SCRAPE_LIMIT).returncode
+        except subprocess.TimeoutExpired:
+            code = f"nothing after {SCRAPE_LIMIT // 3600} hours"
+        if code:  # what it did read still has to be judged
+            trouble = trouble or f"the event scraper hit errors ({code})"
             print("\nScraper hit errors — check output above.")
-            sys.exit(code)
-        print(f"\nDone. Combined data is in melee_{fmt.lower()}_all_pairings.csv "
-              f"(in {env['MTG_DATA_DIR']}).")
     # Being listed isn't having results: two of the four on 2026-12-26 had only taken sign-ups, and each run called
     # them new.
     came = sum(bool(glob.glob(os.path.join(data_dir, f"melee_{fmt.lower()}_{tid}_pairings*.csv"))) for tid in ids)
     empty = f", {len(ids) - came} with no rounds on melee.gg" if came < len(ids) else ""
-    event_index.note_status(data_dir, "melee.gg", True, f"{len(results)} event(s) listed, {came} new{empty}", came)
+    detail = f"{len(results)} event(s) listed, {came} new{empty}"
+    if trouble:
+        detail = f"{trouble}; {came} event(s) read all the same"
+    event_index.note_status(data_dir, "melee.gg", not trouble, detail, came)
     if not glob.glob(os.path.join(data_dir, f"melee_{fmt.lower()}_*_pairings*.csv")):
-        return  # nothing scraped, now or before: nothing to judge
-
-    if args.no_validate:
+        pass  # nothing scraped, now or before: nothing to judge
+    elif args.no_validate:
         print("\n--no-validate: skipping the event check. The pool may contain "
               "off-format or pre-era events.")
-        return
+    else:
+        judge(fmt, env)
+    if trouble:
+        sys.exit(1)
 
+
+def judge(fmt, env):
+    """Check the events on file, put back what a person ruled, and look over the references."""
     # ── Validate before anything downstream reads this ────────────────────────
     # Even with nothing new: a set or a ban since the last run changes what the events on file count for.
     # The window filters above trust melee's metadata. This pass trusts the

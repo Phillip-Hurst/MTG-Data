@@ -227,17 +227,6 @@ class Resolver:
             lines.append(f"  WARNING: {p}")
         return lines
 
-    def provenance(self):
-        """The counts, for stamping onto a snapshot."""
-        return {
-            "override": self.counts["override"],
-            "classifier": self.counts["classifier"],
-            "organizer": self.counts["organizer"],
-            "dropped_no_decklist": self.counts["no_decklist"],
-            "dropped_no_deck_url": self.counts["no_url"],
-            "dropped_unnamed": self.counts["junk_name"],
-        }
-
 
 # ── pairing rows ─────────────────────────────────────────────────────────────
 

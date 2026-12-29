@@ -19,7 +19,7 @@ how mtgtop8 and the DC community name decks.
 
 Usage
   python mtg.py fetch-mtgo-json --format "Duel Commander" --since 2026-08-15
-  python mtg.py fetch-mtgo-json --format "Duel Commander"   # weeks_window back
+  python mtg.py fetch-mtgo-json --format "Duel Commander"   # this era and the one before
   python mtg.py fetch-mtgo-json --format Standard           # the current era
 """
 
@@ -39,7 +39,7 @@ from datetime import datetime, timedelta
 from mtg_data.core import cardnames, store
 from mtg_data.core import era as mtg_era
 from mtg_data.core import events as event_index
-from mtg_data.core.paths import resolve_data_dir, resolve_output_dir
+from mtg_data.core.paths import load_config, resolve_data_dir, resolve_output_dir
 from mtg_data.ingest.run_notes import append_run_note
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -75,24 +75,11 @@ def month_range(since, until):
             y, m = y + 1, 1
 
 
-def default_since(fmt, slug, data_dir, today=None):
-    """How far back to read. A commander format keeps weeks_window (its field is thin and barely rotates). Any other
-    goes back to the start of the era, and no further than mtgo_days_window: validate-events clears older lists out
-    of the store, so reading past that would fetch them again on every run."""
-    today = today or datetime.now()
-    try:
-        with open(os.path.join(data_dir, "mtg_config.json"), encoding="utf-8") as f:
-            cfg = json.load(f)
-    except (OSError, ValueError):
-        cfg = {}
-    if slug in COMMANDER_FORMATS:
-        return (today - timedelta(weeks=int(cfg.get("weeks_window", 13)))).strftime("%Y-%m-%d")
-    since = (today - timedelta(days=int(cfg.get("mtgo_days_window", 45)))).strftime("%Y-%m-%d")
-    try:
-        return max(since, mtg_era.resolve_era(fmt)["start_str"])
-    except Exception as e:  # the era narrows the window; without one the window stands
-        print(f"  no era for {fmt} ({e}); reading from {since}")
-        return since
+def default_since(fmt, data_dir, today=None):
+    """How far back to read: era.reach, so the page has the era before this one to show as well. An event on file isn't
+    read again, so only a format's first run takes the time."""
+    mtg_era.DATA_DIR = data_dir
+    return mtg_era.reach(fmt, int(load_config(data_dir)["weeks_window"]), today)
 
 
 def append_log(path, events):
@@ -102,6 +89,9 @@ def append_log(path, events):
     if os.path.exists(path):
         with open(path, encoding="utf-8", newline="") as f:
             rows = list(csv.DictReader(f))
+        for r in rows:  # the browser fallback wrote its rows without the wins, so each address sat one column early
+            if not r.get("url") and str(r.get("wins") or "").startswith("http"):
+                r["url"], r["wins"] = r["wins"], ""
         seen = {(r.get("url") or "").lower() for r in rows}
     for ev in events:
         for d in ev["decks"]:
@@ -332,19 +322,64 @@ def _instead(new, old):
     return worth[0] >= worth[1]
 
 
+STAND_IN = "mtggoldfish"  # the source of a copy read from there while mtgo.com was down
+
+
+def _pilots(ev):
+    return {str(d.get("player") or "").strip().lower() for d in ev.get("decks") or []} - {""}
+
+
+def _same_event(copy, real):
+    """Is a stand-in this event? Another site's address says nothing, so: a day apart at most, and half the players."""
+    try:
+        apart = abs((datetime.strptime(copy["date"], "%Y-%m-%d") - datetime.strptime(real["date"], "%Y-%m-%d")).days)
+    except (KeyError, TypeError, ValueError):
+        return False
+    who = _pilots(copy)
+    return apart <= 1 and bool(who) and 2 * len(who & _pilots(real)) >= len(who)
+
+
 def one_each(events):
-    """[event], one of each: see event_key and _instead."""
+    """[event], one of each: see event_key and _instead. A stand-in goes once mtgo.com's own copy is here."""
     kept = {}
     for new in events:
         key = event_key(new["url"])
         if key not in kept or _instead(new, kept[key]):
             kept[key] = new
-    return list(kept.values())
+    real = [e for e in kept.values() if e.get("source") != STAND_IN]
+    return [e for e in kept.values() if e.get("source") != STAND_IN or not any(_same_event(e, r) for r in real)]
+
+
+def iso(text):
+    """A date as every store writes it, YYYY-MM-DD, or "" for one that can't be read."""
+    for pattern in ("%Y-%m-%d", "%b %d, %Y", "%B %d, %Y", "%m/%d/%Y"):
+        try:
+            return datetime.strptime((text or "").strip(), pattern).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    return ""
+
+
+def read_store(path):
+    """The events in a store. Until 4.3.1 the MTGGoldfish fallback saved its events with no cards, under dates like
+    "Dec 28, 2026", and every fetch after it stopped on the date. Those are put right here, or left out when there's
+    nothing in them to keep."""
+    out = []
+    for e in store.read(path, []):
+        if not isinstance(e, dict) or not e.get("url"):
+            continue
+        if e.get("source") == STAND_IN:
+            e = dict(e, date=iso(e.get("date")))
+            if not e["date"] or not any(d.get("mainboard") for d in e.get("decks") or []):
+                continue
+        out.append(e)
+    return out
 
 
 def merge(path, events):
     """Add events to the store at path, newest first. Returns everything in it."""
-    known = [e for e in store.read(path, []) if isinstance(e, dict) and e.get("url")]
+    known = read_store(path)
+    healed = known != store.read(path, [])
     for e in known:
         for d in e.get("decks", []):
             cardnames.deck(d)
@@ -352,7 +387,7 @@ def merge(path, events):
     if twice:
         print(f"  {twice} event(s) in {os.path.basename(path)} were there twice, under two addresses: one kept")
     merged = sorted(one_each([*known, *events]), key=lambda e: e.get("date", ""), reverse=True)
-    if events or twice or not os.path.exists(path):
+    if events or twice or healed or not os.path.exists(path):
         store.write(path, merged)
     return merged
 
@@ -365,7 +400,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--format", default=os.environ.get("MTG_FORMAT", "Standard"))
     ap.add_argument("--since", default=None,
-                    help="YYYY-MM-DD (default: the era start, or weeks_window back for a commander format)")
+                    help="YYYY-MM-DD (default: the start of the era before this one, and at least weeks_window back)")
     ap.add_argument("--until", default=None, help="YYYY-MM-DD (default today)")
     ap.add_argument("--delay", type=float, default=0.4, help="seconds each reader waits between pages")
     ap.add_argument("--workers", type=int, default=4, help="pages read at once, up to 6")
@@ -375,7 +410,7 @@ def main():
     data_dir = resolve_data_dir(args.format)
     slug = re.sub(r"[^a-z0-9]+", "-", args.format.lower()).strip("-")
     tag = "" if slug == "standard" else slug.replace("-", "_") + "_"
-    args.since = args.since or default_since(args.format, slug, data_dir)
+    args.since = args.since or default_since(args.format, data_dir)
     since = datetime.strptime(args.since, "%Y-%m-%d")
     until = datetime.strptime(args.until, "%Y-%m-%d") if args.until else datetime.now()
 
@@ -389,7 +424,7 @@ def main():
 
     p5 = os.path.join(data_dir, f"mtgo_{tag}5-0_latest.json")
     pc = os.path.join(data_dir, f"mtgo_{tag}challenge_latest.json")
-    stored = [e for p in (p5, pc) for e in store.read(p, [])]
+    stored = [e for p in (p5, pc) for e in read_store(p)]
     on_file = {event_key(e["url"]) for e in stored if e.get("decks")}
     # Three weeks on, a page has given what it's going to.
     today, old = f"{datetime.now():%Y-%m-%d}", f"{datetime.now() - timedelta(days=21):%Y-%m-%d}"

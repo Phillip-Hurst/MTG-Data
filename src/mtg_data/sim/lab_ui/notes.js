@@ -3,22 +3,13 @@
 // your play profile and the snapshots. On the right one note, to read and to write in. The files are Markdown in your notes folder
 // (core/notes.py): md.js reads what one says, and this draws it. The parts a refresh writes are marked, and can't be edited.
 
-const { h, s, api, icon, ICONS, N, dayName, when, offer } = Lab;
-const $ = (q, el = document) => el.querySelector(q);
-const $$ = (q, el = document) => [...el.querySelectorAll(q)];
-const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private window */ } } };
+const { icon, ICONS, when, offer } = Lab;
 const flat = x => (x || "").split(" // ")[0].toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g, "");
 const P = (x, d = 1) => `${Number(x).toFixed(d)}%`;
 const ask = (what, body = {}) => api(`/api/notes/${what}`, { format: fmt(), ...body });
 const fmt = () => $("#format").value;
 
-const B = { notes: [], bin: [], decks: null, found: null, q: "", note: null, view: null, edit: null, open: store.get("notes-open", { review: true, profile: true }), art: {}, asked: 0 };
-
-function toast(msg, ok = false) {
-  const t = $("#toast");
-  t.textContent = msg; t.className = `toast${ok ? " ok" : ""}`;
-  clearTimeout(offer.timer); clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.add("hidden"), 7000);
-}
+const B = { notes: [], bin: [], decks: null, found: null, q: "", note: null, view: null, edit: null, open: keep.get("notes-open", { review: true, profile: true }), art: {}, asked: 0 };
 
 // ------------------------------------------------------------------------------------------ loading
 async function boot() {
@@ -27,21 +18,21 @@ async function boot() {
   try { info = await api("/api/info"); } catch (e) { return $("#page").replaceChildren(h("p", { class: "empty" }, e.message)); }
   const all = info.formats;
   $("#format").append(...all.map(f => h("option", { value: f }, f)));
-  const want = q.get("format") || store.get("fv-format", all[0]);
+  const want = q.get("format") || keep.get("fv-format", all[0]);
   if (all.length) $("#format").value = all.includes(want) ? want : all[0];
   Lab.start({ format: () => fmt() || null, pick, formats: async () => { const now = (await api("/api/info").catch(() => info)).formats; if (JSON.stringify(now) !== JSON.stringify(all)) location.reload(); },
     fresh: async (name, said) => { if (name === fmt()) { await shelf(); if (B.note && !B.edit) open(B.note.id, true); } toast(said || `${name} is up to date.`, true); }, say: toast });
   setInterval(() => fetch("/api/info").catch(() => {}), 60000);  // the server stops when no page has asked anything for a while
   if (!all.length) return $("#page").replaceChildren(h("p", { class: "empty" }, "There's no format here yet. ", h("button", { type: "button", onclick: () => Lab.open() }, "Pick one")));
   $("#find").addEventListener("input", seek);
-  $("#new").addEventListener("click", () => leave(() => startNew("note")));
+  $("#new").addEventListener("click", () => leave(() => startNew("note"))); $("#new").disabled = false;  // off until a click does something
   addEventListener("hashchange", route);
   addEventListener("beforeunload", e => { if (dirty()) e.preventDefault(); });
   document.addEventListener("keydown", keys);
   await shelf();
   route();
 }
-function pick(name) { leave(() => { $("#format").value = name; store.set("fv-format", name); Object.assign(B, { notes: [], decks: null, found: null, q: "", note: null, view: null }); $("#find").value = ""; history.replaceState(null, "", `?format=${encodeURIComponent(name)}`); Lab.paint(); shelf().then(route); }); }
+function pick(name) { leave(() => { $("#format").value = name; keep.set("fv-format", name); Object.assign(B, { notes: [], decks: null, found: null, q: "", note: null, view: null }); $("#find").value = ""; history.replaceState(null, "", `?format=${encodeURIComponent(name)}`); Lab.paint(); shelf().then(route); }); }
 
 async function shelf() {
   const mine = ++B.asked;
@@ -79,7 +70,7 @@ async function open(id, again = false) {
   if (mine !== open.n) return;
   B.note = note; B.view = "note";
   paintShelf(); paintPage(again);
-  document.title = `${note.title}, Notes`;
+  document.title = `${note.title}, Notes, Matchup Lab`;
 }
 
 // The day somebody last wrote in it: a refresh changes a deck's file twice a week, and that isn't news.
@@ -146,7 +137,7 @@ function paintShelf() {
 }
 function group(kind, title, list, row) {
   const mine = B.view === "note" && B.note && list.some(n => n.id === B.note.id), shown = B.open[kind] || mine;
-  return h("section", {}, h("button", { type: "button", class: "fold", id: `g-${kind}`, "aria-expanded": String(!!shown), onclick: () => { B.open[kind] = !B.open[kind]; store.set("notes-open", B.open); paintShelf(); } }, icon(ICONS.chevron, 13), h("span", {}, title), h("span", { class: "sd" }, list.length)), shown ? list.map(row) : null);
+  return h("section", {}, h("button", { type: "button", class: "fold", id: `g-${kind}`, "aria-expanded": String(!!shown), onclick: () => { B.open[kind] = !B.open[kind]; keep.set("notes-open", B.open); paintShelf(); } }, icon(ICONS.chevron, 13), h("span", {}, title), h("span", { class: "sd" }, list.length)), shown ? list.map(row) : null);
 }
 // How much of the field you've written about: one block a deck, as wide as its share.
 function cover(played) {
@@ -210,10 +201,10 @@ function range(lo, hi, at, w = 92, from = 0, to = 100) {
   return s("svg", { width: w, height: 14, viewBox: `0 0 ${w} 14`, class: `range ${side}`, "aria-hidden": "true" }, s("line", { x1: x(from), x2: x(to), y1: 7, y2: 7, class: "all" }), s("line", { x1: x(50), x2: x(50), y1: 0, y2: 14, class: "half" }), s("line", { x1: x(lo), x2: x(hi), y1: 7, y2: 7, class: "span" }), Number.isFinite(at) ? s("circle", { cx: x(at), cy: 7, r: 3.5, class: "at" }) : s("g", {}));
 }
 
-function paintPage(keep = false) {
+function paintPage(stay = false) {
   const page = $("#page"), top = page.scrollTop, n = B.note;
   $(".book").classList.toggle("reading", !!B.view);
-  if (!n) { document.title = "Notes"; page.replaceChildren(welcome()); return; }
+  if (!n) { document.title = "Notes, Matchup Lab"; page.replaceChildren(welcome()); return; }
   const d = deckOf(n), ctx = { cards: n.cards, find };
   const parts = n.parts.map((p, i) => part(p, i, ctx)), heads = n.parts.map((p, i) => [p.heading, i, p.tool]).filter(x => x[0]);
   const editable = n.parts.some(p => !p.tool), end = n.kind !== "deck" ? -1 : n.parts.findIndex((p, i) => p.heading && p.tool && n.parts.slice(i).every(x => x.tool));
@@ -222,7 +213,7 @@ function paintPage(keep = false) {
   page.replaceChildren(h("div", { class: `sheet-of ${n.kind}` },
     head(n, d),
     B.edit && B.edit.part === null ? editor() : h("div", { class: "spread" }, h("div", { class: "text" }, parts, foot(n)), heads.length > 2 ? h("nav", { class: "outline", "aria-label": "In this note" }, heads.map(([t, i, tool]) => h("a", { href: `#part-${i}`, class: tool ? "tool" : null, onclick: e => { e.preventDefault(); $(`#part-${i}`).scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } }, t))) : null)));
-  page.scrollTop = keep ? top : 0;
+  page.scrollTop = stay ? top : 0;
   art([d && d.face, ...$$(".cardname", page).map(x => x.dataset.card)]);
   if (B.edit) grow($("textarea", page));
 }
@@ -284,7 +275,7 @@ const draftKey = part => `note-draft:${fmt()}:${B.note.id}:${part}`;
 const dirty = () => !!(B.edit && B.edit.text !== undefined && B.edit.text.trim() !== B.edit.was.trim());
 function edit(part, text) {
   leave(() => {
-    const had = store.get(draftKey(part), null);
+    const had = keep.get(draftKey(part), null);
     B.edit = { part, was: text, text: had && had.text !== text ? had.text : text, saved: had ? had.when : null, from: had && had.version !== B.note.version };
     paintPage(true);
     const t = $("#page textarea");
@@ -296,7 +287,7 @@ function editor() {
   const E = B.edit, all = E.part === null, isNew = E.part === B.note.parts.length;
   const look = all ? h("div", { class: "text preview", "aria-label": "How it will look" }) : null, note = B.note;
   const show = () => { if (look) look.replaceChildren(...Md.read(E.text, { cards: note.cards, find }).map(draw)); };
-  const typed = () => { E.text = t.value; store.set(draftKey(E.part), { text: t.value, version: note.version, when: new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19) }); if (!all) grow(t); clearTimeout(E.timer); E.timer = setTimeout(show, 120); };
+  const typed = () => { E.text = t.value; keep.set(draftKey(E.part), { text: t.value, version: note.version, when: new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 19) }); if (!all) grow(t); clearTimeout(E.timer); E.timer = setTimeout(show, 120); };
   const t = h("textarea", { spellcheck: "true", "aria-label": all ? "The whole note" : isNew ? "The new section" : `The section ${note.parts[E.part].heading || "at the top"}`, oninput: typed, onkeydown: e => {
     if ((e.ctrlKey || e.metaKey) && ["s", "Enter"].includes(e.key)) { e.preventDefault(); save(); }
     if ((e.ctrlKey || e.metaKey) && e.key === "b") { e.preventDefault(); wrap(t, "**"); }
@@ -310,7 +301,7 @@ function editor() {
   const tool = (label, title, go) => h("button", { type: "button", title, onclick: () => { go(); t.focus(); } }, label);
   return h("div", { class: `editor${all ? " all" : ""}` },
     h("div", { class: "tools" }, tool(h("b", {}, "B"), "Bold (Ctrl+B)", () => wrap(t, "**")), tool(h("i", {}, "I"), "Italic (Ctrl+I)", () => wrap(t, "*")), tool("Heading", "A heading inside this section", () => line(t, "### ")), tool("List", "A list", () => line(t, "- ")),
-      tool("Table", "A table of cards", () => put(t, "\n| Card | Role |\n|---|---|\n|  |  |\n")), E.saved ? h("span", { class: "kept" }, `From ${when(E.saved)}, not saved. `, h("button", { type: "button", class: "link", onclick: () => { store.set(draftKey(E.part), null); E.text = E.was; E.saved = null; paintPage(true); } }, "Go back to the note")) : null),
+      tool("Table", "A table of cards", () => put(t, "\n| Card | Role |\n|---|---|\n|  |  |\n")), E.saved ? h("span", { class: "kept" }, `From ${when(E.saved)}, not saved. `, h("button", { type: "button", class: "link", onclick: () => { keep.set(draftKey(E.part), null); E.text = E.was; E.saved = null; paintPage(true); } }, "Go back to the note")) : null),
     all ? h("div", { class: "both" }, t, look) : t,
     all && note.parts.some(p => p.tool && p.heading) ? h("p", { class: "muted" }, "A heading with nothing under it is a part every update writes. Leave it where you want the numbers.") : null,
     h("div", { class: "acts" }, h("button", { type: "button", class: "primary", id: "save", onclick: save }, "Save"), h("button", { type: "button", class: "ghost", onclick: quit }, "Cancel"),
@@ -343,7 +334,7 @@ async function save() {
   E.busy = true; $("#save").disabled = true;
   try {
     const note = await ask("save", { id: B.note.id, version: B.note.version, text: E.text, ...(E.part === null ? {} : { part: E.part }) });
-    store.set(draftKey(E.part), null);
+    keep.set(draftKey(E.part), null);
     clearTimeout(E.timer);
     B.note = note; B.edit = null;
     paintPage(true); toast("Saved.", true);
@@ -354,18 +345,18 @@ async function cut(i) {
   const n = B.note, was = n.whole;
   try {
     const note = await ask("save", { id: n.id, version: n.version, text: "", part: i });
-    store.set(draftKey(i), null);
+    keep.set(draftKey(i), null);
     B.note = note; B.edit = null; paintPage(true);
     offer(`${n.parts[i].heading} is out of the note.`, "Put it back", async () => { try { B.note = await ask("save", { id: n.id, version: note.version, text: was }); paintPage(true); } catch (e) { toast(e.message); } });
   } catch (e) { toast(e.message); }
 }
-function quit() { if (!B.edit) return; const f = () => { if (B.edit && B.edit.part !== undefined) store.set(draftKey(B.edit.part), null); clearTimeout(B.edit && B.edit.timer); B.edit = null; if (B.view === "note") paintPage(true); }; if (dirty()) leave(f); else f(); }
+function quit() { if (!B.edit) return; const f = () => { if (B.edit && B.edit.part !== undefined) keep.set(draftKey(B.edit.part), null); clearTimeout(B.edit && B.edit.timer); B.edit = null; if (B.view === "note") paintPage(true); }; if (dirty()) leave(f); else f(); }
 // Going somewhere else with something unsaved: ask, in the place it's being written.
 function leave(then) {
   if (!dirty()) { if (B.edit && B.view === "note") B.edit = null; return then(); }
   const box = $(".editor .acts");
   if (!box || $(".sure", box)) return;
-  const sure = h("div", { class: "sure", role: "alert" }, "This isn't saved.", h("button", { type: "button", class: "primary", id: "sure-save", onclick: async () => { sure.remove(); await save(); if (!B.edit) then(); } }, "Save it"), h("button", { type: "button", onclick: () => { store.set(draftKey(B.edit.part), null); clearTimeout(B.edit.timer); B.edit = null; if (B.view === "note") { if (B.stale) open(B.note.id, true); else paintPage(true); } B.stale = false; then(); } }, "Throw it away"), h("button", { type: "button", class: "ghost", onclick: () => sure.remove() }, "Keep writing"));
+  const sure = h("div", { class: "sure", role: "alert" }, "This isn't saved.", h("button", { type: "button", class: "primary", id: "sure-save", onclick: async () => { sure.remove(); await save(); if (!B.edit) then(); } }, "Save it"), h("button", { type: "button", onclick: () => { keep.set(draftKey(B.edit.part), null); clearTimeout(B.edit.timer); B.edit = null; if (B.view === "note") { if (B.stale) open(B.note.id, true); else paintPage(true); } B.stale = false; then(); } }, "Throw it away"), h("button", { type: "button", class: "ghost", onclick: () => sure.remove() }, "Keep writing"));
   box.append(sure); sure.scrollIntoView({ block: "nearest" }); $("#sure-save").focus();
 }
 
@@ -418,4 +409,4 @@ function keys(e) {
     e.preventDefault(); if (to) to.focus(); else if (i === 0) $("#find").focus();
   }
 }
-boot();
+addEventListener("DOMContentLoaded", boot);  // when every script on the page is in

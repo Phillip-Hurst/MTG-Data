@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Matchup Lab</title>
+<title>Simulate, Matchup Lab</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="data.css">
@@ -11,7 +11,7 @@
 <body>
 <header class="top">
   <a class="mark" href="format.html" aria-label="Matchup Lab, the first page"><img src="icon.svg" alt=""></a>
-  <nav class="pages" aria-label="Pages"><a href="format.html">Format</a><a href="index.html" aria-current="page">Matchup Lab</a><a href="notes.html">Notes</a></nav>
+  <nav class="pages" aria-label="Pages"><a href="format.html">Format</a><a href="index.html" aria-current="page">Simulate</a><a href="notes.html">Notes</a></nav>
   <div class="pick" id="pick"></div>
   <select id="format" hidden></select>
   <div class="grow"></div>
@@ -35,7 +35,7 @@
         <button type="button" class="ghost" id="deck-toggle">Edit list</button>
         <input type="file" id="deck-file" accept=".txt,.dek,.dck" hidden>
       </div>
-      <textarea id="deck-text" class="hidden" spellcheck="false" placeholder="1 Sol Ring&#10;1 Island&#10;…"></textarea>
+      <textarea id="deck-text" class="hidden" aria-label="Your list" spellcheck="false" placeholder="1 Sol Ring&#10;1 Island&#10;…"></textarea>
       <div class="deck-status" id="deck-status"></div>
       <div class="curve" id="curve"></div>
     </section>
@@ -52,8 +52,8 @@
     <section class="panel run-panel">
       <h2>Run</h2>
       <div class="field">
-        <label>Games per matchup</label>
-        <div class="seg" id="games-seg">
+        <span class="label" id="games-label">Games per matchup</span>
+        <div class="seg" id="games-seg" role="group" aria-labelledby="games-label">
           <button type="button" data-v="500">500</button><button type="button" data-v="1000">1,000</button><button type="button" data-v="2000">2,000</button><button type="button" data-v="5000">5,000</button>
         </div>
       </div>
@@ -80,7 +80,7 @@
           <input id="workers" type="number" min="1" value="3">
         </div>
         <div class="field">
-          <label>Matchups</label>
+          <span class="label">Matchups</span>
           <div class="mini" id="opp-count">—</div>
         </div>
       </div>
@@ -96,18 +96,18 @@
   </aside>
 
   <section class="work">
-    <nav class="tabs" role="tablist">
+    <div class="tabs" role="tablist" aria-label="The simulator">
       <button type="button" role="tab" data-tab="matchups" class="on">Matchups</button>
       <button type="button" role="tab" data-tab="results">Results</button>
       <button type="button" role="tab" data-tab="replay">Replay</button>
       <button type="button" role="tab" data-tab="past">Past runs</button>
       <button type="button" role="tab" data-tab="games">Your games</button>
-    </nav>
+    </div>
 
     <div class="tab on" id="tab-matchups">
       <div class="tab-head">
         <div class="mode">
-          <label><input type="radio" name="mode" value="meta" checked> Full meta: top <input type="number" id="top" min="1" max="30" value="10" class="tiny"></label>
+          <label><input type="radio" name="mode" value="meta" checked> Full meta: top <input type="number" id="top" min="1" max="30" value="10" class="tiny" aria-label="How many of the most-played decks"></label>
           <label><input type="radio" name="mode" value="pick"> Only the ones ticked</label>
         </div>
         <div class="tab-tools">
@@ -122,9 +122,10 @@
         <input type="file" id="pool-file" accept=".json" hidden>
       </div>
       <table class="grid opps" id="opps">
-        <thead><tr><th class="ck"></th><th>Opponent</th><th class="num">Share</th><th class="num">Lists</th><th>Your playstyle</th></tr></thead>
+        <thead><tr><th class="ck"><span class="unseen">Play it</span></th><th>Opponent</th><th class="num">Share</th><th class="num">Lists</th><th>Your playstyle</th></tr></thead>
         <tbody></tbody>
       </table>
+      <div class="empty hidden" id="opps-empty"></div>
       <p class="foot">A playstyle set here applies to that matchup only. <b>Position</b> is who attacks and who defends; <b>pacing</b> is whether you tap out or keep an answer up.</p>
     </div>
 
@@ -144,11 +145,12 @@
   </section>
 </main>
 
-<div class="toast hidden" id="toast"></div>
+<div class="toast hidden" id="toast" role="alert"></div>
 <div class="zoom hidden" id="zoom"><img alt=""></div>
-<script src="data.js"></script>
-<script src="app.js"></script>
-<script src="past.js"></script>
-<script src="games.js"></script>
+<script defer src="ui.js"></script>
+<script defer src="data.js"></script>
+<script defer src="app.js"></script>
+<script defer src="past.js"></script>
+<script defer src="games.js"></script>
 </body>
 </html>

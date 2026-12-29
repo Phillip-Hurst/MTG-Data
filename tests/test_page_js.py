@@ -28,7 +28,7 @@ const fetch = () => new Promise(() => {}), addEventListener = () => {}, setInter
 
 def _run(code, **given):
     """What an expression comes to on the page, with these names set to these values first."""
-    src = "".join(open(os.path.join(UI, f), encoding="utf-8").read().replace('"use strict";', "", 1) + "\n" for f in ("prep.js", "format.js"))
+    src = "".join(open(os.path.join(UI, f), encoding="utf-8").read().replace('"use strict";', "", 1) + "\n" for f in ("ui.js", "prep.js", "format.js"))
     named = "".join(f"const {k} = {json.dumps(v)};\n" for k, v in given.items())
     done = subprocess.run([NODE, "-"], input=f"{STUB}{src}{named}console.log(JSON.stringify({code}));process.exit(0)", capture_output=True, text=True,
                           encoding="utf-8", timeout=60)  # fmt: skip

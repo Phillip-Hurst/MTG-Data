@@ -160,6 +160,7 @@ i.mtgo { background: var(--mtgo); } i.paper { background: var(--paper); }
 @media (max-width: 860px) {
   .top { height: auto; flex-wrap: wrap; padding: 6px 12px; }
   .pages a { padding: 9px 9px; }
+  .top .pick::before { display: none; } .top .pick { margin-left: 0; }
   #data-control { flex-basis: 100%; justify-content: space-between; padding: 2px 0 4px; }
 }
 @media (max-width: 560px) {

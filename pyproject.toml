@@ -61,6 +61,7 @@ ignore = [
 "tests/test_rotation.py" = ["E501"]
 "tests/test_arena.py" = ["E501"]
 "tests/test_page_js.py" = ["E501"]
+"tests/test_pages.py" = ["E501"]
 "tests/test_format_view.py" = ["E501"]
 "tests/test_lab_notes.py" = ["E501"]
 # Report builders: each long line is one sentence of the generated note, kept whole
@@ -111,6 +112,8 @@ ignore = [
 "src/mtg_data/sim/lab_data.py" = ["E501"]
 "tests/test_lab_data.py" = ["E501"]
 "tests/test_one_pool.py" = ["E501"]
+"tests/test_cache_cleaning.py" = ["E501"]
+"tests/test_standby.py" = ["E501", "E731"]
 "src/mtg_data/sim/sim_check.py" = ["E501", "E741", "E731", "B905"]
 # HTML fixtures are pasted whole, and each section imports what it tests.
 "tests/test_duel_commander.py" = ["E501", "E402"]  # fixtures are read inline; the files are tiny and short-lived

@@ -18,7 +18,7 @@ fix. They stay on disk, readable, labelled, and out of the live pool.
 
 What moves into archive/<era-slug>/ :
     melee_*_pairings.csv, melee_*_standings.csv   (per-event and combined)
-    mtgo_5-0_latest.json, mtgo_challenge_latest.json, mtgo_deck_log.csv
+    the format's own MTGO files: the 5-0s, the Challenges and the deck log
     melee_deck_cache.json, standings_only_events.json
     baselines/meta_baseline_<previous era slug>.json
 
@@ -40,15 +40,13 @@ import sys
 from datetime import datetime
 
 from mtg_data.core import era as mtg_era
-from mtg_data.core.paths import default_data_dir
+from mtg_data.core.paths import ROOT_DIR, load_config, mtgo_files, resolve_data_dir
 
 for _stream in (sys.stdout, sys.stderr):
     try:
         _stream.reconfigure(encoding="utf-8")
     except (AttributeError, ValueError):
         pass
-
-DATA_DIR = default_data_dir()
 
 # Globs relative to DATA_DIR. Order matters only for readability.
 MOVE_GLOBS = [
@@ -68,10 +66,6 @@ MOVE_GLOBS = [
     "melee_*_all_coverage.json",
 ]
 MOVE_FILES = [
-    "mtgo_5-0_latest.json",
-    "mtgo_challenge_latest.json",
-    "mtgo_deck_log.csv",
-    "mtgo_deck_log.md",
     "melee_deck_cache.json",
     "standings_only_events.json",
 ]
@@ -87,12 +81,12 @@ def count_rows(path):
         return None
 
 
-def collect(data_dir):
+def collect(data_dir, fmt):
     paths = []
     for pattern in MOVE_GLOBS:
         paths += glob.glob(os.path.join(data_dir, pattern))
-    for name in MOVE_FILES:
-        p = os.path.join(data_dir, name)
+    mtgo = mtgo_files(data_dir, fmt)  # until 4.3.1 these were Standard's names, and any other format's stayed behind
+    for p in [*mtgo, mtgo[2].replace(".csv", ".md"), *(os.path.join(data_dir, name) for name in MOVE_FILES)]:
         if os.path.exists(p):
             paths.append(p)
     # Dedupe, keep files only, stable order.
@@ -107,18 +101,12 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="List, don't move")
     args = ap.parse_args()
 
-    cfg_path = mtg_era.find_config("mtg_config.json")
-    cfg = {"format": "Standard", "weeks_window": 8}
-    if os.path.exists(cfg_path):
-        try:
-            with open(cfg_path, encoding="utf-8") as f:
-                cfg.update({k: v for k, v in json.load(f).items() if not k.startswith("_")})
-        except (OSError, ValueError):
-            pass
-    fmt = args.format or cfg["format"]
+    fmt = args.format or os.environ.get("MTG_FORMAT") or load_config()["format"]
+    # Until 4.3.1 this was Standard's folder whatever --format said, so archiving Modern moved Standard's results.
+    DATA_DIR = mtg_era.DATA_DIR = resolve_data_dir(fmt, ROOT_DIR)
 
-    current = mtg_era.resolve_era(fmt=fmt, weeks_window=cfg["weeks_window"])
-    previous = mtg_era.previous_era(fmt=fmt, weeks_window=cfg["weeks_window"])
+    current = mtg_era.resolve_era(fmt=fmt)
+    previous = mtg_era.previous_era(fmt=fmt)
     # Named for what the folder actually holds: everything scraped up to the
     # break. That's usually more than one era — the data folder accumulates
     # across set releases — so naming it after the previous era alone would
@@ -133,12 +121,12 @@ def main():
         print(f"Archiving:    everything before {current['start_str']}")
     print(f"Into:         archive/{era_slug}/\n")
 
-    if current["anchor"] not in ("ban", "set-release") and not args.era:
+    if current["anchor"] == "fallback" and not args.era:
         print("The current era isn't anchored to a ban or a set release, so there's "
               "nothing obvious to split on. Pass --era to name the archive yourself.")
         sys.exit(1)
 
-    paths = collect(DATA_DIR)
+    paths = collect(DATA_DIR, fmt)
     if not paths:
         print("Nothing to archive — no scraped CSVs or MTGO dumps in the data folder.")
         sys.exit(0)

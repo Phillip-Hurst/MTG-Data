@@ -77,18 +77,7 @@ MELEE_MIN_PLAYERS = 30
 PAGE_LEN     = 500
 MAX_PAGES    = 50   # hard ceiling: 25k rows/round, can never spin forever
 
-PAIRING_FIELDS = [
-    "tournament_id", "tournament_name", "round", "table_num",
-    "player1", "player1_deck", "player1_deck_url",
-    "player2", "player2_deck", "player2_deck_url",
-    "result", "winner",
-]
-STANDING_FIELDS = [
-    "tournament_id", "tournament_name", "round",
-    "rank", "player", "deck_name", "deck_url",
-    "match_record", "game_record", "points",
-    "omw_pct", "tgw_pct", "ogw_pct",
-]
+PAIRING_FIELDS, STANDING_FIELDS = combine_events.PAIRING_FIELDS, combine_events.STANDING_FIELDS
 
 
 # ── cookie consent ─────────────────────────────────────────────────────────────
@@ -715,22 +704,6 @@ def write_csv(rows, path, fields):
     print(f"  ✓  {path}  ({len(rows)} rows)")
 
 
-def rebuild_all_csv(kind):
-    """
-    Rebuild one combined CSV from the per-tournament files on disk.
-
-    Delegates to combine_events, which is the one writer of these files.
-
-    This function used to do the combining itself, with no verdict filter,
-    while validate_events filtered the same file in place and
-    winrate_analysis rebuilt it a third way. Three definitions of one pool
-    meant the contents depended on which script ran last. Quarantined events
-    now stay out because combine_events reads the verdicts, so a scrape can no
-    longer put an off-format event back into the pool it was removed from.
-    """
-    return combine_events.rebuild(DATA_DIR, _FMT_SLUG, kind)
-
-
 def update_standings_only_bucket():
     """
     Some organizers post results to melee but never attach decklists (F2FTour
@@ -741,7 +714,7 @@ def update_standings_only_bucket():
 
     Scan every per-tournament standings CSV on disk, find the ones with players
     but no deck names anywhere, and keep a growing registry of them in
-    standings_only_events.json. Driven from disk truth like rebuild_all_csv: an
+    standings_only_events.json. Driven from disk truth like combine_events: an
     event that later gains decklists simply stops qualifying and drops out, but
     first_seen dates are preserved across runs. A human-readable mirror lands in
     the project folder as [C] Standings-Only Events.md.

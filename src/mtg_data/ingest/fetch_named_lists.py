@@ -49,13 +49,13 @@ def rows(html):
     return out
 
 
-def fetch(fmt, data_dir, since, minutes=8.0, delay=0.7, get=mtgtop8.fetch, clock=time.monotonic, wait=time.sleep):
+def fetch(fmt, data_dir, since, keep=None, minutes=8.0, delay=0.7, get=mtgtop8.fetch, clock=time.monotonic, wait=time.sleep):
     """Bring the file up to date. Returns (ok, detail, lists on file)."""
     code, stop = mtgtop8.FORMAT_CODES.get(fmt), clock() + 60 * minutes
     if not code or code in mtgtop8.COMMANDER_CODES:
         return True, f"nothing to do: mtgtop8 names no decks in {fmt}", 0
     kept = store.read(path(data_dir, fmt), {}).get("lists", {})
-    kept = {i: x for i, x in kept.items() if x["date"] >= since}
+    kept = {i: x for i, x in kept.items() if x["date"] >= (keep or since)}  # an older era's lists are named by its own
     _n, decks = mtgtop8.parse_metagame(get(f"{mtgtop8.BASE}/format?f={code}") or "")
     if not decks:
         return False, "mtgtop8's format page wouldn't load, or its layout has changed", len(kept)
@@ -97,7 +97,7 @@ def main(argv=None):
     data = resolve_data_dir(a.format, ROOT_DIR)
     era.DATA_DIR = data
     since = a.since or era.resolve_era(a.format)["start_str"]
-    ok, detail, n = fetch(a.format, data, since, a.minutes)
+    ok, detail, n = fetch(a.format, data, since, None if a.since else min(era.boundaries(a.format) or [since]), a.minutes)
     event_index.note_status(data, SOURCE, ok, detail, found=n)
     print(f"{a.format}: {detail}")
     return 0 if ok else 1

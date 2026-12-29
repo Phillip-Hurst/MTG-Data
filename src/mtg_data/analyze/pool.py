@@ -50,7 +50,6 @@ WHOLE = 0.9  # an MTGO event with at least this share of its players' lists up i
 # An event's level, by its name first and then its size.
 PRO = re.compile(r"world championship|pro tour|arena championship|players tour", re.I)
 MAJOR = re.compile(r"spotlight|regional championship(?! qualif)|nationals?\b|\bopen\b|grand prix|聚光灯|european championship", re.I)  # fmt: skip
-LEVELS = {"pro": "Pro", "major": "Major", "event": "Local and qualifier", "mtgo": "MTGO"}
 PAPER_NEEDS = ("event_quarantine_{fmt}.json", "melee_events_{fmt}.json", "archetype_refs.json", "archetype_overrides.json",
                "melee_deck_cache.json")  # fmt: skip
 SOURCES = ("all", "paper", "top", "mtgo")  # what a reader can ask for; top: pro and major paper events
@@ -103,6 +102,7 @@ def level_of(name, players):
     return "event"
 
 
+@functools.cache
 def front(card):
     """A card by its front face: MTGO prints "A // B" where melee.gg may print "A"."""
     return card.split(" // ")[0].strip()
@@ -689,10 +689,16 @@ def _vote(cards, pilot, known, could=None):
     call one deck two or three things the closest few split, and the name most of all the lists this close go by is taken."""
     if not cards:
         return None, False, ()
-    if could:
-        known = [k for k in known if colours.claimed(k[0]) <= set(could)]
-    near = sorted(((len(cards & c) / max(len(cards), len(c)), n) for n, c, p in known if p != pilot), reverse=True)
-    votes, few = collections.Counter(), tuple(n for q, n in near[:LIKE_OF] if q >= LIKE)
+    near, size, least = [], len(cards), LIKE * len(cards)
+    fits = {n for n in {k[0] for k in known} if colours.claimed(n) <= set(could)} if could else None
+    for n, c, p in known:
+        if p == pilot or len(c) < least or (fits is not None and n not in fits):  # too short to share enough of its cards
+            continue
+        q = len(cards & c) / max(size, len(c))
+        if q >= LIKE:
+            near.append((q, n))
+    near.sort(reverse=True)
+    votes, few = collections.Counter(), tuple(n for _q, n in near[:LIKE_OF])
     for q, n in near[: len(few)]:
         votes[n] += q
     if not votes:
@@ -700,7 +706,7 @@ def _vote(cards, pilot, known, could=None):
     name, top = min(votes.items(), key=lambda kv: (-kv[1], kv[0]))
     if top >= LIKE_AGREE * sum(votes.values()):
         return name, few.count(name) >= SURE_OF, few
-    votes = collections.Counter(n for q, n in near if q >= LIKE)
+    votes = collections.Counter(n for _q, n in near)
     name, top = min(votes.items(), key=lambda kv: (-kv[1], kv[0]))
     return (name if top >= LIKE_MOST * sum(votes.values()) else None), False, few
 

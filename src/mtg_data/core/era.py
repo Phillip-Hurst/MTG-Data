@@ -36,7 +36,7 @@ import re
 import sys
 from datetime import datetime, timedelta
 
-from mtg_data.core.paths import CONFIG_DIR, default_data_dir
+from mtg_data.core.paths import CONFIG_DIR, default_data_dir, load_config
 
 DATA_DIR = default_data_dir()
 
@@ -53,15 +53,6 @@ DATE_PATTERNS = [
     "%b %d, %Y",
     "%m/%d/%Y",
 ]
-
-
-def find_config(name):
-    """Data folder first, then the versioned copy in config/.
-
-    Same precedence the other scripts use, so a format that carries its own
-    set_releases.json can carry its own bans.json too."""
-    p = os.path.join(DATA_DIR, name)
-    return p if os.path.exists(p) else os.path.join(CONFIG_DIR, name)
 
 
 def parse_date(text):
@@ -150,27 +141,21 @@ def load_bans(fmt=None):
     return out
 
 
-def latest_set():
-    """(datetime, set dict) for the most recent dated set, or (None, None)."""
-    dated = [(parse_date(s.get("release_date", "")), s) for s in load_sets()]
-    dated = [(d, s) for d, s in dated if d]
-    if not dated:
-        return None, None
-    return max(dated, key=lambda x: x[0])
-
-
-def resolve_era(fmt="Standard", weeks_window=8, since_override=None):
-    """The era a given format is currently in.
+def resolve_era(fmt="Standard", since_override=None, today=None):
+    """The era a format is in, or was in on a given day (today, a datetime).
 
     Returns a dict:
       start        datetime — window start, and the point the data splits at
       start_str    'YYYY-MM-DD'
-      anchor       'override' | 'ban' | 'set-release' | 'rolling-window' | 'fallback'
+      anchor       'override' | 'ban' | 'set-release' | 'ban+set-release' | 'fallback'
       slug         filename-safe era id
       label        human sentence for notes and console output
       set_name     the set the era sits in, when there is one
       ban          the announcement dict, when a ban opened the era
       reason       one line explaining why the window starts where it does
+
+    Every format's era ends the same two ways. Until 4.3.1 only Standard's ended on a set release: the others showed a
+    rolling eight weeks, whatever had come out in the middle of them.
     """
     if since_override:
         dt = parse_date(since_override)
@@ -184,25 +169,10 @@ def resolve_era(fmt="Standard", weeks_window=8, since_override=None):
                 "reason": "--since override on the command line",
             }
 
-    set_dt, set_meta = latest_set()
-    bans = load_bans(fmt)
-    ban_dt, ban_meta = bans[0] if bans else (None, None)
-
-    # Non-Standard formats have no rotation anchor, but they do still get
-    # banned. A ban is the better anchor than an arbitrary rolling window, so
-    # use it when it is inside the window we would have used anyway.
-    if fmt.lower() != "standard":
-        rolling = datetime.now() - timedelta(weeks=weeks_window)
-        if ban_dt and ban_dt >= rolling:
-            return _ban_era(ban_dt, ban_meta, None, fmt)
-        return {
-            "start": rolling, "start_str": rolling.strftime("%Y-%m-%d"),
-            "anchor": "rolling-window",
-            "slug": f"{slugify(fmt)}-last-{weeks_window}-weeks",
-            "label": f"{fmt}, last {weeks_window} weeks",
-            "set_name": None, "ban": None,
-            "reason": f"{fmt} has no set-rotation anchor — using weeks_window from mtg_config.json",
-        }
+    today = today or datetime.now()  # a set or a ban that's announced and not here yet hasn't changed anything
+    dated = [(parse_date(s.get("release_date", "")), s) for s in load_sets()]
+    set_dt, set_meta = max(((d, s) for d, s in dated if d and d <= today), key=lambda x: x[0], default=(None, None))
+    ban_dt, ban_meta = next(((d, a) for d, a in load_bans(fmt) if d <= today), (None, None))
 
     # Two anchors inside the same fortnight are one reset, not two. The
     # 2026-08-10 bans and The Hobbit's 2026-08-14 release are 4 days apart;
@@ -226,7 +196,7 @@ def resolve_era(fmt="Standard", weeks_window=8, since_override=None):
                       f"no later B&R change for {fmt}",
         }
 
-    fallback = datetime.now() - timedelta(weeks=12)
+    fallback = today - timedelta(weeks=12)
     return {
         "start": fallback, "start_str": fallback.strftime("%Y-%m-%d"),
         "anchor": "fallback",
@@ -272,7 +242,7 @@ def _merged_era(ban_dt, ban_meta, set_dt, set_meta, fmt):
 def _ban_era(ban_dt, ban_meta, set_meta, fmt):
     date_str = ban_dt.strftime("%Y-%m-%d")
     tag = slugify(ban_meta.get("label") or "post-ban")
-    base = slugify(set_meta["name"]) if set_meta else slugify(fmt)
+    base = slugify(set_meta["name"]) if set_meta and fmt.lower() == "standard" else slugify(fmt)  # names a file
     changed_str = what_changed(ban_meta)
     set_part = f"{set_meta['name']}, " if set_meta else ""
     return {
@@ -286,81 +256,53 @@ def _ban_era(ban_dt, ban_meta, set_meta, fmt):
     }
 
 
-def boundaries(fmt="Standard"):
-    """Every date this format changed on, oldest first, as 'YYYY-MM-DD': set releases and its own bans, the earlier of
-    two within a fortnight. Two lists between the same pair of dates were built from the same cards."""
-    days = {parse_date(s.get("release_date", "")) for s in load_sets()} | {d for d, _m in load_bans(fmt)}
-    out = []
-    for d in sorted(days - {None}):
-        if (not out or (d - out[-1]).days > MERGE_ANCHOR_DAYS):
-            out.append(d)
-    return [d.strftime("%Y-%m-%d") for d in out]
-
-
-def previous_era(fmt="Standard", weeks_window=8):
-    """The era immediately before the current one, or None.
+def previous_era(fmt="Standard", current=None):
+    """The era before the current one, or before the one given; None when nothing on file opened it.
 
     This is what a cross-era comparison reads: the frozen reference the current
     numbers get measured against."""
-    current = resolve_era(fmt, weeks_window)
-    set_dt, set_meta = latest_set()
-    bans = load_bans(fmt)
-
-    if current["anchor"] == "ban":
-        # Step back to whatever opened the era this ban closed: an earlier ban
-        # inside the same set, else the set release itself.
-        for dt, meta in bans[1:]:
-            if set_dt is None or dt > set_dt:
-                return _ban_era(dt, meta, set_meta, fmt)
-        if set_dt:
-            return {
-                "start": set_dt, "start_str": set_dt.strftime("%Y-%m-%d"),
-                "anchor": "set-release", "slug": slugify(set_meta["name"]),
-                "label": f"{set_meta['name']} pre-ban "
-                         f"({set_dt.strftime('%Y-%m-%d')} – {current['start_str']})",
-                "set_name": set_meta["name"], "ban": None,
-                "reason": "the stretch this ban closed",
-            }
+    current = current or resolve_era(fmt)
+    if current["anchor"] in ("override", "fallback"):
         return None
+    before = resolve_era(fmt, today=current["start"] - timedelta(days=1))
+    return None if before["anchor"] == "fallback" else before
 
-    if current["anchor"] == "set-release":
-        others = [(parse_date(s.get("release_date", "")), s) for s in load_sets()]
-        others = [(d, s) for d, s in others if d and d < current["start"]]
-        if not others:
-            return None
-        dt, meta = max(others, key=lambda x: x[0])
-        return {
-            "start": dt, "start_str": dt.strftime("%Y-%m-%d"),
-            "anchor": "set-release", "slug": slugify(meta["name"]),
-            "label": f"{meta['name']} ({dt.strftime('%Y-%m-%d')} – {current['start_str']})",
-            "set_name": meta["name"], "ban": None,
-            "reason": "the set before this one",
-        }
 
-    return None
+def eras(fmt="Standard", today=None):
+    """Every era on file up to today, newest first."""
+    out = [resolve_era(fmt, today=today)]
+    while before := previous_era(fmt, out[-1]):
+        out.append(before)
+    return out
+
+
+def boundaries(fmt="Standard"):
+    """Every date an era of this format started on, oldest first, as 'YYYY-MM-DD'. Two lists
+    between the same pair of
+    dates were built from the same cards."""
+    return [e["start_str"] for e in reversed(eras(fmt, datetime.max)) if e["anchor"] != "fallback"]
+
+
+def reach(fmt="Standard", weeks=8, today=None):
+    """How far back the fetchers read, as 'YYYY-MM-DD': the start of the era before this one, and at least this many
+    weeks. The page opens on the current era. This is so there's something behind it for a reader who looks further."""
+    before = previous_era(fmt, resolve_era(fmt, today=today)) or resolve_era(fmt, today=today)
+    least = (today or datetime.now()) - timedelta(weeks=weeks)
+    return min(before["start"], least).strftime("%Y-%m-%d")
 
 
 def main():
     p = argparse.ArgumentParser(description="Show the current format era.")
     p.add_argument("--format", default=None, help="Format (default: from mtg_config.json)")
-    p.add_argument("--weeks-window", type=int, default=None)
     p.add_argument("--json", action="store_true", help="Machine-readable output")
     args = p.parse_args()
 
-    cfg_path = find_config("mtg_config.json")
-    cfg = {"format": "Standard", "weeks_window": 8}
-    if os.path.exists(cfg_path):
-        try:
-            with open(cfg_path, encoding="utf-8") as f:
-                cfg.update({k: v for k, v in json.load(f).items() if not k.startswith("_")})
-        except (OSError, ValueError):
-            pass
+    cfg = load_config(DATA_DIR)
 
     fmt = args.format or cfg["format"]
-    weeks = args.weeks_window if args.weeks_window is not None else cfg["weeks_window"]
 
-    era = resolve_era(fmt, weeks)
-    prev = previous_era(fmt, weeks)
+    era = resolve_era(fmt)
+    prev = previous_era(fmt)
 
     if args.json:
         def clean(e):

@@ -5,7 +5,7 @@
 const Games = (() => {
   const G = { d: null, fmt: null, deck: "", cards: null, open: null, all: false, asked: 0, error: null, timer: null, link: false };
   const ask = (what, body = {}) => api(`/api/arena/${what}`, { format: G.fmt, ...body });
-  const plural = (n, one) => `${fmtN(n)} ${one}${n === 1 ? "" : one.endsWith("match") ? "es" : "s"}`;
+  const plural = (n, one) => `${N(n)} ${one}${n === 1 ? "" : one.endsWith("match") ? "es" : "s"}`;
   const day = iso => { const t = new Date(iso); return `${t.getDate()} ${t.toLocaleDateString("en-GB", { month: "short" })}${t.getFullYear() === new Date().getFullYear() ? "" : ` ${t.getFullYear()}`}`; };
   const whole = x => `${Math.round(100 * x)}%`;
   const listed = xs => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0]);
@@ -14,6 +14,7 @@ const Games = (() => {
     const mine = ++G.asked, f = $("#format").value;
     if (!f) return;
     if (G.fmt !== f) Object.assign(G, { fmt: f, d: null, deck: "", cards: null, open: null, all: false, link: false });
+    if (!G.d) { G.error = null; paint(); }
     try { const d = await ask("list"); if (mine === G.asked) await took(d); } catch (e) { if (mine === G.asked) { G.error = e.message; paint(); } }
   }
   async function took(d) {
@@ -28,7 +29,7 @@ const Games = (() => {
     clearTimeout(G.timer);
     G.timer = setTimeout(async () => {
       let job;
-      try { ({ job } = await ask("state")); } catch (e) { G.error = lost(e); return paint(); }
+      try { ({ job } = await ask("state")); } catch (e) { G.error = e.message; return paint(); }
       if (job && job.running) { if (G.d) G.d.job = job; doing(); return watchJob(); }
       const got = job && job.kind === "get" && !job.error && !job.stopping && job.format === G.fmt;
       await load();
@@ -71,7 +72,7 @@ const Games = (() => {
     const box = $("#doing"), j = G.d && G.d.job;
     if (!box) return;
     if (!j || !j.running) return box.replaceChildren();
-    const words = j.kind === "get" ? (j.total ? `Fetching ${Math.min(j.done + 1, j.total)} of ${j.total}. ${j.what}` : j.what || "Asking untapped") : j.total ? `The simulator has played ${fmtN(j.done)} of your ${fmtN(j.total)} turns` : j.what || "Getting ready";
+    const words = j.kind === "get" ? (j.total ? `Fetching ${Math.min(j.done + 1, j.total)} of ${j.total}. ${j.what}` : j.what || "Asking untapped") : j.total ? `The simulator has played ${N(j.done)} of your ${N(j.total)} turns` : j.what || "Getting ready";
     box.replaceChildren(h("span", {}, `${words}${j.format === G.fmt ? "" : `, for ${j.format}`}`), h("div", { class: "progress" }, h("div", { class: "bar", style: { width: `${j.total ? 100 * j.done / j.total : 0}%` } })),
       h("button", { type: "button", class: "link", disabled: j.stopping, onclick: async () => { try { G.d.job = (await ask("stop")).job; doing(); } catch (e) { toast(e.message); } } }, j.stopping ? "Stopping…" : "Stop"));
   }

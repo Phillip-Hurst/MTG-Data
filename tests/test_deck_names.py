@@ -285,8 +285,7 @@ def test_any_other_deck_is_renamed_by_name(tmp_path):
 def test_the_command_saves_shows_and_takes_back(tmp_path, monkeypatch, capsys):
     _mtgo(tmp_path, [("Red Deck", BURN)] * 5)
     monkeypatch.setenv("MTG_DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(era, "resolve_era", lambda fmt, **k: dict(start_str=SINCE, label="x", reason="", set_name=""))
-    monkeypatch.setattr(era, "previous_era", lambda fmt: None)
+    monkeypatch.setattr(era, "eras", lambda fmt, today=None: [dict(start=era.parse_date(SINCE), start_str=SINCE, label="x", reason="", set_name="", anchor="ban")])
     assert deck_rule.main(["Burn", "--same-as", "Red Deck"]) == 0 and "Red Deck is Burn" in capsys.readouterr().out
     assert deck_rule.main(["Burn", "--theme", "Fast", "--plays", "placeholder ra1"]) == 0
     assert card_rules.mine(str(tmp_path))[0]["plays"] == ["Placeholder Ra1"]
@@ -394,8 +393,7 @@ def test_refresh_says_whats_worth_asking_and_doesnt_call_it_a_problem(tmp_path, 
     _mtgo(tmp_path, [("Red Deck", NEAR)] * 14 + [("Red Deck", KIN)] * 10 + [("Blue Deck", _deck(("U", 15)))] * 90)
     monkeypatch.setattr(refresh, "can_browse", lambda: True)
     monkeypatch.setattr(refresh, "folders", lambda fmt: (str(tmp_path), str(tmp_path)))
-    monkeypatch.setattr(era, "resolve_era", lambda fmt, **k: dict(start_str=SINCE, label="x", reason="", set_name=""))
-    monkeypatch.setattr(era, "previous_era", lambda fmt: None)
+    monkeypatch.setattr(era, "eras", lambda fmt, today=None: [dict(start=era.parse_date(SINCE), start_str=SINCE, label="x", reason="", set_name="", anchor="ban")])
     rows = refresh.one_format(FMT, runner=lambda argv, env: 0)
     assert [r[0] for r in rows if r[1] == "ask"] == ["names"] and "one deck or two?" in rows[-1][2]
     code, lines = refresh.summary({FMT: rows})

@@ -57,7 +57,6 @@ def current_set_name():
 PROJECT_DIR = default_output_dir()
 ARCH_DIR    = os.path.join(PROJECT_DIR, "Archetypes")
 
-MIN_DECK_GAMES = 10
 MIN_MATCHUP_GAMES = 10
 DOC_THRESHOLD = 100   # games before an undocumented deck is flagged for a file
 TODAY = datetime.now().strftime("%Y-%m-%d")
