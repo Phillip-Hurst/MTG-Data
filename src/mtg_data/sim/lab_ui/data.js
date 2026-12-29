@@ -290,7 +290,7 @@ const Lab = (() => {
     return h("article", { class: `fmt-row${f.paused ? " paused" : ""}` },
       h("div", { class: "title" }, h("h4", {}, f.name), h("span", { class: "muted" }, facts)),
       k && k.days ? drawn(k, f.name) : h("div", { class: "strip-none" }),  // one drawing for as long as its numbers stand, so a pointer on it isn't lost every second
-      h("div", { class: "feet" }, h("span", { class: "srcs" }, f.sources.map(x => h("span", { title: x.detail || "" }, h("i", { class: `dot ${!x.ok ? "bad" : x.gap ? "look" : f.hours > 96 ? "look" : "good"}` }), `${x.name.split(" ")[0]} ${x.ok ? "" : "failed "}${when(x.ran).replace("today at ", "")}`))),
+      h("div", { class: "feet" }, h("span", { class: "srcs" }, f.sources.map(x => h("span", { title: x.detail || "" }, h("i", { class: `dot ${!x.ok ? "bad" : x.gap ? "look" : f.hours > 96 ? "look" : "good"}` }), `${x.name} ${x.ok ? "" : "failed "}${when(x.ran).replace("today at ", "")}`))),
         asked ? h("span", { class: "sure" }, "Its files stay on this PC. ", b("yes", `Take ${f.name} off`, () => act("/api/data/formats", { remove: f.name })), b("no", "Leave it", () => { D.asking = null; paint(); }))
           : h("span", { class: "acts" }, f.paused ? b("resume", "Resume updates", () => act("/api/data/formats", { resume: f.name })) : [running() ? null : b("up", "Update", () => update([f.name]), { "aria-label": `Update ${f.name}` }), going ? null : b("pause", "Pause", () => act("/api/data/formats", { pause: f.name }), { title: "Keep its data and leave it out of updates", "aria-label": `Pause updates of ${f.name}` })],
             going || D.data.formats.length < 2 ? null : b("remove", "Remove", () => { D.asking = f.name; paint(); }, { "aria-label": `Remove ${f.name} from your list` }))));

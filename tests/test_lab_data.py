@@ -269,10 +269,17 @@ def test_a_refresh_that_dies_says_its_over(home, monkeypatch):
         raise OSError("no more disk")
 
     monkeypatch.setattr(refresh.one_format, "__defaults__", (False, broken, False, None))
-    with pytest.raises(OSError):
-        refresh.main(["--format", "Standard"])
+    assert refresh.main(["--format", "Standard"]) == 1  # since 4.4.0 it says so, and goes on to what else there is
     got = run_state.read()
-    assert got["finished"] and got["code"] == 1 and "no more disk" in got["lines"][0]
+    assert got["finished"] and got["code"] == 1 and any("no more disk" in x for x in got["lines"])
+
+    def stopped(argv, env):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(refresh.one_format, "__defaults__", (False, stopped, False, None))
+    with pytest.raises(KeyboardInterrupt):
+        refresh.main(["--format", "Standard"])
+    assert run_state.read()["finished"] and run_state.read()["code"] == 1
 
 
 def test_everything_paused_is_said(home, monkeypatch, capsys):

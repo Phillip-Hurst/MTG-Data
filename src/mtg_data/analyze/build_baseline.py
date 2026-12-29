@@ -36,7 +36,6 @@ import argparse
 import glob
 import json
 import os
-import re
 import sys
 from datetime import date, datetime, timedelta
 
@@ -64,10 +63,6 @@ DATA_DIR = default_data_dir()
 _FMT_SLUG = (os.environ.get("MTG_FORMAT", "Standard").strip() or "Standard").lower()
 STANDINGS = os.path.join(DATA_DIR, f"melee_{_FMT_SLUG}_all_standings.csv")
 BASELINE_DIR = os.path.join(DATA_DIR, "baselines")
-
-
-def slugify(name):
-    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
 def current_set():

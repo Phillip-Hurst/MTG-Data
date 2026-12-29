@@ -80,7 +80,7 @@ from datetime import date, timedelta
 from mtg_data.analyze import pool as pools
 from mtg_data.core import cardnames
 from mtg_data.core import era as mtg_era
-from mtg_data.core.paths import CONFIG_DIR, ROOT_DIR, resolve_data_dir, resolve_output_dir
+from mtg_data.core.paths import ROOT_DIR, load_config, resolve_data_dir, resolve_output_dir
 from mtg_data.ingest import build_card_pool
 from mtg_data.ingest.fetch_mtgo_json import event_type
 
@@ -100,30 +100,6 @@ IGNORE = {
     "plains", "island", "swamp", "mountain", "forest", "wastes",
     "starting town", "multiversal passage", "cavern of souls",
 }
-
-
-def _find_config(name):
-    for d in (os.getcwd(), CONFIG_DIR):
-        cand = os.path.join(d, name)
-        if os.path.isfile(cand):
-            return cand
-    return os.path.join(CONFIG_DIR, name)
-
-
-def load_config():
-    try:
-        with open(_find_config("mtg_config.json"), encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
-
-
-def load_json(path):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
 
 
 def iso_week(date_str):
@@ -733,8 +709,8 @@ def main():
     config = load_config()
     fmt = (args.format or config.get("format", "Standard")).strip()
     data_dir = resolve_data_dir(fmt, ROOT_DIR)
-    era = mtg_era.resolve_era(fmt=fmt, weeks_window=config.get("weeks_window", 8),
-                              since_override=args.since)
+    mtg_era.DATA_DIR = data_dir
+    era = mtg_era.resolve_era(fmt=fmt, since_override=args.since)  # the Format page's window
     since = args.since or era.get("start_str")
 
     decks = collect_decks(data_dir, since, fmt)

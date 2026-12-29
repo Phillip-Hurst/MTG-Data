@@ -38,7 +38,7 @@ import sys
 from mtg_data.classify import refs_store
 from mtg_data.core import era as mtg_era
 from mtg_data.core import store
-from mtg_data.core.paths import CONFIG_DIR, ROOT_DIR, resolve_data_dir
+from mtg_data.core.paths import ROOT_DIR, load_config, resolve_data_dir
 from mtg_data.core.stats import normalize
 from mtg_data.ingest import build_card_pool
 from mtg_data.quality import validate_events as ve
@@ -49,24 +49,6 @@ from mtg_data.quality import validate_events as ve
 DEFAULT_OVERLAP = 0.60
 # Below this many cards a reference can match almost anything in its colours.
 MIN_REF_CARDS = 8
-# An archetype at this share of the live field with no reference is a real gap.
-COVERAGE_ALERT_SHARE = 0.03
-
-
-def _find_config(name):
-    for d in (os.getcwd(), CONFIG_DIR):
-        cand = os.path.join(d, name)
-        if os.path.isfile(cand):
-            return cand
-    return os.path.join(CONFIG_DIR, name)
-
-
-def load_config():
-    try:
-        with open(_find_config("mtg_config.json"), encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
 
 
 def load_json(path):

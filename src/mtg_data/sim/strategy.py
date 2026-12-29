@@ -73,7 +73,6 @@ ALIASES = {
 }
 POSTURES = ("survive", "control", "protect", "defend", "race")
 MAX_WAIT = 2  # turns a cautious player holds a castable threat for want of an answer behind it
-ROLES = ("beatdown", "control")
 
 WINS_ALONE_TURNS = 4  # a threat that kills from 20 in this many turns unanswered wins on its own
 CREATURE_DECK = 0.30  # share of an opponent's nonland cards that are creatures for "the creature deck"

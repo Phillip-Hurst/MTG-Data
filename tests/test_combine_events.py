@@ -329,13 +329,12 @@ def test_no_sidecar_is_written_when_the_rebuild_was_refused(tmp_path):
     assert not (tmp_path / "melee_standard_all_coverage.json").exists()
 
 
-# ── the loader every consumer uses ────────────────────────────────────────────
+# ── verdicts on seats ─────────────────────────────────────────────────────────
 
-def test_load_pool_applies_the_seat_filter(tmp_path):
+def test_the_combined_file_has_the_seat_filter_applied(tmp_path):
     """
-    The point of routing every consumer through one loader. Globbing the
-    per-event files skips this, which is how a cross-format pairing reached the
-    win-rate math after the validator had ruled on it.
+    A cross-format pairing once reached the win-rate math after the validator
+    had ruled on it, because the per-event files were read without the verdicts.
     """
     write_event(tmp_path, "999", [
         pairing("999", "std0", "std1", "std0", table="1"),
@@ -345,9 +344,9 @@ def test_load_pool_applies_the_seat_filter(tmp_path):
         json.dump({"events": [{"tournament_id": "999", "verdict": "seat",
                                "keep_players": ["std0", "std1"]}]}, f)
 
-    rows, summary = ce.load_pool(str(tmp_path), "Standard", "pairings")
-
-    assert len(rows) == 1
+    summary = ce.rebuild(str(tmp_path), "Standard", "pairings", quiet=True)
+    with open(ce.combined_path(str(tmp_path), "Standard", "pairings"), newline="", encoding="utf-8") as f:
+        assert len(list(csv.DictReader(f))) == 1
     assert summary["rows_seat_trimmed"] == 1
 
 

@@ -1,5 +1,36 @@
 # Changelog
 
+## 4.4.0 - 2026-12-29
+
+An overnight update failed. Now a site that's down costs you that site's new results and nothing
+else, and most of them have somewhere else to go.
+
+### When something's down
+
+- **One failure used to take the rest with it.** An error in one format stopped every format after
+  it, and the note that says what happened never got written. Each format stands alone now, and so
+  does each step: names, win rates and the page are worked out from what's on file.
+- **MTGO falls back to MTGGoldfish, and it works now.** The old fallback saved decks with no cards
+  and dates the tool couldn't read, and threw away every event over 45 days old. One league saved
+  that way stopped every MTGO update after it. If you have any, the next update cleans them up.
+- **melee.gg gets three tries at its search.** If that's no good, it reads events it already knew
+  about and hadn't got to.
+- **The card list can come from MTGJSON** for a day when Scryfall doesn't answer.
+- **A scheduled run waits for a connection,** up to 30 minutes, and goes back to a site that failed
+  half an hour later. A step that hangs is stopped after three hours.
+- **A source that worked in the last three days is a warning,** not a failure. After that it's a
+  failure.
+- mtgtop8 shows up in the freshness list, beside the others.
+
+### One of each
+
+- **Ten scripts each read `mtg_config.json` their own way,** and half of them ignored the copy in a
+  format's folder. One reader does it now.
+- **`archive-era --format` archives that format.** It moved Standard's MTGO files whatever you
+  asked for.
+- MTGO's three routes share one writer, and the columns of melee's files are listed once.
+- About 20 functions and constants that nothing called are gone.
+
 ## 4.3.0 - 2026-12-27
 
 This was a set of scrapers for Claude to read. Now it's a web app you run from the page. Add a

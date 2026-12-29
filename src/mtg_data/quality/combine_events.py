@@ -75,7 +75,7 @@ import sys
 from datetime import datetime
 
 from mtg_data.core import store
-from mtg_data.core.paths import CONFIG_DIR, ROOT_DIR, resolve_data_dir
+from mtg_data.core.paths import ROOT_DIR, load_config, resolve_data_dir
 
 # Verdicts that take an event out of the pool. Everything else is kept:
 # "ok" passes both tests, "unverified" has too few cached decklists to judge
@@ -396,69 +396,6 @@ def rebuild_all(data_dir, fmt, verdicts=None, dry_run=False, quiet=False,
     return out
 
 
-def load_pool(data_dir, fmt, kind, refresh=True, resolve_names=False):
-    """
-    The validated pool for one kind, as rows. Returns (rows, summary).
-
-    `resolve_names=True` also runs the pairing rows through
-    `deck_labels.resolve_pairing_decks`, so a consumer gets names in the
-    classifier's vocabulary rather than whatever the organizer typed. The
-    resolver's counts land on `summary["label_stats"]`, and callers are
-    expected to print them: a matrix built mostly on organizer text should say
-    so.
-
-    Every consumer should read the pool through here rather than globbing the
-    per-event files itself. Globbing skips the seat filter, so a mixed-format
-    event's cross-format pairings reach the win-rate math even after the
-    validator has ruled on them — a match between a Standard player and a
-    Modern player in a team event never happened as a Standard match.
-
-    `refresh=True` rebuilds first, so the pool is never staler than the files
-    on disk. That is cheap (a few hundred KB) and it removes the class of bug
-    where a consumer reports numbers from whatever the last script left behind.
-    """
-    summary = rebuild(data_dir, fmt, kind, quiet=True) if refresh else None
-    path = combined_path(data_dir, fmt, kind)
-    try:
-        with open(path, newline="", encoding="utf-8") as f:
-            rows = list(csv.DictReader(f))
-    except OSError as e:
-        raise SystemExit(f"Could not read the {kind} pool at {path}: {e}") from e
-    if summary is not None:
-        # What the caller actually got. After a refusal that's the file already
-        # on disk, which is a different pool from the one the rebuild would
-        # have written, and a consumer printing the wrong one is the whole
-        # class of bug this module exists to close.
-        summary["loaded_rows"] = len(rows)
-
-    if resolve_names and kind == "pairings":
-        from mtg_data.classify import deck_labels  # local: keeps the pool loader importable on its own
-        rows, label_stats = deck_labels.resolve_pairing_decks(rows, data_dir=data_dir)
-        if summary is not None:
-            summary["label_stats"] = label_stats
-    return rows, summary
-
-
-def describe_pool(summary):
-    """One line a consumer can print so a reader knows what the pool was."""
-    if not summary:
-        return ""
-    loaded = summary.get("loaded_rows", summary["rows"])
-    bits = [f"{loaded} rows from {summary['events_kept']} events"]
-    if summary["refused"]:
-        bits = [f"{loaded} rows from the existing file — REBUILD REFUSED, so this "
-                f"is not the {summary['rows']} rows the per-event files hold"]
-    if summary["dropped_by_verdict"]:
-        bits.append(f"{len(summary['dropped_by_verdict'])} event(s) quarantined")
-    if summary["rows_seat_trimmed"]:
-        bits.append(f"{summary['rows_seat_trimmed']} row(s) seat-trimmed")
-    if summary["unjudged_events"]:
-        bits.append(f"{len(summary['unjudged_events'])} event(s) unjudged")
-    if summary["unreadable_files"]:
-        bits.append(f"{len(summary['unreadable_files'])} file(s) UNREADABLE")
-    return "; ".join(bits)
-
-
 def write_coverage(data_dir, fmt, summaries):
     """
     Say in a file which events are in the pool and which aren't.
@@ -512,13 +449,7 @@ def main():
                         "Accepts a pool missing those events.")
     args = p.parse_args()
 
-    fmt = args.format
-    if not fmt:
-        try:
-            with open(os.path.join(CONFIG_DIR, "mtg_config.json"), encoding="utf-8") as f:
-                fmt = json.load(f).get("format", "Standard")
-        except (OSError, ValueError):
-            fmt = "Standard"
+    fmt = args.format or load_config()["format"]
 
     data_dir = resolve_data_dir(fmt, ROOT_DIR)
 

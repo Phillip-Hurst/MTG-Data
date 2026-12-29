@@ -32,6 +32,7 @@ import sys
 import time
 from datetime import datetime
 
+from mtg_data.core import events as event_index
 from mtg_data.core import store
 from mtg_data.core.paths import resolve_data_dir, resolve_output_dir
 from mtg_data.ingest.build_mtgtop8_baseline import (
@@ -44,6 +45,7 @@ from mtg_data.ingest.build_mtgtop8_baseline import (
 )
 from mtg_data.ingest.run_notes import append_run_note
 
+SOURCE = "mtgtop8"  # what scrape_status.json calls it
 EVENT_ROW_RE = re.compile(
     r'href=event\?e=(\d+)&(?:amp;)?f=(\w+)>([^<]+)</a>.*?class=S12>([\d/]+)<', re.S)
 DECK_ROW_RE = re.compile(
@@ -123,8 +125,11 @@ def main():
     meta = args.meta or FORMAT_META.get(args.format)
     slug = slugify(args.format)
 
+    data_dir = resolve_data_dir(args.format)
     src, events = list_events(code, meta)
     print(f"{args.format}: {len(events)} event(s) listed at {src}")
+    if not events:
+        event_index.note_status(data_dir, SOURCE, False, "it listed no events: it's down, or its layout has changed", 0)
     if args.since:
         events = [e for e in events if e["date"] >= args.since]
         print(f"  {len(events)} on or after {args.since}")
@@ -134,7 +139,6 @@ def main():
     if not events:
         sys.exit("mtgtop8 listed nothing. It's down, or its layout has changed. Nothing written.")
 
-    data_dir = resolve_data_dir(args.format)
     store_path = os.path.join(data_dir, f"mtgtop8_{slug}_events.json")
     known = {e["e_id"]: e for e in store.read(store_path, [])}
 
@@ -148,12 +152,13 @@ def main():
             print(f"  {len(events) - len(new)} already on file")
         if not new:
             print("Nothing new.")
+            event_index.note_status(data_dir, SOURCE, True, f"nothing new, {len(known)} event(s) on file", 0)
             return 0
         events = new
     if args.max_events:
         events = events[: args.max_events]
 
-    n_decks = n_lists = 0
+    n_decks = n_lists = n_short = 0
     listed, events = events, []
     for ev in listed:
         ev_url = f"{BASE}/event?e={ev['e_id']}&f={code}"
@@ -173,6 +178,7 @@ def main():
                 parsed = parse_decklist(txt or "", keep_commanders=code in COMMANDER_CODES)
                 if not parsed["mainboard"]:  # nothing came, or a page that says it's busy
                     d.update({k: v for k, v in had.get(d["d_id"], {}).items() if k not in d})
+                    n_short += not d.get("mainboard")
                     continue
                 d.update(parsed)  # mainboard, and the sideboard or the commanders
                 n_lists += 1
@@ -214,6 +220,11 @@ def main():
                    "decks again here; the JSON merges by event id."),
             fmt=args.format, run_date=datetime.now(), events=events, decks=seen)
 
+    gap = f"{n_short} list(s) on mtgtop8 wouldn't load" if n_short else None  # the next run asks for them again
+    what = f"{len(events)} new event(s), {len(merged)} on file"
+    if not n_decks:
+        what = f"none of {len(listed)} event page(s) gave a deck"
+    event_index.note_status(data_dir, SOURCE, bool(n_decks), what, len(events), gap=gap)
     print(f"\nDone. {len(events)} event(s), {n_decks} deck(s), {n_lists} list(s) this run; "
           f"{len(merged)} event(s) on file.")
     print(f"  {store_path}\n  {csv_path}")

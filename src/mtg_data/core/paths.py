@@ -161,6 +161,21 @@ def config_path(name, *search_first):
     return os.path.join(CONFIG_DIR, name)
 
 
+def load_config(data_dir=None):
+    """mtg_config.json: the format's own copy in its data folder, else the working directory's, else the shipped one.
+
+    Until 4.4.0 ten commands each read this file their own way. Half never looked in the data folder, so a format's own
+    weeks_window reached the scraper and not the validator that judged what it scraped."""
+    out = {"format": "Standard", "weeks_window": 8}
+    path = config_path("mtg_config.json", data_dir, os.getcwd())
+    try:
+        with open(path, encoding="utf-8") as f:
+            out.update({k: v for k, v in json.load(f).items() if not k.startswith("_")})
+    except (OSError, ValueError, AttributeError) as e:
+        print(f"  ! couldn't read {path} ({e}); using {out}")
+    return out
+
+
 def subprocess_env(env=None):
     """A copy of `env` with src/ on PYTHONPATH, for `python -m mtg_data ...`."""
     env = dict(os.environ if env is None else env)

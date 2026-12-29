@@ -227,13 +227,3 @@ def signature_cards(labelled_decks, min_share=0.60, max_elsewhere=0.10,
         if sigs:
             out[arch] = [c for _, c in sigs[:8]]
     return out
-
-
-def explain(verdict, width=3):
-    """One line per top candidate, for a review note or a console dump."""
-    lines = []
-    for c in verdict.candidates[:width]:
-        sig = f"  sig:{','.join(c.signatures)}" if c.signatures else ""
-        lines.append(f"    {c.archetype:36} {c.matched:2d} slots  "
-                     f"cov {c.coverage:.2f}  con {c.containment:.2f}{sig}")
-    return "\n".join(lines)

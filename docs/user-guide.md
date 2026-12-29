@@ -136,6 +136,17 @@ python mtg.py refresh --format Standard     # or just one
 
 It ends with what worked and what didn't, and writes the same thing to `[C] Data Refresh.md` in your notes. Exit code 0 means everything came, 1 that a step failed, and 2 that it ran and something's missing.
 
+**When a site's down**, each source has somewhere else to go:
+
+| Source | If it doesn't answer |
+|---|---|
+| mtgo.com | The same site in a browser, then MTGGoldfish. Its copies have no records or bracket, and MTGO's own replaces them once it's back |
+| melee.gg | It searches again after 20 and 90 seconds. Then it reads the events an earlier search listed and didn't get to. New events wait for the search |
+| mtgtop8 | Each page is asked for three times. There's no second site for these |
+| Scryfall | MTGJSON's card file, if the simulator has downloaded it lately, until Scryfall answers the next day |
+
+The steps after a source that failed still run on what's on file. If that source last worked within three days, the run exits 2 and says so. Longer than that and it exits 1. A format that breaks doesn't stop the others, and a step that hangs is stopped after three hours.
+
 To run the fetchers alone, open a format's folder and use its scrape script:
 
 ```
@@ -155,7 +166,7 @@ python mtg.py melee-scraper 471980
 
 Their draft rounds are recognised and left out.
 
-**Unattended, on Windows**: `scripts\run_scheduled.ps1` is the version for Task Scheduler. It finds Python, keeps a log, and runs `refresh`: the format you give it first, then the others in the workspace. Only one refresh runs at a time. If you've pressed Update when the schedule comes round, the scheduled one says so and stops.
+**Unattended, on Windows**: `scripts\run_scheduled.ps1` is the version for Task Scheduler. It finds Python, keeps a log, and runs `refresh`: the format you give it first, then the others in the workspace. It waits up to 30 minutes for a connection, for a PC that's just woken up. If a site didn't answer, it goes back to that site 30 minutes after the rest is done. Only one refresh runs at a time. If you've pressed Update when the schedule comes round, the scheduled one says so and stops.
 
 Under the hood the script sets three environment variables and calls the fetchers:
 

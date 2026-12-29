@@ -41,7 +41,7 @@ import sys
 from datetime import date
 
 from mtg_data.core import store
-from mtg_data.core.paths import CONFIG_DIR, ROOT_DIR, resolve_data_dir, resolve_output_dir
+from mtg_data.core.paths import ROOT_DIR, load_config, resolve_data_dir, resolve_output_dir
 
 OVERRIDES_NAME = "archetype_overrides.json"
 RESOLVED_DIRNAME = "Mislabel Review Resolved"
@@ -59,22 +59,6 @@ CARD_MATCH_RE = re.compile(r"^Card match\s*:\s*\*\*(?P<arch>[^*]+)\*\*", re.MULT
 DECISION_RE = re.compile(r"^Decision:[ \t]*(?P<decision>.*?)[ \t]*$", re.MULTILINE)  # a blank one must stay blank
 
 SKIP_WORDS = {"", "skip", "tbd", "?", "unsure", "n/a", "-", "todo"}
-
-
-def _find_config(name):
-    for d in (os.getcwd(), CONFIG_DIR):
-        cand = os.path.join(d, name)
-        if os.path.isfile(cand):
-            return cand
-    return os.path.join(CONFIG_DIR, name)
-
-
-def load_config():
-    try:
-        with open(_find_config("mtg_config.json"), encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
 
 
 def overrides_path(data_dir):

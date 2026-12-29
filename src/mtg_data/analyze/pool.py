@@ -50,7 +50,6 @@ WHOLE = 0.9  # an MTGO event with at least this share of its players' lists up i
 # An event's level, by its name first and then its size.
 PRO = re.compile(r"world championship|pro tour|arena championship|players tour", re.I)
 MAJOR = re.compile(r"spotlight|regional championship(?! qualif)|nationals?\b|\bopen\b|grand prix|聚光灯|european championship", re.I)  # fmt: skip
-LEVELS = {"pro": "Pro", "major": "Major", "event": "Local and qualifier", "mtgo": "MTGO"}
 PAPER_NEEDS = ("event_quarantine_{fmt}.json", "melee_events_{fmt}.json", "archetype_refs.json", "archetype_overrides.json",
                "melee_deck_cache.json")  # fmt: skip
 SOURCES = ("all", "paper", "top", "mtgo")  # what a reader can ask for; top: pro and major paper events

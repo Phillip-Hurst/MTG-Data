@@ -4355,8 +4355,6 @@ class Game(
                 continue
             if rm.get("color") and rm["color"] not in bc["colors"]:
                 continue
-            if "Shadow" in b["kw"] and False:
-                continue
             cands.append(b)
         if rm["kind"] == "edict":
 

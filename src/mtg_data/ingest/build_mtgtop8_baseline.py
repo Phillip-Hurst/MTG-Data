@@ -106,15 +106,21 @@ USER_AGENT = (
 )
 
 
-def fetch(url, timeout=20):
-    """GET a URL, return decoded text or None. mtgtop8 says ISO-8859-1 and serves Windows-1252."""
+def fetch(url, timeout=20, waits=(2, 8)):
+    """GET a URL, return decoded text or None. mtgtop8 says ISO-8859-1 and serves Windows-1252.
+    waits: seconds before each further go. Until 4.4.0 it was asked once, and one dropped connection lost the event."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read()
-    except Exception as e:
-        print(f"  fetch failed: {url}\n    {e}")
-        return None
+    for wait in (*waits, None):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read()
+            break
+        except Exception as e:
+            gone = getattr(e, "code", None) in (400, 404, 410)
+            if wait is None or gone:
+                print(f"  fetch failed: {url}\n    {e}")
+                return None
+            time.sleep(wait)
     for enc in ("utf-8", "cp1252", "iso-8859-1"):
         try:
             return raw.decode(enc)

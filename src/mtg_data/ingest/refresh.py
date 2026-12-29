@@ -15,6 +15,15 @@ two weeks of MTGO, which is enough to open its page on. The usual steps follow.
 A paused format is skipped unless it's named. While one refresh is going, a second one says so and stops: two of them write
 the same files. How far it has got is in refresh_run.json beside the data (ingest/run_state.py), and Matchup Lab shows it.
 
+What it does when something doesn't come, so one bad night doesn't cost a day:
+
+    no connection yet     a scheduled run waits up to half an hour for one: a PC woken for it can start before its network has
+    a source is down      its own fallbacks first (fetch-mtgo and fetch-melee say theirs), then the later steps carry on with
+                          what's on file. It counts as a failure once the source hasn't answered for STANDS days
+    a scheduled run       goes back to whatever failed half an hour after the rest is done
+    a step hangs          it's stopped after STEP_LIMIT
+    a step breaks         the other steps and the other formats still run, and the note is still written
+
 Exit codes: 0 everything came. 1 a step failed that the numbers rest on. 2 it ran, and something is missing or needs a look.
 The result is also written to "[C] Data Refresh.md" in the first format's notes folder: every scheduled run from 26 November
 to 21 December 2026 failed, and said so only in a log.
@@ -30,6 +39,9 @@ import os
 import re
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 from typing import NamedTuple
 
 from mtg_data.core import events as event_index
@@ -38,6 +50,7 @@ from mtg_data.core.paths import (
     ROOT_DIR,
     find_workspace,
     format_configured,
+    mtgo_files,
     resolve_data_dir,
     resolve_output_dir,
     subprocess_env,
@@ -45,6 +58,12 @@ from mtg_data.core.paths import (
 from mtg_data.ingest import run_state
 
 NOTE = "[C] Data Refresh.md"
+PROBES = ("https://www.mtgo.com", "https://mtgtop8.com", "https://melee.gg")  # any of them answering anything is a connection
+STEP_LIMIT = 3 * 3600  # seconds. Above fetch-melee's own limit on its scraper, so that one goes first and tidies up
+LATE_WAIT = 30 * 60  # seconds before a scheduled run's second go at what failed
+STANDS = 3  # days a source can be down before the numbers resting on it are called failed and not just older
+SOURCE = {"fetch-melee": "melee.gg", "fetch-mtgo": "mtgo.com", "fetch-mtgo-json": "mtgo.com", "fetch-mtgtop8-events": "mtgtop8",
+          "fetch-named-lists": "mtgtop8 names", "build-card-pool": "", "build-mtgtop8-baseline": "", "check-dc-banlist": ""}  # fmt: skip
 
 
 class Step(NamedTuple):
@@ -166,16 +185,63 @@ def tracked():
 
 def run(argv, env):
     exe = browser_python() if argv[0] in ("fetch-melee", "fetch-mtgo") else None  # mtgo.com's a browser only when it's stuck
-    return subprocess.run([exe or workspace.console_python(), "-u", "-m", "mtg_data", *argv], cwd=ROOT_DIR, env=env).returncode
+    try:
+        return subprocess.run([exe or workspace.console_python(), "-u", "-m", "mtg_data", *argv], cwd=ROOT_DIR, env=env, timeout=STEP_LIMIT).returncode
+    except subprocess.TimeoutExpired:
+        print(f"{argv[0]} was still going after {STEP_LIMIT // 3600} hours, so it was stopped.", flush=True)
+        return 124
 
 
-def one_format(fmt, dry_run=False, runner=run, first=False, watch=None):
+def online(tries=1, wait=60, watch=None, pause=time.sleep):
+    """Does anything answer? An error page is an answer: this is about the connection, not the sites."""
+    for i in range(tries):
+        for url in PROBES:
+            try:
+                urllib.request.urlopen(urllib.request.Request(url, method="HEAD", headers={"User-Agent": "Mozilla/5.0"}), timeout=10).close()
+                return True
+            except urllib.error.HTTPError:
+                return True
+            except (OSError, ValueError):
+                continue
+        if i < tries - 1 and not (watch and watch.stopping()):
+            print(f"No connection yet: asking again in {wait} s ({i + 1} of {tries})", flush=True)
+            pause(wait)
+    return False
+
+
+def _carries_on(cmd, fmt, data, env, runner, began):
+    """A fetch failed. Can the steps after it work from what's on file? For melee.gg that takes events judged since the step
+    began: a new set or a ban changes which ones count, and fetch-melee does that itself unless it broke."""
+    if cmd == "fetch-mtgo":
+        return any(map(os.path.exists, mtgo_files(data, fmt)[:2]))
+    if cmd != "fetch-melee" or not glob.glob(os.path.join(data, f"melee_{fmt.lower()}_*_pairings*.csv")):
+        return False
+    report = os.path.join(data, f"event_quarantine_{fmt.lower()}.json")
+    if os.path.exists(report) and os.path.getmtime(report) >= began:
+        return True
+    print(f"--- {fmt}: validate-events, for the events on file ---", flush=True)
+    try:
+        return runner(["validate-events", "--format", fmt], env) in (0, 2)
+    except OSError:
+        return False
+
+
+def _last_good(data, cmd, now=None):
+    """The day this step's source last answered, if that's recent enough for the numbers to stand on, or None."""
+    good = (event_index.load_status(data).get(SOURCE.get(cmd) or "") or {}).get("last_ok") or ""
+    try:
+        return good[:10] if (now or dt.datetime.now()) - dt.datetime.fromisoformat(good) < dt.timedelta(days=STANDS) else None
+    except ValueError:
+        return None
+
+
+def one_format(fmt, dry_run=False, runner=run, first=False, watch=None, *, again=None):
     """[(step, state, text)] with state ok, look, ask, failed or skipped. first: fill it from nothing. watch: a run_state.Run
-    to tell how it's going."""
+    to tell how it's going. again: the fetches to have a second go at. The others came the first time, and aren't repeated."""
     data, notes = folders(fmt)
     watch = watch or run_state.Silent()
     env = subprocess_env(dict(os.environ, MTG_DATA_DIR=data, MTG_OUTPUT_DIR=notes, MTG_FORMAT=fmt, PYTHONUTF8="1"))
-    out, worked = [], set()
+    out, worked, on_file = [], set(), set()
     for s in todo(fmt, notes, first):
         argv = [s.cmd, *([] if s.cmd in NO_FORMAT_FLAG else ["--format", fmt]), *s.args]
         if dry_run:
@@ -185,6 +251,9 @@ def one_format(fmt, dry_run=False, runner=run, first=False, watch=None):
             out.append((s.cmd, "skipped", "stopped before it"))
             watch.end(fmt, s.cmd, "skipped", "stopped before it")
             continue
+        if again is not None and s.cmd in SOURCE and s.cmd not in again:
+            worked.add(s.cmd)
+            continue
         source = event_index.load_status(data).get(s.gap) or {}
         if s.gap and source.get("ok") and not source.get("gap"):
             watch.end(fmt, s.cmd, "unneeded")
@@ -192,7 +261,7 @@ def one_format(fmt, dry_run=False, runner=run, first=False, watch=None):
         if s.cmd == "validate-events" and not glob.glob(os.path.join(data, f"melee_{fmt.lower()}_*_pairings*.csv")):
             watch.end(fmt, s.cmd, "unneeded")  # a format with no paper events on file has none to judge
             continue
-        unmet = [n for n in s.needs if n not in worked]
+        unmet = [n for n in s.needs if n not in worked | on_file]
         if unmet:
             print(f"--- {fmt}: {s.cmd} skipped, because {', '.join(unmet)} failed ---", flush=True)
             out.append((s.cmd, "skipped", f"{', '.join(unmet)} failed"))
@@ -200,7 +269,12 @@ def one_format(fmt, dry_run=False, runner=run, first=False, watch=None):
             continue
         print(f"\n--- {fmt}: {' '.join(argv)} ---", flush=True)
         watch.begin(fmt, s.cmd)
-        code = runner(argv, env)
+        began, why = time.time(), ""
+        try:
+            code = runner(argv, env)
+        except OSError as e:
+            code, why = 1, f"it couldn't be run: {e}"
+        why = why or f"exit code {code}"
         if s.gap:  # a second go: it can put the first one right, and has nothing to add to it
             if code not in s.fine:
                 watch.end(fmt, s.cmd, "look", "no better the second time")
@@ -215,10 +289,17 @@ def one_format(fmt, dry_run=False, runner=run, first=False, watch=None):
             worked.add(s.cmd)
             out.append((s.cmd, "look", f"exit code {code}: it found something to read above"))
         else:
-            out.append((s.cmd, "look" if s.soft else "failed", f"exit code {code}"))
+            good = _last_good(data, s.cmd)
+            if not s.soft and _carries_on(s.cmd, fmt, data, env, runner, int(began)):
+                on_file.add(s.cmd)
+                why += ". The steps after it used what's on file" + (f", which was up to date on {good}" if good else "")
+            out.append((s.cmd, "look" if s.soft or good and s.cmd in on_file else "failed", why))
         watch.end(fmt, *out[-1])
     if not dry_run:
-        out += [("names", "ask", q) for q in questions(fmt, data)]
+        try:
+            out += [("names", "ask", q) for q in questions(fmt, data)]
+        except (Exception, SystemExit) as e:  # Unreadable is a SystemExit. The page reads the same files, so it's worth saying
+            out.append(("format page", "failed", f"it can't be put together: {type(e).__name__}: {e}"))
         if not can_browse() and any(s.cmd == "validate-events" for s in steps(fmt, notes) if s):
             out.append(("melee.gg", "look", "not read: no Python on this PC has Playwright, so paper events are as old as the last run on one that has it"))
         for source, st in sorted(event_index.load_status(data).items()):
@@ -246,6 +327,42 @@ def summary(results):
         lines.append(f"{fmt}: {sum(state == 'ok' for _s, state, _t in rows)} step(s) worked" + ("." if not bad else ", and:"))
         lines += [f"  {state:<8}{s}: {text}" for s, state, text in bad]
     return code, lines
+
+
+def failed_fetches(rows):
+    """The fetches among a format's results that are worth asking again."""
+    return {cmd for cmd, state, text in rows if cmd in SOURCE and state in ("failed", "look") and not text.endswith("read above")}
+
+
+def second_go(results, watch, first, runner=None, pause=time.sleep):
+    """Go back to what failed, once the rest is done and some time has passed: these sites come and go by the hour. Returns the
+    results with the second go's in place of the first's."""
+    late = {f: got for f, rows in results.items() if (got := failed_fetches(rows))}
+    if not late:
+        return results
+    print(f"\nGoing back in {LATE_WAIT // 60} minutes to: " + "; ".join(f"{f}: {', '.join(sorted(c))}" for f, c in late.items()), flush=True)
+    for _ in range(LATE_WAIT // 10):
+        if watch.stopping():
+            return results
+        pause(10)
+    if not online():
+        return results
+    out = dict(results)
+    for fmt, cmds in late.items():
+        watch.more([(fmt, s.cmd) for s in todo(fmt, folders(fmt)[1], first[fmt]) if s.cmd not in SOURCE or s.cmd in cmds])
+        rows = safely(fmt, watch, first[fmt], again=cmds, **({"runner": runner} if runner else {}))
+        out[fmt] = [r for r in results[fmt] if r[0] in SOURCE and r[0] not in cmds] + rows
+    return out
+
+
+def safely(fmt, watch, first, **kw):
+    """one_format, with whatever breaks in it kept to this format. Until 4.4.0 one format's trouble ended the whole run, with
+    nothing in the note."""
+    try:
+        return one_format(fmt, first=first, watch=watch, **kw)
+    except (Exception, SystemExit) as e:
+        print(f"--- {fmt} stopped: {type(e).__name__}: {e} ---", flush=True)
+        return [("refresh", "failed", f"it stopped on an error: {type(e).__name__}: {e}")]
 
 
 def write_note(folder, code, lines, now=None):
@@ -288,19 +405,29 @@ def main(argv=None):
             return 2
         watch = run_state.Run([(f, s.cmd) for f in fmts for s in todo(f, folders(f)[1], first[f])], by=os.environ.get("MTG_RUN_BY") or "hand",
                               run_id=os.environ.get("MTG_RUN_ID"), log=os.environ.get("MTG_RUN_LOG"))  # fmt: skip
-    try:
-        results = {f: one_format(f, args.dry_run, first=first[f], watch=watch) for f in fmts}
-    except BaseException as e:
-        if watch:
-            watch.finish(1, [f"It stopped on an error: {type(e).__name__}: {e}"])
-        raise
     if args.dry_run:
+        for f in fmts:
+            one_format(f, True, first=first[f])
         return 0
+    scheduled = os.environ.get("MTG_RUN_BY") == "schedule"
+    try:
+        if online(tries=30 if scheduled else 2, wait=60 if scheduled else 5, watch=watch):
+            results = {f: safely(f, watch, first[f]) for f in fmts}
+            if scheduled:
+                results = second_go(results, watch, first)
+        else:
+            results = {f: [("connection", "failed", "this PC had none, so nothing was asked for. What's on file is as it was")] for f in fmts}
+    except BaseException as e:  # somebody stopped it
+        watch.finish(1, [f"It stopped on an error: {type(e).__name__}: {e}"])
+        raise
     code, lines = summary(results)
     watch.finish(code, lines)
     print("\n" + "=" * 60)
     print("\n".join(lines))
-    print(f"Note: {write_note(folders(fmts[0])[1], code, lines)}")
+    try:
+        print(f"Note: {write_note(folders(fmts[0])[1], code, lines)}")
+    except OSError as e:
+        print(f"The note couldn't be written: {e}")
     return code
 
 

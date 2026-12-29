@@ -26,7 +26,6 @@ SNAPSHOT_HEADS = ("Headline", "Tier list", "Most-played decks", "Biggest matchup
 WEEKLY = re.compile(r"\d{4}-\d\d-\d\d \(")
 LOGS = re.compile(r"(\[C\] (Data Refresh|Standings-Only Events|Unnamed Shells .*)|melee_win_rate_tracker|mtgo_\w*deck_log|mtgtop8_[\w-]+_event_log)\.md")
 MOST = 2**20  # bytes. A note is a few kilobytes
-KINDS = ("deck", "review", "profile", "snapshot", "report", "other", "log")
 
 
 class NotDone(ValueError):

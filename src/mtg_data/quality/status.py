@@ -11,6 +11,7 @@ import datetime as dt
 import glob
 import json
 import os
+import re
 import sys
 
 from mtg_data import __version__
@@ -105,7 +106,7 @@ def one_format(fmt, data_dir, today=None):
     else:
         out.append(("ok", "No paper results scraped yet" + ("" if online else ", so shares and lists only")))
     lists = [ev.get("date") for p in glob.glob(os.path.join(data_dir, "mtgo_*latest.json")) + glob.glob(os.path.join(data_dir, "mtgtop8_*_events.json"))
-             for ev in (_json(p) or []) if ev.get("date")]  # fmt: skip
+             for ev in (_json(p) or []) if re.fullmatch(r"\d{4}-\d\d-\d\d", ev.get("date") or "")]  # fmt: skip
     if lists:
         old = _age(max(lists), today)
         out.append(("stale" if old > STALE_DAYS else "ok", f"Published lists: {len(lists)} events, newest {max(lists)}"

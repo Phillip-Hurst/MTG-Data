@@ -69,7 +69,7 @@ from datetime import datetime
 from mtg_data.core import cardnames, store
 from mtg_data.core import era as mtg_era
 from mtg_data.core import events as event_index
-from mtg_data.core.paths import CONFIG_DIR, ROOT_DIR, resolve_data_dir
+from mtg_data.core.paths import ROOT_DIR, load_config, resolve_data_dir
 from mtg_data.ingest import build_card_pool
 from mtg_data.quality import combine_events
 
@@ -127,22 +127,6 @@ VARIANT_EVENT_RE = re.compile(
     r"\bbudget\b|\bblock\b|\bpandemonium\b|\bpre-?release\b",
     re.IGNORECASE,
 )
-
-
-def _find_config(name):
-    for d in (os.getcwd(), CONFIG_DIR):
-        cand = os.path.join(d, name)
-        if os.path.isfile(cand):
-            return cand
-    return os.path.join(CONFIG_DIR, name)
-
-
-def load_config():
-    try:
-        with open(_find_config("mtg_config.json"), encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
 
 
 def load_deck_cache(data_dir):
@@ -357,10 +341,6 @@ def read_csv(path):
         return []
 
 
-def combined_path(data_dir, fmt, kind):
-    return os.path.join(data_dir, f"melee_{fmt.lower()}_all_{kind}.csv")
-
-
 def discover_events(data_dir, fmt):
     """
     tournament_id -> list of pairing rows, from every source on disk.
@@ -385,7 +365,7 @@ def discover_events(data_dir, fmt):
             if tid:
                 events.setdefault(tid, []).append(r)
 
-    absorb(read_csv(combined_path(data_dir, fmt, "pairings")))
+    absorb(read_csv(combine_events.combined_path(data_dir, fmt, "pairings")))
 
     for path in sorted(glob.glob(os.path.join(data_dir, "melee_*.csv"))):
         base = os.path.basename(path)
@@ -786,6 +766,8 @@ def main():
     config = load_config()
     fmt = (args.format or config.get("format", "Standard")).strip()
     data_dir = resolve_data_dir(fmt, ROOT_DIR)
+    mtg_era.DATA_DIR = data_dir  # the sets and the window this format's own folder knows of
+    config = load_config(data_dir)
 
     era = mtg_era.resolve_era(fmt=fmt, weeks_window=config.get("weeks_window", 8),
                               since_override=args.since)

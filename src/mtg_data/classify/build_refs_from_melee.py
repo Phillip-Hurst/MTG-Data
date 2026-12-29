@@ -56,9 +56,6 @@ _PROJECT_DIR = default_output_dir()
 REFS_FILE    = os.path.join(DATA_DIR, "archetype_refs.json")
 CACHE_FILE   = os.path.join(DATA_DIR, "melee_deck_cache.json")
 
-# Default thresholds — match classify_decks.py
-CONFIDENT_SLOTS  = 45
-UNCERTAIN_SLOTS  = 30
 MIN_DECKS_FOR_REF = 3   # fewer than this and we can't reliably build a ref
 
 
@@ -443,27 +440,6 @@ def build_refs_from_cache(cache, min_decks, fmt="Standard", current=(), era_star
 
 
 # ─── Mislabel detection ────────────────────────────────────────────────────────
-
-def match_score(deck_main, ref_main):
-    return sum(min(deck_main.get(c, 0), n) for c, n in ref_main.items())
-
-
-def ref_total(ref_main):
-    return sum(ref_main.values()) or 60
-
-
-def best_match(deck_main, refs):
-    """
-    Return (best_arch, best_score, best_coverage) across all refs.
-
-    Delegates to classifier so melee and MTGO agree. They used to carry two
-    copies of this logic and drifted: one selected on raw slots, the other on
-    ratio, so the same deck could be "Izzet Spellementals" in one script and
-    "Izzet Elementals" in the other.
-    """
-    v = classifier.classify(deck_main, refs)
-    return v.archetype, v.matched, v.coverage
-
 
 def detect_mislabels(cache, refs):
     """

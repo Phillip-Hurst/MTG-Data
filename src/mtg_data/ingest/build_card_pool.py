@@ -31,7 +31,8 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-from mtg_data.core.paths import CONFIG_DIR, ROOT_DIR, resolve_data_dir
+from mtg_data.core import store
+from mtg_data.core.paths import ROOT_DIR, load_config, resolve_data_dir
 
 SCRYFALL_SEARCH = "https://api.scryfall.com/cards/search"
 SCRYFALL_SETS = "https://api.scryfall.com/sets"
@@ -39,22 +40,6 @@ SCRYFALL_SETS = "https://api.scryfall.com/sets"
 SET_MIN_CARDS = 60
 USER_AGENT = "mtg-tournament-analysis/1.6 (github.com/Phillip-Hurst/MTG-Data)"
 REQUEST_GAP_S = 0.55  # Scryfall allows two searches a second and locks an address out for 30 seconds past that
-
-
-def _find_config(name):
-    for d in (os.getcwd(), CONFIG_DIR):
-        cand = os.path.join(d, name)
-        if os.path.isfile(cand):
-            return cand
-    return os.path.join(CONFIG_DIR, name)
-
-
-def load_config():
-    try:
-        with open(_find_config("mtg_config.json"), encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
 
 
 # Scryfall's legality key where it isn't just the lower-cased format name.
@@ -190,6 +175,36 @@ def fetch_pool(fmt):
     return sorted(names), attrs
 
 
+def pool_from_mtgjson(fmt, data_dir):
+    """(names, attrs) as fetch_pool gives them, from the card file the simulator keeps (sim/cardpool.py). For a day
+    Scryfall won't answer: a pool that's missing a new set's cards fails every deck that plays them.
+
+    That file has no rarity and no newest set, so those carry over from the pool on file. A new card has neither."""
+    from mtg_data.sim import cardpool
+
+    atomic = cardpool.load_atomic(data_dir)
+    age = time.time() - os.path.getmtime(os.path.join(data_dir, cardpool.CACHE_NAME))
+    if age > cardpool.MAX_AGE_DAYS * 86400:
+        raise OSError("MTGJSON didn't answer either, and its copy on file is old")
+    before, key, attrs = load_attributes(fmt, data_dir), scryfall_key(fmt), {}
+    for name, faces in atomic.items():
+        front = faces[0]
+        if (front.get("legalities") or {}).get(key) not in ("Legal", "Restricted"):
+            continue
+        for n in [name, *(name.split(" // ") if " // " in name else ())]:
+            n = n.strip().lower()
+            had = before.get(n) or {}
+            attrs.setdefault(n, {
+                "cmc": front.get("manaValue"),
+                "colors": sorted(front.get("colors") or []),
+                "color_identity": sorted(front.get("colorIdentity") or []),
+                "type_line": front.get("type") or "",
+                "rare": bool(had.get("rare")),
+                "set": had.get("set") or "",
+            })
+    return sorted(attrs), attrs
+
+
 def released_sets(attrs, fmt, today=None):
     """[{name, code, release_date}] for the main sets that are out and in this pool, oldest first.
 
@@ -216,7 +231,10 @@ def is_stale(path, max_age_days):
         return False
     try:
         with open(path, encoding="utf-8") as f:
-            fetched = json.load(f).get("fetched", "")
+            pool = json.load(f)
+        fetched = pool.get("fetched", "")
+        if pool.get("standby"):  # Scryfall's is fuller: ask for it again tomorrow
+            max_age_days = min(max_age_days, 1)
         age = (datetime.now(timezone.utc) - datetime.fromisoformat(fetched)).days
     except (OSError, ValueError, TypeError):
         return True
@@ -231,13 +249,24 @@ def build(fmt, data_dir, max_age_days=14, quiet=False):
         return path
     if not quiet:
         print(f"Fetching the {fmt} card pool from Scryfall...")
-    names, attrs = fetch_pool(fmt)
+    standby = False
+    try:
+        names, attrs = fetch_pool(fmt)
+    except (OSError, ValueError) as e:
+        print(f"  ! Scryfall didn't answer ({e}). Trying MTGJSON.")
+        try:
+            names, attrs = pool_from_mtgjson(fmt, data_dir)
+        except (OSError, ValueError, KeyError, RuntimeError) as also:
+            print(f"  ! {also}")
+            raise e from also
+        standby = True
     if len(names) < 100:
         raise SystemExit(f"Only {len(names)} cards came back for {fmt}. Refusing to write a pool that small.")
     payload = {
         "format": fmt,
         "fetched": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "source": f"{SCRYFALL_SEARCH}?q=legal:{scryfall_key(fmt)}",
+        "source": "MTGJSON AtomicCards" if standby else f"{SCRYFALL_SEARCH}?q=legal:{scryfall_key(fmt)}",
+        **({"standby": True} if standby else {}),
         "count": len(names),
         # `cards` stays a flat list of names. validate_events.py reads it that
         # way on every run, and Phill's 2026-09-07 constraint was to add the
@@ -245,16 +274,14 @@ def build(fmt, data_dir, max_age_days=14, quiet=False):
         "cards": names,
         "attributes": attrs,
     }
-    os.makedirs(data_dir, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=1)
+    store.write(path, payload)
     try:
-        sets = released_sets(attrs, fmt)
+        sets = None if standby else released_sets(attrs, fmt)
     except (OSError, ValueError, KeyError) as e:
         print(f"  ! couldn't read Scryfall's set list ({e}): a new set won't open a new era until it can.")
     else:
-        with open(os.path.join(data_dir, "sets_seen.json"), "w", encoding="utf-8") as f:
-            json.dump({"fetched": payload["fetched"], "sets": sets}, f, indent=1)
+        if sets is not None:
+            store.write(os.path.join(data_dir, "sets_seen.json"), {"fetched": payload["fetched"], "sets": sets})
     if not quiet:
         print(f"Wrote {len(names)} legal card names to {path}")
     return path

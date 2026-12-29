@@ -116,6 +116,12 @@ class Run:
             x.update(state=state, text=text)
             s.write()
 
+    def more(s, steps):
+        """Steps nobody planned: a second go at what failed. [(format, command)]"""
+        with s.lock:
+            s.data["steps"] += [dict(format=f, cmd=c, state="waiting", text="") for f, c in steps]
+            s.write()
+
     def stopping(s):
         """Has somebody asked this run to stop?"""
         if not s.data["stopping"] and _asked_to_stop(s.data["id"]):
@@ -141,6 +147,8 @@ class Silent:
     def begin(s, fmt, cmd): ...
 
     def end(s, fmt, cmd, state, text=""): ...
+
+    def more(s, steps): ...
 
     def stopping(s):
         return False

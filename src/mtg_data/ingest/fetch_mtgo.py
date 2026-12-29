@@ -32,12 +32,12 @@ Deps: none for the plain fetch; playwright for the two fallbacks
 """
 
 import argparse
-import csv
-import json
 import os
 import re
 import sys
-from datetime import datetime, timedelta
+import time
+from collections import Counter
+from datetime import datetime
 
 try:
     from playwright.sync_api import TimeoutError as PWTimeout
@@ -45,51 +45,27 @@ try:
 except ImportError:  # only the browser fallbacks need it
     PWTimeout, sync_playwright = TimeoutError, None
 
-from mtg_data.core import cardnames, store
+from mtg_data.core import cardnames
 from mtg_data.core import events as event_index
 from mtg_data.core.paths import (
-    CONFIG_DIR,
     ROOT_DIR,
     default_data_dir,
-    default_output_dir,
+    load_config,
+    mtgo_files,
     resolve_data_dir,
     resolve_output_dir,
 )
 from mtg_data.ingest import fetch_mtgo_json
 from mtg_data.ingest.browser import launch as launch_browser
+from mtg_data.ingest.run_notes import append_run_note
 
 # Scheduled-task console is cp1252; unicode in prints can crash it.
 if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
-# Data written to MTG_DATA_DIR (defaults to the checkout root, the flat
-# single-format workflow). setup_workspace.py sets it per format.
-DATA_DIR     = default_data_dir()
-# Config is read from the data folder first, then the shipped copy.
-CONFIG_PATH  = (os.path.join(DATA_DIR, "mtg_config.json")
-                if os.path.exists(os.path.join(DATA_DIR, "mtg_config.json"))
-                else os.path.join(CONFIG_DIR, "mtg_config.json"))
-OUT_5_0      = os.path.join(DATA_DIR, "mtgo_5-0_latest.json")
-OUT_CHALL    = os.path.join(DATA_DIR, "mtgo_challenge_latest.json")
-OUT_LOG      = os.path.join(DATA_DIR, "mtgo_deck_log.csv")
-# Deck log note written next to the data by default.
-# Set the MTG_OUTPUT_DIR environment variable to write it elsewhere
-# (e.g. your Obsidian vault project folder).
-_OUTPUT_DIR = default_output_dir()
-VAULT_NOTE  = os.path.join(_OUTPUT_DIR, "mtgo_deck_log.md")
-
 # Primary: MTGO's own decklist site — format filter built into the URL.
 MTGO_DECKLISTS_URL = "https://www.mtgo.com/decklists?filter=Standard"
-
-# Fallback: MTGGoldfish, which only mirrors MTGO results. main() rebuilds both
-# URLs from the chosen format so a non-Standard run can never pull Standard data.
-GOLDFISH_EVENTS_URL = ("https://www.mtggoldfish.com/tournament_searches/create?utf8=%E2%9C%93"
-                       "&tournament_type%5B%5D=magic_online&format%5B%5D=standard"
-                       "&date_range=&commit=Search")
-GOLDFISH_5_0_URL    = ("https://www.mtggoldfish.com/tournament_searches/create?utf8=%E2%9C%93"
-                       "&tournament_type%5B%5D=magic_online&format%5B%5D=standard"
-                       "&date_range=&tournament_name=league&commit=Search")
 
 
 def parse_args():
@@ -109,32 +85,12 @@ def parse_args():
     return p.parse_args()
 
 
-def load_config():
-    """Load mtg_config.json. Returns dict with 'format' and 'weeks_window'."""
-    defaults = {"format": "Standard", "weeks_window": 8}
-    if not os.path.exists(CONFIG_PATH):
-        return defaults
-    try:
-        with open(CONFIG_PATH, encoding="utf-8") as f:
-            data = json.load(f)
-        defaults.update({k: v for k, v in data.items() if not k.startswith("_")})
-    except Exception:
-        pass
-    return defaults
-
-
 # ─────────────────────────────────────────────
 # PRIMARY SOURCE: MTGO.com
 # ─────────────────────────────────────────────
 
-def _name_to_slug(name):
-    """Convert event name to MTGO URL slug. e.g. 'Standard Challenge 32' -> 'standard-challenge-32'"""
-    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-
-
 URL_SLUG = "standard"   # set in main(): "duel-commander", "modern", ...
 SITE_ANSWERED = False    # a listing page showed at least one event, of any format
-DAYS_WINDOW = 45         # set in main() from mtgo_days_window in the config
 
 
 def _month_urls(since_date):
@@ -264,19 +220,11 @@ def _fetch_mtgo_listing(page, listing_url, since_date=None, retry=True):
             except ValueError:
                 pass
 
-        name_lower = name.lower()
-        if "league" in name_lower:
-            event_type = "5-0"
-        elif "challenge" in name_lower or "qualifier" in name_lower or "showcase" in name_lower:
-            event_type = "challenge"
-        else:
-            event_type = "other"
-
         events.append({
             "name": name,
             "url": full_url,
             "date": date_str,
-            "event_type": event_type,
+            "event_type": fetch_mtgo_json.event_type(name),
             "source": "mtgo.com",
         })
 
@@ -549,255 +497,86 @@ def fetch_mtgo_site_decklists(page, event_url):
     return decks
 
 
-def fetch_recent_events(page, fmt_slug="standard", since_date=None):
-    """Get recent MTGO events for this format from MTGGoldfish."""
-    print(f"Loading: {GOLDFISH_EVENTS_URL}")
+# ─────────────────────────────────────────────
+# LAST RESORT: MTGGoldfish, which mirrors MTGO
+# ─────────────────────────────────────────────
+
+GOLDFISH = "https://www.mtggoldfish.com"
+
+
+def _place(text, n):
+    m = re.match(r"\s*(\d+)", text or "")
+    return m.group(1) if m else str(n)
+
+
+def goldfish_events(page, url, since_date=None, limit=10):
+    """[event] from one of MTGGoldfish's tournament searches, newest first, dated the way every store dates them."""
+    print(f"Loading: {url}")
     try:
-        page.goto(GOLDFISH_EVENTS_URL, wait_until="domcontentloaded", timeout=30000)
-    except PWTimeout:
-        print("  Goldfish events page timed out — results may be empty")
-        return []
-    try:
+        page.goto(url, wait_until="domcontentloaded", timeout=30000)
         page.wait_for_selector("table.table tbody tr", timeout=12000)
     except PWTimeout:
-        print("  Goldfish events table didn't appear — results may be empty")
-
-    events = []
-    try:
-        rows = page.query_selector_all("table.table tbody tr")
-        for row in rows:
-            cells = row.query_selector_all("td")
-            if len(cells) < 3:
-                continue
-            link = cells[0].query_selector("a")
-            if not link:
-                continue
-            name = link.inner_text().strip()
-            href = link.get_attribute("href") or ""
-            date_text = cells[1].inner_text().strip() if len(cells) > 1 else ""
-
-            # Parse date
-            event_date = None
-            for fmt in ["%b %d, %Y", "%Y-%m-%d", "%m/%d/%Y"]:
-                try:
-                    event_date = datetime.strptime(date_text, fmt)
-                    break
-                except ValueError:
-                    pass
-
-            if since_date and event_date and event_date < since_date:
-                continue
-
-            # Only this format's events
-            if fmt_slug in name.lower() or fmt_slug in href.lower():
-                events.append({
-                    "name": name,
-                    "url": f"https://www.mtggoldfish.com{href}" if href.startswith("/") else href,
-                    "date": date_text
-                })
-    except Exception as e:
-        print(f"  Error fetching events: {e}")
-
-    print(f"  Found {len(events)} recent Standard events")
-    return events[:20]  # cap at 20 most recent
+        print("  MTGGoldfish's table didn't appear, so there may be nothing here")
+    out = []
+    for row in page.query_selector_all("table.table tbody tr"):
+        cells = row.query_selector_all("td")
+        texts = [c.inner_text().strip() for c in cells]
+        link = next((a for a in (c.query_selector("a[href*='/tournament/']") for c in cells) if a), None)
+        date = next(filter(None, map(fetch_mtgo_json.iso, texts)), "")
+        if not link or not date or (since_date and date < f"{since_date:%Y-%m-%d}"):
+            continue
+        name, href = link.inner_text().strip(), link.get_attribute("href") or ""
+        out.append({"name": name, "url": GOLDFISH + href if href.startswith("/") else href, "date": date,
+                    "event_type": fetch_mtgo_json.event_type(name), "source": fetch_mtgo_json.STAND_IN})  # fmt: skip
+    print(f"  Found {len(out)} event(s)")
+    return out[:limit]
 
 
-def fetch_event_decklists(page, event_url):
-    """Scrape deck names and player names from an event page."""
+def parse_download(text):
+    """(mainboard, sideboard) from a deck download: "4 Opt" to a line, and the sideboard after the first blank one."""
+    main, side = {}, {}
+    into = main
+    for line in (text or "").strip().splitlines():
+        m = re.match(r"\s*(\d{1,3})\s+(\S.*?)\s*$", line)
+        if m:
+            into[m.group(2)] = into.get(m.group(2), 0) + int(m.group(1))
+        elif main:
+            into = side
+    return cardnames.board(main), cardnames.board(side)
+
+
+def goldfish_decks(page, event_url, pause=0.4):
+    """An event's decks with their cards. One whose cards don't come is left out: a list with no cards says nothing, and
+    until 4.4.0 those were all this fallback ever saved."""
     print(f"  Loading: {event_url}")
     try:
         page.goto(event_url, wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_selector("table.table-tournament tbody tr", timeout=12000)
+    except PWTimeout:
+        pass  # read whatever loaded
+    rows = []
+    for row in page.query_selector_all("table.table-tournament tbody tr"):
+        cells = row.query_selector_all("td")
+        link = cells[1].query_selector("a[href*='/deck/']") if len(cells) > 1 else None
+        got = re.search(r"/deck/(\d+)", (link.get_attribute("href") or "") if link else "")
+        if got:
+            rows.append((got.group(1), cells[0].inner_text(), link.inner_text().strip(),
+                         cells[2].inner_text().strip() if len(cells) > 2 else ""))  # fmt: skip
+    decks = []
+    for n, (deck_id, place, name, player) in enumerate(rows, 1):
         try:
-            page.wait_for_selector("table.table-tournament tbody tr", timeout=12000)
-        except PWTimeout:
-            pass  # continue and try to read whatever loaded
-
-        decks = []
-        deck_rows = page.query_selector_all("table.table-tournament tbody tr")
-        for row in deck_rows:
-            cells = row.query_selector_all("td")
-            if len(cells) < 2:
-                continue
-            place_cell = cells[0].inner_text().strip()
-            deck_link = cells[1].query_selector("a") if len(cells) > 1 else None
-            player_cell = cells[2].inner_text().strip() if len(cells) > 2 else ""
-
-            if not deck_link:
-                continue
-
-            deck_name = deck_link.inner_text().strip()
-            deck_href = deck_link.get_attribute("href") or ""
-
-            decks.append({
-                "place": place_cell,
-                "deck": deck_name,
-                "player": player_cell,
-                "url": f"https://www.mtggoldfish.com{deck_href}" if deck_href.startswith("/") else deck_href
-            })
-
-        return decks
-    except Exception as e:
-        print(f"    Error: {e}")
-        return []
-
-
-def fetch_5_0_dumps(page, fmt_slug="standard", since_date=None):
-    """Check MTGGoldfish for the most recent MTGO 5-0 league decklists for this format."""
-    search_url = GOLDFISH_5_0_URL
-    print(f"Loading 5-0 dumps: {search_url}")
-
-    try:
-        page.goto(search_url, wait_until="domcontentloaded", timeout=30000)
-        try:
-            page.wait_for_selector("table.table tbody tr", timeout=12000)
-        except PWTimeout:
-            pass
-
-        results = []
-        rows = page.query_selector_all("table.table tbody tr")
-        for row in rows:
-            cells = row.query_selector_all("td")
-            if len(cells) < 2:
-                continue
-            link = cells[0].query_selector("a")
-            if not link:
-                continue
-            name = link.inner_text().strip()
-            href = link.get_attribute("href") or ""
-            date_text = cells[1].inner_text().strip() if len(cells) > 1 else ""
-
-            if "league" in name.lower() or "5-0" in name.lower():
-                results.append({
-                    "name": name,
-                    "url": f"https://www.mtggoldfish.com{href}" if href.startswith("/") else href,
-                    "date": date_text
-                })
-
-        return results[:5]  # last 5 league dumps
-    except Exception as e:
-        print(f"  Error fetching 5-0 dumps: {e}")
-        return []
-
-
-def merge_event_store(filepath, new_events, days_window=None):
-    """
-    Accumulate events in filepath, one of each (see fetch_mtgo_json.one_each: a
-    copy with everyone's record isn't replaced by one without). A run that finds
-    zero events does NOT wipe previously-stored data. Events older than
-    days_window are pruned. Returns the merged list that was written.
-    """
-    known = [evt for evt in store.read(filepath, []) if isinstance(evt, dict)]
-    existing = fetch_mtgo_json.one_each([evt for evt in [*known, *new_events] if evt.get("url")])
-    for evt in existing:
-        for d in evt.get("decks", []):
-            cardnames.deck(d)
-
-    # Prune events older than days_window
-    if days_window is None:
-        days_window = DAYS_WINDOW
-    if days_window:
-        cutoff = (datetime.now() - timedelta(days=days_window)).strftime("%Y-%m-%d")
-        existing = [evt for evt in existing if evt.get("date", "9999-12-31") >= cutoff]
-
-    merged = sorted(existing, key=lambda e: e.get("date", ""), reverse=True)
-    store.write(filepath, merged, indent=2)
-    kept = len(existing)
-    added = len(new_events)
-    print(f"  Event store {os.path.basename(filepath)}: {added} new/updated, {kept} total kept")
-    return merged
-
-
-def update_deck_log(events_data, source_type):
-    """Append new deck entries to the cumulative CSV log."""
-    fieldnames = ["date", "event", "event_type", "place", "deck_name", "player", "url"]
-
-    existing = set()
-    if os.path.exists(OUT_LOG):
-        with open(OUT_LOG, encoding="utf-8") as f:
-            for row in csv.DictReader(f):
-                existing.add(row.get("url", ""))
-
-    new_rows = []
-    for event in events_data:
-        for deck in event.get("decks", []):
-            if deck["url"] not in existing:
-                new_rows.append({
-                    "date": event.get("date", ""),
-                    "event": event.get("name", ""),
-                    "event_type": source_type,
-                    "place": deck.get("place", ""),
-                    "deck_name": deck.get("deck", ""),
-                    "player": deck.get("player", ""),
-                    "url": deck.get("url", "")
-                })
-                existing.add(deck["url"])
-
-    if new_rows:
-        write_header = not os.path.exists(OUT_LOG)
-        with open(OUT_LOG, "a", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=fieldnames)
-            if write_header:
-                writer.writeheader()
-            writer.writerows(new_rows)
-        print(f"  Added {len(new_rows)} new deck entries to log")
-    else:
-        print("  No new deck entries")
-
-    return new_rows
-
-
-def generate_vault_note(all_events, new_decks, run_date):
-    """Generate / append to the MTGO Deck Log vault note."""
-    # Count archetype frequencies
-    arch_counts = {}
-    for deck in new_decks:
-        name = deck.get("deck_name", "Unknown")
-        arch_counts[name] = arch_counts.get(name, 0) + 1
-
-    top_archetypes = sorted(arch_counts.items(), key=lambda x: -x[1])[:15]
-
-    entry_lines = [
-        f"\n## {run_date.strftime('%Y-%m-%d %H:%M')}",
-        "",
-        f"- Events processed: {len(all_events)}",
-        f"- New deck entries: {len(new_decks)}",
-        "",
-        "### Archetypes seen:",
-    ]
-    for arch, count in top_archetypes:
-        entry_lines.append(f"- {arch}: {count}")
-
-    entry_lines.append("")
-    entry_lines.append("### Notable new cards / tech (manual review needed):")
-    entry_lines.append("- [ ] Review mtgo_deck_log.csv for new sideboard inclusions")
-    entry_lines.append("")
-
-    # Create or append to vault note
-    if not os.path.exists(VAULT_NOTE):
-        header = """---
-author: claude
-type: solution
-project: MTG Tournament Analysis Skill
-date: {}
-tags: [mtg, mtgo, standard, decklists]
----
-
-# MTGO deck log
-
-Tracks MTGO 5-0 league results and Standard Challenge top finishers.
-Updated by fetch_mtgo.py — run it manually, or on whatever schedule you set up.
-
-Use this file to spot new tech, emerging archetypes, and cards being tested before they show up at RCs and PTs.
-
----
-""".format(run_date.strftime('%Y-%m-%d'))
-        with open(VAULT_NOTE, "w", encoding="utf-8") as f:
-            f.write(header)
-
-    with open(VAULT_NOTE, "a", encoding="utf-8") as f:
-        f.write("\n".join(entry_lines))
-
-    print(f"  Deck log updated: {VAULT_NOTE}")
+            answer = page.context.request.get(f"{GOLDFISH}/deck/download/{deck_id}", timeout=20000)
+            main, side = parse_download(answer.text() if answer.ok else "")
+        except Exception as e:  # one deck that won't load isn't the event
+            print(f"    deck {deck_id}: {e}")
+            continue
+        time.sleep(pause)
+        if sum(main.values()) >= 40:
+            decks.append({"place": _place(place, n), "deck": name or "Unknown", "player": player,
+                          "url": f"{GOLDFISH}/deck/{deck_id}", "mainboard": main, "sideboard": side})  # fmt: skip
+    if len(decks) < len(rows):
+        print(f"    {len(rows) - len(decks)} of {len(rows)} decks came without their cards and were left out")
+    return decks
 
 
 def main():
@@ -806,15 +585,13 @@ def main():
     # Resolve format from --format flag or mtg_config.json, then reassign the
     # module-level path + URL constants so downstream functions pick up the
     # right format without extra parameters.
-    global DATA_DIR, OUT_5_0, OUT_CHALL, OUT_LOG, VAULT_NOTE, MTGO_DECKLISTS_URL
-    global GOLDFISH_EVENTS_URL, GOLDFISH_5_0_URL
+    global MTGO_DECKLISTS_URL, URL_SLUG
 
-    config = load_config()
-    fmt = (args.format or config.get("format", "Standard")).strip()
+    fmt = (args.format or load_config(default_data_dir())["format"]).strip()
+    data_dir, out_dir = resolve_data_dir(fmt, ROOT_DIR), resolve_output_dir(fmt, ROOT_DIR)
+    config = load_config(data_dir)
     fmt_slug = fmt.lower()
-    global URL_SLUG, DAYS_WINDOW
     URL_SLUG = re.sub(r"[^a-z0-9]+", "-", fmt_slug).strip("-")
-    DAYS_WINDOW = int(config.get("mtgo_days_window", 45))
 
     # The plain fetch first: no browser to install, start or time out (the headless one gave up on a slow
     # mtgo.com on 2026-12-21 and again on 12-23, and the run called it a quiet week).
@@ -844,46 +621,30 @@ def main():
         sys.exit("A browser needs Playwright, which this Python doesn't have: pip install playwright, then "
                  "playwright install chromium.")
 
-    # Route data + output to this format's folder (env var, else workspace
-    # manifest, else script dir) so a by-hand run sorts correctly.
-    DATA_DIR = resolve_data_dir(fmt, ROOT_DIR)
-    out_dir  = resolve_output_dir(fmt, ROOT_DIR)
-
-    # Standard keeps the original filenames; other formats are tagged so two
-    # formats never collide in a shared folder.
-    tag = "" if fmt_slug == "standard" else f"{URL_SLUG.replace('-', '_')}_"
-    OUT_5_0    = os.path.join(DATA_DIR, f"mtgo_{tag}5-0_latest.json")
-    OUT_CHALL  = os.path.join(DATA_DIR, f"mtgo_{tag}challenge_latest.json")
-    OUT_LOG    = os.path.join(DATA_DIR, f"mtgo_{tag}deck_log.csv")
-    VAULT_NOTE = os.path.join(out_dir, f"mtgo_{tag}deck_log.md")
+    challenges, leagues, log = mtgo_files(data_dir, fmt)
 
     # MTGO.com is the primary source and is rich for every format. MTGGoldfish is
     # only a fallback mirror; build its URLs from the format so a non-Standard run
     # can never write Standard data.
     MTGO_DECKLISTS_URL = f"https://www.mtgo.com/decklists?filter={fmt}"
-    GOLDFISH_EVENTS_URL = ("https://www.mtggoldfish.com/tournament_searches/create?utf8=%E2%9C%93"
+    goldfish_url = ("https://www.mtggoldfish.com/tournament_searches/create?utf8=%E2%9C%93"
                            f"&tournament_type%5B%5D=magic_online&format%5B%5D={fmt_slug}"
                            "&date_range=&commit=Search")
-    GOLDFISH_5_0_URL = ("https://www.mtggoldfish.com/tournament_searches/create?utf8=%E2%9C%93"
-                        f"&tournament_type%5B%5D=magic_online&format%5B%5D={fmt_slug}"
-                        "&date_range=&tournament_name=league&commit=Search")
 
-    since_date = None
-    if args.since:
-        since_date = datetime.strptime(args.since, "%Y-%m-%d")
+    since = args.since or fetch_mtgo_json.default_since(fmt, URL_SLUG, data_dir)
+    since_date = datetime.strptime(since, "%Y-%m-%d")
 
     if args.dry_run:
         print(f"Dry run -- {fmt} -- URLs to fetch:")
         print(f"  Primary (MTGO.com):    {MTGO_DECKLISTS_URL}")
-        print(f"  Fallback (Challenges): {GOLDFISH_EVENTS_URL}")
-        print(f"  Fallback (5-0):        {GOLDFISH_5_0_URL}")
+        print(f"  Fallback (Goldfish):   {goldfish_url}")
         return
 
     if args.debug_cards:
         # Navigate to the most recently seen challenge URL and dump the raw
         # innerHTML of the first .decklist element to debug_deck.html so you
         # can verify the card selector strategy without a full scrape run.
-        debug_out = os.path.join(DATA_DIR, "debug_deck.html")
+        debug_out = os.path.join(data_dir, "debug_deck.html")
         print(f"debug-cards: loading {MTGO_DECKLISTS_URL} to find a recent event...")
         UA = (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -918,10 +679,10 @@ def main():
             browser.close()
         return
 
-    run_date = datetime.now()
-    all_new_decks = []
-    challenge_data = []
-    dump_data = []
+    # Only what isn't on file. Reading an event again here would be 25 seconds for a copy with no records.
+    stored = [e for p in (challenges, leagues) for e in fetch_mtgo_json.read_store(p)]
+    have = {fetch_mtgo_json.event_key(e["url"]) for e in stored if e.get("decks")}
+    got, unread = [], 0
 
     UA = (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -943,77 +704,73 @@ def main():
         # ── PRIMARY: MTGO.com ──────────────────────────────────────────────
         if not use_goldfish:
             print(f"\n=== MTGO.com — {fmt} events ===")
-            mtgo_events = fetch_mtgo_site_events(page, since_date)
+            try:
+                mtgo_events = fetch_mtgo_site_events(page, since_date)
+            except Exception as e:  # no connection isn't a timeout: until 4.4.0 it ended the run right here
+                print(f"  mtgo.com: {str(e).splitlines()[0]}")
+                mtgo_events = []
             if args.until:
                 mtgo_events = [e for e in mtgo_events
                                if not e.get("date") or e["date"] <= args.until]
                 print(f"  {len(mtgo_events)} event(s) on or before {args.until}")
 
-            if not mtgo_events:
-                print("  MTGO.com returned nothing — falling back to MTGGoldfish")
+            fresh = [e for e in mtgo_events if fetch_mtgo_json.event_key(e["url"]) not in have]
+            unread = len(fresh)
+            for evt in fresh[:int(config.get("mtgo_max_events", 20))]:
+                try:
+                    evt["decks"] = fetch_mtgo_site_decklists(page, evt["url"])
+                except Exception as e:
+                    print(f"    {str(e).splitlines()[0]}")
+                    continue
+                if evt["decks"]:
+                    got.append(evt)
+                    print(f"  {evt['name']}: {len(evt['decks'])} decks")
+            if not got and (unread or not mtgo_events):
+                print("  mtgo.com gave nothing new. Trying MTGGoldfish, which mirrors it")
                 use_goldfish = True
-            else:
-                for evt in mtgo_events[:int(config.get("mtgo_max_events", 20))]:
-                    decks = fetch_mtgo_site_decklists(page, evt["url"])
-                    if not decks:
-                        continue
-                    evt["decks"] = decks
-                    print(f"  {evt['name']}: {len(decks)} decks")
 
-                    if evt["event_type"] in ("challenge", "other"):
-                        challenge_data.append(evt)
-                    else:
-                        dump_data.append(evt)
-
-        # ── FALLBACK: MTGGoldfish ──────────────────────────────────────────
+        # ── LAST RESORT: MTGGoldfish ───────────────────────────────────────
         if use_goldfish:
-            print(f"\n=== MTGGoldfish fallback — {fmt} Challenges ===")
-            challenge_events = fetch_recent_events(page, fmt_slug, since_date)
-            for evt in challenge_events[:10]:
-                if "challenge" in evt["name"].lower():
-                    decks = fetch_event_decklists(page, evt["url"])
-                    if decks:
-                        evt["decks"] = decks
-                        evt["event_type"] = "challenge"
-                        evt["source"] = "mtggoldfish"
-                        challenge_data.append(evt)
-                        print(f"  {evt['name']}: {len(decks)} decks")
-
-            print("\n=== MTGGoldfish fallback — 5-0 dumps ===")
-            dump_events = fetch_5_0_dumps(page, fmt_slug, since_date)
-            for evt in dump_events[:5]:
-                decks = fetch_event_decklists(page, evt["url"])
-                if decks:
-                    evt["decks"] = decks
-                    evt["event_type"] = "5-0"
-                    evt["source"] = "mtggoldfish"
-                    dump_data.append(evt)
-                    print(f"  {evt['name']}: {len(decks)} decks")
+            print(f"\n=== MTGGoldfish — {fmt} on MTGO ===")
+            for url in (goldfish_url, goldfish_url.replace("&commit=", "&tournament_name=league&commit=")):
+                try:
+                    for evt in goldfish_events(page, url, since_date):
+                        if evt["url"] in have or (args.until and evt["date"] > args.until):
+                            continue
+                        have.add(evt["url"])
+                        evt["decks"] = goldfish_decks(page, evt["url"])
+                        if evt["decks"]:
+                            got.append(evt)
+                            print(f"  {evt['date']} {evt['name']}: {len(evt['decks'])} decks")
+                except Exception as e:  # what came before it is kept
+                    print(f"  MTGGoldfish: {str(e).splitlines()[0]}")
 
         ctx.close()
         browser.close()
 
-    # ── Write outputs ──────────────────────────────────────────────────────
-    new_challenge = update_deck_log(challenge_data, "challenge")
-    all_new_decks.extend(new_challenge)
-    merge_event_store(OUT_CHALL, challenge_data)
+    # ── Write outputs, by the plain fetch's own hand: one store, one log, one note ─────────────────
+    for path, is_league in ((leagues, True), (challenges, False)):
+        fetch_mtgo_json.merge(path, [e for e in got if (e["event_type"] == "5-0") is is_league])
+    decks = sum(len(e["decks"]) for e in got)
+    if got:
+        fetch_mtgo_json.append_log(log, got)
+        append_run_note(
+            os.path.join(out_dir, os.path.basename(log).replace(".csv", ".md")), title=f"MTGO deck log: {fmt}",
+            intro=f"MTGO {fmt} 5-0 league lists and Challenge finishers, appended by every run that adds events.",
+            fmt=fmt, run_date=datetime.now(), events=got,
+            decks=Counter(d["deck"] for e in got for d in e["decks"]).most_common())  # fmt: skip
+    mirrored = sum(e.get("source") == fetch_mtgo_json.STAND_IN for e in got)
+    print(f"\nDone. {len(got)} event(s), {decks} deck(s) this run, {mirrored} of the events from MTGGoldfish.")
 
-    new_dumps = update_deck_log(dump_data, "5-0")
-    all_new_decks.extend(new_dumps)
-    merge_event_store(OUT_5_0, dump_data)
-
-    generate_vault_note(challenge_data + dump_data, all_new_decks, run_date)
-
-    sources_used = set(e.get("source", "mtgo.com") for e in challenge_data + dump_data)
-    print(f"\nDone. {len(all_new_decks)} new deck entries logged. Sources: {', '.join(sources_used)}")
-
-    read = len(challenge_data) + len(dump_data)
-    if read or SITE_ANSWERED:
-        what = f"{read} event{'' if read == 1 else 's'} read" if read else f"no {fmt} events listed"
-        event_index.note_status(DATA_DIR, "mtgo.com", True, what, read)
+    if got or (SITE_ANSWERED and not unread):
+        what = f"{len(got)} new event(s), read in a browser" if got else f"no new {fmt} events listed"
+        gap = "mtgo.com only answered a browser, so its new events came without records"
+        if mirrored:
+            gap = f"mtgo.com didn't answer, so {mirrored} event(s) came from MTGGoldfish, without records"
+        event_index.note_status(data_dir, "mtgo.com", True, what, len(got), gap=gap if got else None)
     else:
-        event_index.note_status(DATA_DIR, "mtgo.com", False, "neither mtgo.com nor MTGGoldfish listed any events", 0)
-        print("  ! Nothing answered: this run read no events from either site.")
+        event_index.note_status(data_dir, "mtgo.com", False, "neither mtgo.com nor MTGGoldfish gave any lists", 0)
+        print("  ! Nothing answered: this run read no lists from either site.")
         sys.exit(1)
 
 

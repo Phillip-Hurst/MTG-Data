@@ -36,7 +36,7 @@ import re
 import sys
 from datetime import datetime, timedelta
 
-from mtg_data.core.paths import CONFIG_DIR, default_data_dir
+from mtg_data.core.paths import CONFIG_DIR, default_data_dir, load_config
 
 DATA_DIR = default_data_dir()
 
@@ -53,15 +53,6 @@ DATE_PATTERNS = [
     "%b %d, %Y",
     "%m/%d/%Y",
 ]
-
-
-def find_config(name):
-    """Data folder first, then the versioned copy in config/.
-
-    Same precedence the other scripts use, so a format that carries its own
-    set_releases.json can carry its own bans.json too."""
-    p = os.path.join(DATA_DIR, name)
-    return p if os.path.exists(p) else os.path.join(CONFIG_DIR, name)
 
 
 def parse_date(text):
@@ -347,14 +338,7 @@ def main():
     p.add_argument("--json", action="store_true", help="Machine-readable output")
     args = p.parse_args()
 
-    cfg_path = find_config("mtg_config.json")
-    cfg = {"format": "Standard", "weeks_window": 8}
-    if os.path.exists(cfg_path):
-        try:
-            with open(cfg_path, encoding="utf-8") as f:
-                cfg.update({k: v for k, v in json.load(f).items() if not k.startswith("_")})
-        except (OSError, ValueError):
-            pass
+    cfg = load_config(DATA_DIR)
 
     fmt = args.format or cfg["format"]
     weeks = args.weeks_window if args.weeks_window is not None else cfg["weeks_window"]

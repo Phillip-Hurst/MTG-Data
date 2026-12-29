@@ -38,3 +38,11 @@ def _runs_of_its_own(monkeypatch, tmp_path):
     from mtg_data.sim import runs
 
     monkeypatch.setattr(runs, "folder", lambda fmt: str(tmp_path / "simulations"))
+
+
+@pytest.fixture(autouse=True)
+def _no_test_looks_for_a_connection(monkeypatch):
+    """refresh asks whether the PC is online before it starts. A test that wants that answered no says so itself."""
+    from mtg_data.ingest import refresh
+
+    monkeypatch.setattr(refresh, "online", lambda *a, **k: True)
