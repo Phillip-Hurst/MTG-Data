@@ -154,7 +154,7 @@ def resolve_era(fmt="Standard", since_override=None, today=None):
       ban          the announcement dict, when a ban opened the era
       reason       one line explaining why the window starts where it does
 
-    Every format's era ends the same two ways. Until 4.5.0 only Standard's ended on a set release: the others showed a
+    Every format's era ends the same two ways. Until 4.3.1 only Standard's ended on a set release: the others showed a
     rolling eight weeks, whatever had come out in the middle of them.
     """
     if since_override:

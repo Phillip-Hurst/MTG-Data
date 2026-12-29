@@ -34,7 +34,7 @@ def _write(tmp_path, name, payload):
 # ── an older entry stays ──────────────────────────────────────────────────────
 
 def test_an_older_entry_stays_for_a_reader_who_looks_further_back(tmp_path):
-    """Until 4.5.0 these were cleared by date, so "this era and the one before" had no MTGO lists from the one before."""
+    """Until 4.3.1 these were cleared by date, so "this era and the one before" had no MTGO lists from the one before."""
     rows = {"pre": {"date": "2026-06-03", "new_cards": [{"card": "Badgermole Cub"}]}, "open": {"date": "2026-08-10"}, "nodate": {}}
     path = _write(tmp_path, "mtgo_classifications.json", rows)
     assert ve.clean_by_cards(path, "mapping", CUTOFF, data_dir=str(tmp_path), banned=BANNED)["removed"] == 0

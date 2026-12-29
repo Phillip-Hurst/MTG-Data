@@ -547,7 +547,7 @@ def parse_download(text):
 
 def goldfish_decks(page, event_url, pause=0.4):
     """An event's decks with their cards. One whose cards don't come is left out: a list with no cards says nothing, and
-    until 4.4.0 those were all this fallback ever saved."""
+    until 4.3.1 those were all this fallback ever saved."""
     print(f"  Loading: {event_url}")
     try:
         page.goto(event_url, wait_until="domcontentloaded", timeout=30000)
@@ -706,7 +706,7 @@ def main():
             print(f"\n=== MTGO.com — {fmt} events ===")
             try:
                 mtgo_events = fetch_mtgo_site_events(page, since_date)
-            except Exception as e:  # no connection isn't a timeout: until 4.4.0 it ended the run right here
+            except Exception as e:  # no connection isn't a timeout: until 4.3.1 it ended the run right here
                 print(f"  mtgo.com: {str(e).splitlines()[0]}")
                 mtgo_events = []
             if args.until:

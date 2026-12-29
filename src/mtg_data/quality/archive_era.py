@@ -85,7 +85,7 @@ def collect(data_dir, fmt):
     paths = []
     for pattern in MOVE_GLOBS:
         paths += glob.glob(os.path.join(data_dir, pattern))
-    mtgo = mtgo_files(data_dir, fmt)  # until 4.4.0 these were Standard's names, and any other format's stayed behind
+    mtgo = mtgo_files(data_dir, fmt)  # until 4.3.1 these were Standard's names, and any other format's stayed behind
     for p in [*mtgo, mtgo[2].replace(".csv", ".md"), *(os.path.join(data_dir, name) for name in MOVE_FILES)]:
         if os.path.exists(p):
             paths.append(p)
@@ -102,7 +102,7 @@ def main():
     args = ap.parse_args()
 
     fmt = args.format or os.environ.get("MTG_FORMAT") or load_config()["format"]
-    # Until 4.4.0 this was Standard's folder whatever --format said, so archiving Modern moved Standard's results.
+    # Until 4.3.1 this was Standard's folder whatever --format said, so archiving Modern moved Standard's results.
     DATA_DIR = mtg_era.DATA_DIR = resolve_data_dir(fmt, ROOT_DIR)
 
     current = mtg_era.resolve_era(fmt=fmt)

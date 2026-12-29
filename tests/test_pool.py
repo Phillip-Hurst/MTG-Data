@@ -467,7 +467,7 @@ def test_every_config_file_the_code_reads_is_in_the_bundle():
     ("Modern", "2026-11-30", "ban"), ("Duel Commander", "2026-11-30", "ban"),
 ])  # fmt: skip
 def test_every_formats_era_ends_on_a_set_or_a_ban(fmt, day, anchor):
-    """Until 4.5.0 every format but Standard had a rolling eight weeks, with a set coming out in the middle of it."""
+    """Until 4.3.1 every format but Standard had a rolling eight weeks, with a set coming out in the middle of it."""
     now = era.resolve_era(fmt, today=dt.datetime(2026, 12, 29))
     assert (now["start_str"], now["anchor"]) == (day, anchor)
 

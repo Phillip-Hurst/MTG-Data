@@ -356,7 +356,7 @@ def second_go(results, watch, first, runner=None, pause=time.sleep):
 
 
 def safely(fmt, watch, first, **kw):
-    """one_format, with whatever breaks in it kept to this format. Until 4.4.0 one format's trouble ended the whole run, with
+    """one_format, with whatever breaks in it kept to this format. Until 4.3.1 one format's trouble ended the whole run, with
     nothing in the note."""
     try:
         return one_format(fmt, first=first, watch=watch, **kw)

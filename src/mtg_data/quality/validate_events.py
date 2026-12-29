@@ -614,7 +614,7 @@ def _entry_deck_runs_banned(entry, banned):
 def clean_by_cards(path, shape, cutoff, dry_run=False, data_dir=None, banned=None):
     """Drop entries dated in this era whose cards say they were played before it.
 
-    An older entry stays. The pool cuts its own window by date, and until 4.5.0 clearing the file by date as well left
+    An older entry stays. The pool cuts its own window by date, and until 4.3.1 clearing the file by date as well left
     nothing on MTGO for a reader who asked for a wider one.
 
     Returns a summary dict, or None when there is nothing to judge against.
@@ -657,7 +657,7 @@ def clean_by_cards(path, shape, cutoff, dry_run=False, data_dir=None, banned=Non
 
 
 def bring_back(data_dir, fmt, older=frozenset()):
-    """Put back what cleaning by date took out of this format's files before 4.5.0, from archive/through-*/.
+    """Put back what cleaning by date took out of this format's files before 4.3.1, from archive/through-*/.
     Returns how many entries came back. The archive keeps its copy. older: addresses of the decks from events
     played before this era."""
     from mtg_data.ingest import fetch_mtgo_json  # here: it's the one writer of the MTGO stores

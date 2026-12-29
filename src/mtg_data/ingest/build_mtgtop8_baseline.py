@@ -108,7 +108,7 @@ USER_AGENT = (
 
 def fetch(url, timeout=20, waits=(2, 8)):
     """GET a URL, return decoded text or None. mtgtop8 says ISO-8859-1 and serves Windows-1252.
-    waits: seconds before each further go. Until 4.4.0 it was asked once, and one dropped connection lost the event."""
+    waits: seconds before each further go. Until 4.3.1 it was asked once, and one dropped connection lost the event."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     for wait in (*waits, None):
         try:

@@ -1,4 +1,4 @@
-"""4.4.0: a night when something's down. Each source has somewhere else to go, a step or a format that breaks takes nothing else
+"""4.3.1: a night when something's down. Each source has somewhere else to go, a step or a format that breaks takes nothing else
 with it, and what a fallback writes is as good to read as what it stands in for."""
 
 import csv
@@ -230,7 +230,7 @@ def test_goldfish_stands_in_for_mtgo_with_cards_dates_and_nothing_lost(goldfish,
     mj.merge(path, [early])
     mj.append_log(log, [early])
     challenges, leagues = goldfish(Goldfish(bad=("2",)))
-    assert [e["date"] for e in challenges] == [str(DAY), early["date"]], "until 4.4.0 anything over 45 days old was thrown away here"
+    assert [e["date"] for e in challenges] == [str(DAY), early["date"]], "until 4.3.1 anything over 45 days old was thrown away here"
     (deck,) = challenges[0]["decks"]
     assert deck["place"] == "1" and sum(deck["mainboard"].values()) == 60 and deck["sideboard"]["Negate"] == 3
     assert [e["event_type"] for e in leagues] == ["5-0"]

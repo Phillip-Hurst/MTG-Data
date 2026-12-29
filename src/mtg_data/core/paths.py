@@ -164,7 +164,7 @@ def config_path(name, *search_first):
 def load_config(data_dir=None):
     """mtg_config.json: the format's own copy in its data folder, else the working directory's, else the shipped one.
 
-    Until 4.4.0 ten commands each read this file their own way. Half never looked in the data folder, so a format's own
+    Until 4.3.1 ten commands each read this file their own way. Half never looked in the data folder, so a format's own
     weeks_window reached the scraper and not the validator that judged what it scraped."""
     out = {"format": "Standard", "weeks_window": 8}
     path = config_path("mtg_config.json", data_dir, os.getcwd())

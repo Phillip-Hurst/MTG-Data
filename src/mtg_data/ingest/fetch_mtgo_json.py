@@ -361,7 +361,7 @@ def iso(text):
 
 
 def read_store(path):
-    """The events in a store. Until 4.4.0 the MTGGoldfish fallback saved its events with no cards, under dates like
+    """The events in a store. Until 4.3.1 the MTGGoldfish fallback saved its events with no cards, under dates like
     "Dec 28, 2026", and every fetch after it stopped on the date. Those are put right here, or left out when there's
     nothing in them to keep."""
     out = []

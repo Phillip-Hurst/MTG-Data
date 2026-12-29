@@ -1,26 +1,10 @@
 # Changelog
 
-## 4.5.0 - 2026-12-29
+## 4.3.1 - 2026-12-29
 
-Every format opens on what's happened since it last changed, and you can look as far back as you like.
-
-- **An era ends the same way in every format now:** a new set, or a change to its ban list. Only
-  Standard worked like that. The others showed the last eight weeks, whatever had come out in the
-  middle of them, unless there'd been a ban.
-- **Look further back from the first menu on the Format page.** It goes one set or ban at a time,
-  then everything on file, or a day you pick. `--since all` does it in a terminal.
-- **Older results stay.** Each update used to clear Standard's older MTGO lists out, so "this era
-  and the one before" had nothing from the one before on MTGO. The next update puts back what it
-  took, from the archive folder.
-- **MTGO is read back to the start of the era before this one,** for every format. The first update
-  takes longer for it.
-- **A ban needs no archiving.** `archive-era` is there if you want old files gone.
-- A set or a ban with a date that hasn't come yet doesn't start an era.
-
-## 4.4.0 - 2026-12-29
-
-An overnight update failed. Now a site that's down costs you that site's new results and nothing
-else, and most of them have somewhere else to go.
+An overnight update failed, and that led to the rest of this. A site that's down now costs you that
+site's new results and nothing else, every format opens on what's happened since it last changed,
+and the page got a going-over.
 
 ### When something's down
 
@@ -39,14 +23,42 @@ else, and most of them have somewhere else to go.
   failure.
 - mtgtop8 shows up in the freshness list, beside the others.
 
-### One of each
+### How far back
 
-- **Ten scripts each read `mtg_config.json` their own way,** and half of them ignored the copy in a
-  format's folder. One reader does it now.
+- **An era ends the same way in every format:** a new set, or a change to its ban list. Only
+  Standard worked like that. The others showed the last eight weeks, whatever had come out in the
+  middle of them, unless there'd been a ban.
+- **Look further back from the first menu on the Format page.** It goes one set or ban at a time,
+  then everything on file, or a day you pick. `--since all` does it in a terminal.
+- **Older results stay.** Each update used to clear Standard's older MTGO lists out, so "this era
+  and the one before" had nothing from the one before on MTGO. The next update puts back what it
+  took, from the archive folder. `archive-era` is there if you want old files gone.
+- **MTGO is read back to the start of the era before this one,** for every format. The first update
+  takes longer for it.
+
+### The page
+
+- **The Notes page is fixed.** In 4.3.0 a style meant for Your games squashed the list of notes to
+  one line.
+- **The page with the simulator is called Simulate.** It had the app's own name, Matchup Lab.
+- **Every page says it's loading.** You used to get an empty one for a few seconds. The numbers come
+  in about half the time, too.
+- **When card data won't download,** Simulate says so and has a Try again button. It used to print
+  the error.
+- **Dates read the way you'd say them,** like 27 Dec, and hyphens have lost the gaps around them.
+- **It works in half a screen.** Simulate stacks up, tables drop the columns they can spare, and the
+  tabs stay on one line.
+- **It works from the keyboard and with a screen reader.** The arrow keys go along the tabs, every
+  control has a name, and the grey text is easier to read.
+
+### Under it
+
+- **One of each.** Ten scripts read `mtg_config.json` their own way, and half of them ignored the
+  copy in a format's folder. MTGO's three routes had a writer each, and the pages had three copies
+  of the same helpers. About 20 functions nothing called are gone.
 - **`archive-era --format` archives that format.** It moved Standard's MTGO files whatever you
   asked for.
-- MTGO's three routes share one writer, and the columns of melee's files are listed once.
-- About 20 functions and constants that nothing called are gone.
+- **The tests open every page in a real browser,** at three widths, with the keyboard.
 
 ## 4.3.0 - 2026-12-27
 
