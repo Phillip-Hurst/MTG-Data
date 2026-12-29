@@ -88,6 +88,7 @@ REQUIRED = {
     "deck-sim engine": lambda p: p == Path("src/mtg_data/sim/engine.py"),
     "matchup lab": lambda p: p == Path("src/mtg_data/sim/matchup_lab.py"),
     "matchup lab window": lambda p: p == Path("src/mtg_data/sim/lab_server.py"),
+    "what the pages share": lambda p: p == Path("src/mtg_data/sim/lab_ui/ui.js"),
     "matchup lab page": lambda p: p == Path("src/mtg_data/sim/lab_ui/app.js"),
     "format page": lambda p: p == Path("src/mtg_data/sim/lab_ui/format.js"),
     "prep tab": lambda p: p == Path("src/mtg_data/sim/lab_ui/prep.js"),

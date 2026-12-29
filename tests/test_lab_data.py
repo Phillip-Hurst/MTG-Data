@@ -269,7 +269,7 @@ def test_a_refresh_that_dies_says_its_over(home, monkeypatch):
         raise OSError("no more disk")
 
     monkeypatch.setattr(refresh.one_format, "__defaults__", (False, broken, False, None))
-    assert refresh.main(["--format", "Standard"]) == 1  # since 4.4.0 it says so, and goes on to what else there is
+    assert refresh.main(["--format", "Standard"]) == 1  # since 4.3.1 it says so, and goes on to what else there is
     got = run_state.read()
     assert got["finished"] and got["code"] == 1 and any("no more disk" in x for x in got["lines"])
 
@@ -538,10 +538,10 @@ def test_whatever_the_pages_name_is_there_and_ships():
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
     from build_plugin import repo, should_ship
 
-    for page in ("index.html", "format.html"):
+    for page in ("index.html", "format.html", "notes.html"):
         text = open(os.path.join(UI, page), encoding="utf-8").read()
         named = re.findall(r'(?:src|href)="([^"#:?]+\.(?:js|css|svg|html))"', text)
-        assert {"data.js", "data.css"} <= set(named) and all(os.path.isfile(os.path.join(UI, n)) for n in named)
+        assert {"ui.js", "data.js", "data.css"} <= set(named) and all(os.path.isfile(os.path.join(UI, n)) for n in named)
     named = re.findall(r'url\("([^"]+)"\)', open(os.path.join(UI, "data.css"), encoding="utf-8").read())
     assert named and all(os.path.isfile(os.path.join(UI, n)) and should_ship((repo / os.path.relpath(os.path.join(UI, n), repo)).relative_to(repo)) for n in named)
     assert should_ship((repo / os.path.relpath(os.path.join(UI, "fonts", "LICENSE.md"), repo)).relative_to(repo)), "the font's licence goes where the font goes"

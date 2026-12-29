@@ -1,56 +1,11 @@
 "use strict";
-// Matchup Lab page. Talks to lab_server.py; no framework, no build step.
+// The Simulate page. Talks to lab_server.py; no framework, no build step.
 
-const $ = (s, el = document) => el.querySelector(s);
-const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-function h(tag, attrs = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else if (k === "html") el.innerHTML = v;
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const kid of kids.flat()) {
-    if (kid === null || kid === undefined || kid === false) continue;
-    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
-  }
-  return el;
-}
-const fmtN = n => Number(n).toLocaleString("en-US");
 const cap = s => s[0].toUpperCase() + s.slice(1);
 const styleName = s => s.split("-").map(cap).join(", ");  // "midrange-cautious" -> "Midrange, Cautious"
 const pct = (x, d = 1) => (x === null || x === undefined ? "–" : `${Number(x).toFixed(d)}%`);
-const short = name => (name || "").split(" // ")[0];
 const shortest = name => short(name).split(",")[0];
 const secs = s => { s = Math.round(s); return s >= 60 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`; };
-
-async function api(path, body) {
-  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
-  const r = await fetch(path, opt);
-  let data = null;
-  try { data = await r.json(); } catch (e) { /* not JSON */ }
-  if (!r.ok) {
-    const err = new Error((data && data.error) || `${r.status} ${r.statusText}`);
-    err.problems = (data && data.problems) || [];
-    throw err;
-  }
-  return data;
-}
-
-// fetch() throws a TypeError when nothing answers: say what that means here
-const lost = e => (e instanceof TypeError ? "The lab server has stopped. Start Matchup Lab again, then reload this page." : e.message);
-
-let toastTimer = null;
-function toast(msg, ok = false, ms = 6000) {
-  const t = $("#toast");
-  t.textContent = msg;
-  t.className = "toast" + (ok ? " ok" : "");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.add("hidden"), ms);
-}
 
 // ------------------------------------------------------------------------------------------ state
 const S = {
@@ -198,8 +153,7 @@ async function boot() {
   try {
     S.info = await api("/api/info");
   } catch (e) {
-    $("#fmt-status").textContent = "The lab server isn't answering. Start it again with Matchup Lab.bat.";
-    return;
+    return noOpponents(e.message);
   }
   Lab.start({ format: () => $("#format").value, pick: pickFormat, formats: newFormats, fresh: (name, said) => { if (name === S.format && !S.poolName) loadFormat(); toast(said || `${name} is up to date.`, true); }, say: toast });
   const st = S.info.settings || {};
@@ -232,8 +186,8 @@ async function boot() {
   const sel = $("#format");
   sel.innerHTML = "";
   if (!S.info.formats.length) {
-    $("#fmt-status").textContent = "No format has any lists yet. Add one from the menu at the top.";
-    return;
+    $("#fmt-status").textContent = "";
+    return noOpponents("No format has any lists yet. Add one from the menu at the top.");
   }
   for (const f of S.info.formats) sel.append(h("option", { value: f }, f));
   const ask = new URLSearchParams(location.search);  // from the Format page: ?format=Standard&vs=Dimir Midrange
@@ -280,16 +234,24 @@ async function askFormat() {
   for (let tries = 0; ; tries++) {
     try { return await api("/api/format", { format: S.format, pool: S.poolName }); }
     catch (e) {
-      if (!(e instanceof TypeError) || tries >= 3) throw e;
+      if (!e.gone || tries >= 3) throw e;
       await api("/api/info");
     }
   }
 }
 
+// Why there's nobody to play against, and the button that asks again. null takes it away.
+function noOpponents(why) {
+  $("#opps-empty").classList.toggle("hidden", !why); $("#opps").classList.toggle("hidden", !!why);
+  if (why) fill($("#opps-empty"), h("p", {}, why), h("button", { type: "button", onclick: loadFormat }, "Try again"));
+}
+
 async function loadFormat() {
   const mine = loadFormat.n = (loadFormat.n || 0) + 1;  // a slow load the user has moved on from must not paint over the next one
   if (S.format !== $("#format").value) { S.format = $("#format").value; Past.load(); }
+  $("#fmt-status").className = "fmt-status spinning";
   $("#fmt-status").textContent = `Loading ${S.format}: card data, Forge scripts and opponents' lists. The first load downloads them and can take several minutes…`;
+  noOpponents(null);
   $("#opps tbody").replaceChildren(...Array.from({ length: 8 }, (_, i) => h("tr", { class: "ghosts", "aria-hidden": "true" }, h("td", { class: "ck" }), h("td", {}, h("div", { class: "deckcell" }, h("i", { class: "chip" }), h("i", { class: "gl", style: { width: `${150 - 11 * (i % 4)}px` } }))),
     h("td", { class: "num" }, h("i", { class: "gl", style: { width: "60px" } })), h("td", { class: "num" }, h("i", { class: "gl", style: { width: "22px" } })), h("td", {}, h("i", { class: "gl", style: { width: "130px" } })))));
   try {
@@ -299,12 +261,14 @@ async function loadFormat() {
     S.pools = d.pools;
     $("#fmt-status").title = d.shares_of ? `Shares are of ${d.shares_of}, as on the Format page.` : "";
     $("#fmt-status").textContent = `${d.pools.length} decks with ${d.min_lists}+ lists` +
-      (d.lists ? ` · ${fmtN(d.lists)} lists read` : "") + (d.since ? ` since ${d.since}` : "") + (d.note ? `. ${d.note}` : "");
+      (d.lists ? ` · ${N(d.lists)} lists read` : "") + (d.since ? ` since ${onDay(d.since)}` : "") + (d.note ? `. ${inDays(d.note)}` : "");
   } catch (e) {
     if (mine !== loadFormat.n) return;
     S.pools = [];
-    $("#fmt-status").textContent = lost(e);
+    $("#fmt-status").textContent = "";
+    noOpponents(e.message);
   }
+  $("#fmt-status").classList.remove("spinning");
   for (const k of [...S.ticked]) if (!S.pools.some(p => p.name === k)) S.ticked.delete(k);
   if (S.mode === "pick" && !S.ticked.size) { S.mode = "meta"; $('input[name="mode"][value="meta"]').checked = true; }
   renderOpps();
@@ -337,7 +301,7 @@ async function checkDeck() {
       const n = r.size - (r.commander ? 1 : 0);
       st.className = "deck-status ok";
       st.textContent = `Legal${r.commander ? `: ${short(r.commander)} + ${n} cards` : `: ${n} cards`}` +
-        (r.side ? ` · ${r.side} sideboard cards ignored (game 1)` : "") + (r.full < 60 ? ` · ${r.full}% of its cards play in full` : "");
+        (r.side ? ` · ${r.side} sideboard cards ignored (game\u00a01)` : "") + (r.full < 60 ? ` · ${r.full}% of its cards play in full` : "");
       st.title = r.ignored?.length ? `Played as a plain body or a blank: ${r.ignored.join(", ")}` : "";
       if (r.commander && (!S.deck.name || S.deck.name === "pasted list")) S.deck.name = shortest(r.commander);
       fillDeckCards(r);
@@ -348,7 +312,7 @@ async function checkDeck() {
   } catch (e) {
     S.deck.check = null;
     st.className = "deck-status bad";
-    st.textContent = lost(e);
+    st.textContent = e.message;
   }
   paintCommander();
   save();
@@ -361,7 +325,7 @@ function paintCommander() {
   art.style.backgroundImage = "";
   if (r && r.ok) {
     const name = r.commander;
-    $("#cmd-name").textContent = name ? short(name) : (S.deck.name || "Your list");
+    $("#cmd-name").textContent = name ? short(name) : (S.deck.name || "Pasted list");
     const types = {};
     for (const c of Object.values(r.cards)) {
       const t = c.types.includes("Land") ? "lands" : c.types.includes("Creature") ? "creatures" : c.types.includes("Planeswalker") ? "planeswalkers" : "spells";
@@ -520,7 +484,7 @@ function renderOpps() {
       ...Object.keys(S.info.positions).map(pos => h("optgroup", { label: cap(pos) },
         Object.keys(S.info.pacings).map(pace => `${pos}-${pace}`).filter(x => x !== S.policy).map(x => h("option", { value: x }, styleName(x))))));
     sel.value = style && style !== S.policy ? style : "";
-    const ck = h("input", { type: "checkbox", onchange: e => {
+    const ck = h("input", { type: "checkbox", "aria-label": `Play ${p.name}`, onchange: e => {
       if (e.target.checked) S.ticked.add(p.name); else S.ticked.delete(p.name);
       if (S.ticked.size) { S.mode = "pick"; $$("input[name=mode]").forEach(r => (r.checked = r.value === "pick")); }
       renderOpps(); save();
@@ -549,11 +513,10 @@ function tab(name) {
   if (name === "past") Past.load();
   if (name === "games") Games.load();
   document.body.classList.toggle("focus", name === "replay");
-  $$(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
-  $$(".tab").forEach(t => t.classList.toggle("on", t.id === `tab-${name}`));
+  showTab(name);
   if (name === "replay") sizeTable();
 }
-$$(".tabs button").forEach(b => b.addEventListener("click", () => tab(b.dataset.tab)));
+tabRow($(".tabs"), tab);
 
 // ------------------------------------------------------------------------------------------ running
 $("#run").addEventListener("click", startRun);
@@ -577,7 +540,7 @@ async function startRun() {
       opponents: opps, styles: S.styles, policy: S.policy, realistic: S.realistic, games: S.games, turns: S.turns, workers: S.workers,
     });
   } catch (e) {
-    toast(e.message + (e.problems || []).slice(0, 6).map(p => `\n• ${p}`).join(""));
+    toast(e.message + ((e.data && e.data.problems) || []).slice(0, 6).map(p => `\n• ${p}`).join(""));
     return;
   }
   paintRun();
@@ -618,9 +581,9 @@ function paintRun() {
   if (r.status === "error") { setStatus(r.error, true); return; }
   const played = r.done - (r.resumed || 0);
   const left = running && played > 0 ? (r.total - r.done) * r.elapsed / played : null;
-  let t = `${fmtN(r.done)} / ${fmtN(r.total)} games · ${secs(r.elapsed)}`;
+  let t = `${N(r.done)} / ${N(r.total)} games · ${secs(r.elapsed)}`;
   if (left !== null && r.done < r.total) t += ` · about ${secs(left)} left`;
-  if (r.resumed) t += ` · ${fmtN(r.resumed)} reused from a saved run`;
+  if (r.resumed) t += ` · ${N(r.resumed)} reused from a saved run`;
   if (r.status === "done") t = `Done: ${t}`;
   if (r.status === "stopped") t = `Stopped: ${t}. Run again with the same settings to carry on.`;
   setStatus(t);
@@ -692,7 +655,7 @@ function renderResults() {
     const tr = h("tr", { class: "clickable" + (S.openRow === r.opponent ? " sel" : ""), onclick: () => { S.openRow = S.openRow === r.opponent ? null : r.opponent; renderResults(); } },
       h("td", {}, h("div", { class: "deckcell" }, artChip(r.face || r.opponent),
         h("div", { style: { minWidth: 0 } }, h("div", { class: "deckname" }, short(r.opponent)), h("div", { class: "decksub" }, styleName(r.policy)), fullEl(r.full), fitEl(r.fit)))),
-      h("td", { class: "num" }, pct(r.share)), h("td", { class: "num" }, fmtN(r.games)),
+      h("td", { class: "num" }, pct(r.share)), h("td", { class: "num" }, N(r.games)),
       h("td", {}, bar3(r.win, r.loss)),
       h("td", { class: "num" }, pct(r.win)), h("td", { class: "num", style: { color: "var(--faint)" } }, `${r.margin.toFixed(1)}`),
       ...vs.map(v => h("td", { class: "num" }, r.variants[v] ? deltaEl(r.variants[v].delta, r.variants[v].margin) : "–")));
@@ -701,7 +664,7 @@ function renderResults() {
   }
   box.append(h("table", { class: "grid res" }, h("thead", {}, head), tb));
   box.append(h("div", { class: "res-foot" },
-    h("span", {}, `${fmtN(R.games)} games a matchup, ${R.turns} turns, ${R.format}${R.since ? `, opponents' lists since ${R.since}` : ""}. ` +
+    h("span", {}, `${N(R.games)} games a matchup, ${R.turns} turns, ${R.format}${R.since ? `, opponents' lists since ${onDay(R.since)}` : ""}. ` +
       `${R.complete ? "" : "Stopped early: the numbers cover the games played. "}Game 1 only. Compare variants and playstyles rather than reading a win rate as a prediction.${R.caution || ""}`),
     R.run ? h("button", { type: "button", onclick: () => Past.note(R) }, "Keep the report as a note") : null));
   paintCards(box);
@@ -715,13 +678,13 @@ function detailRow(r, vs) {
   const grid = h("div", { class: "games" }, ...[...seq].slice(0, 400).map((c, i) =>
     h("button", { type: "button", class: `g ${c}`, title: `Game ${i + 1}: ${c === "W" ? "we win" : c === "L" ? "they win" : "still going"}`, onclick: e => { e.stopPropagation(); openReplay("as is", r.opponent, i); } })));
   if (!seq) return h("tr", { class: "detail" }, h("td", { colspan: 6 + vs.length }, h("h3", {}, "How the games went, as is"), h("div", { class: "kv" }, stats), h("div", { class: "note" }, "This comes from an old report, which kept the totals and not each game, so there's nothing to replay.")));
-  const right = [h("h3", {}, `Games 1–${Math.min(400, seq.length)} of ${fmtN(seq.length)}, as is: green we win, red they win, grey still going. Click one to replay it`), grid];
+  const right = [h("h3", {}, `Games 1–${Math.min(400, seq.length)} of ${N(seq.length)}, as is: green we win, red they win, grey still going. Click one to replay it`), grid];
   vs.forEach((v, i) => {
     const x = r.variants[v];
     if (!x) return;
     const btn = (seed, up) => h("button", { type: "button", class: up ? "up" : "down", title: "Replay this game with the variant", onclick: e => { e.stopPropagation(); openReplay(v, r.opponent, seed); } },
       `#${seed + 1} ${WORD[seq[seed]]} → ${WORD[(x.after || "")[seed]] || (up ? "better" : "worse")}`);
-    right.push(h("h3", { style: { marginTop: "14px" } }, `Variant ${i + 1}: ${x.changed} of ${fmtN(x.games)} games came out differently (as is → with the variant)`));
+    right.push(h("h3", { style: { marginTop: "14px" } }, `Variant ${i + 1}: ${x.changed} of ${N(x.games)} games came out differently (as is → with the variant)`));
     right.push(h("div", { class: "changed" }, ...x.better.slice(0, 12).map(sd => btn(sd, true)), ...x.worse.slice(0, 12).map(sd => btn(sd, false))));
     right.push(h("div", { class: "note" }, `Green: better with the variant (${x.better.length}); red: worse (${x.worse.length}). Each opens the variant's game; the same game number as is is one click away in the replay.`));
   });
@@ -987,4 +950,4 @@ function zonePop(e, label, list) {
 }
 document.addEventListener("click", e => { if (!e.target.closest(".zone-pop")) $$(".zone-pop").forEach(x => x.remove()); });
 
-boot();
+addEventListener("DOMContentLoaded", boot);  // when every script on the page is in

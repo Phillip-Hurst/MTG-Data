@@ -211,7 +211,7 @@ python mtg.py prep                                      the deck and list the pa
 
 ## Test your list
 
-The **Matchup Lab** page plays your 60 against real lists from your data, and shows you every game. It's best at one question: is this version of my list better than that one?
+The **Simulate** page plays your 60 against real lists from your data, and shows you every game. It's best at one question: is this version of my list better than that one?
 
 ![Setting up a run: your list, a swap, and the field to play against](img/lab-setup.png)
 
@@ -258,7 +258,7 @@ If another program or the other PC changed a note while you were writing in it, 
 
 ## Past runs
 
-Matchup Lab keeps every run under **Past runs**: what you asked for, the results, and the replays. They're drawn on one scale, so you can hold one against another.
+Simulate keeps every run under **Past runs**: what you asked for, the results, and the replays. They're drawn on one scale, so you can hold one against another.
 
 ![Past runs, each with its matchups on one scale](img/past-runs.png)
 
@@ -271,7 +271,7 @@ Runs are in `simulations/` in the format's folder. A longer run of the same thin
 
 ## Your games
 
-Matchup Lab has a **Your games** tab for Standard and Pioneer, the formats Arena has. It reads your games from untapped.gg, so you need their tracker running when you play.
+Simulate has a **Your games** tab for Standard and Pioneer, the formats Arena has. It reads your games from untapped.gg, so you need their tracker running when you play.
 
 1. Open your profile on mtga.untapped.gg and copy the address. It looks like `mtga.untapped.gg/profile/…/…`.
 2. Paste it on the tab and press **Get my games**. The first time takes the newest two sets, about 2 seconds a match. After that it only reads what's new.
@@ -344,11 +344,11 @@ How to read a row:
 
 **How far back.** Every format opens on its results since the last set or ban. The first menu on the page looks further: one set or ban further back at a time, everything on file, or a day you pick. A wider range has more matches, and some of its decks can't be played any more.
 
-**Right after a set or a ban** the era has little in it. Look further back with the menu. Matchup Lab borrows lists from the weeks before, leaves out any with cards that are no longer legal, and says so.
+**Right after a set or a ban** the era has little in it. Look further back with the menu. Simulate borrows lists from the weeks before, leaves out any with cards that are no longer legal, and says so.
 
 ### How far to trust the simulator
 
-Matchup Lab plays your list against these decks. Beside each one it shows how much of the deck the engine plays in full, when that's under 60%, and how its win rate there compares with real results, when that's been checked:
+Simulate plays your list against these decks. Beside each one it shows how much of the deck the engine plays in full, when that's under 60%, and how its win rate there compares with real results, when that's been checked:
 
 ```
 python mtg.py sim-check --format Standard --min-matches 1 --save

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Notes</title>
+<title>Notes, Matchup Lab</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="data.css">
@@ -12,7 +12,7 @@
 <body>
 <header class="top">
   <a class="mark" href="format.html" aria-label="Matchup Lab, the first page"><img src="icon.svg" alt=""></a>
-  <nav class="pages" aria-label="Pages"><a href="format.html">Format</a><a href="index.html">Matchup Lab</a><a href="notes.html" aria-current="page">Notes</a></nav>
+  <nav class="pages" aria-label="Pages"><a href="format.html">Format</a><a href="index.html">Simulate</a><a href="notes.html" aria-current="page">Notes</a></nav>
   <div class="pick" id="pick"></div>
   <select id="format" hidden></select>
   <div class="grow"></div>
@@ -29,8 +29,9 @@
 
 <div class="toast hidden" id="toast" role="alert"></div>
 <div class="zoom hidden" id="peek"><img alt=""></div>
-<script src="data.js"></script>
-<script src="md.js"></script>
-<script src="notes.js"></script>
+<script defer src="ui.js"></script>
+<script defer src="data.js"></script>
+<script defer src="md.js"></script>
+<script defer src="notes.js"></script>
 </body>
 </html>

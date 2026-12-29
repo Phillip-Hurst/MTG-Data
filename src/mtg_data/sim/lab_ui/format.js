@@ -2,54 +2,12 @@
 // The Format page: what's played, what wins, what beats what. The numbers come from analyze/format_view.py by way of
 // lab_server.py; the only sums done here are those of "What to play" and "Test plan", which follow what's typed in them.
 
-const $ = (s, el = document) => el.querySelector(s);
-const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-function h(tag, attrs = {}, ...kids) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k === "style") Object.assign(el.style, v);
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
-  return el;
-}
-const NS = "http://www.w3.org/2000/svg";
-function s(tag, attrs, ...kids) {
-  const el = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
-  el.append(...kids);
-  return el;
-}
-const fill = (el, ...kids) => el.replaceChildren(...h("div", {}, ...kids).childNodes);  // replaceChildren itself writes "null" for a null
-const N = n => Number(n).toLocaleString("en-US");
 const P = (x, d = 1) => (x === null || x === undefined ? "" : `${Number(x).toFixed(d)}%`);
 const count = (n, many) => `${N(n)} ${n === 1 ? many.replace(/s$/, "") : many}`;
 const ordinal = n => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] || "th"}`;
 // 1st, 5th–8th for a place, and 5–0 for a record
 const placed = (p, record = false) => String(p).replace(/-/g, "–").split("–").map(x => (!record && /^\d+$/.test(x) ? ordinal(+x) : x)).join("–");
 const signed = (x, d = 1) => { const t = Math.abs(x).toFixed(d); return +t ? `${x > 0 ? "+" : "−"}${t}` : t; };
-const short = n => (n || "").split(" // ")[0];
-const keep = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
-               set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private window */ } } };
-
-async function api(path, body) {
-  let r;
-  try {
-    r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  } catch (e) { throw new Error("The lab server has stopped. Start Matchup Lab again, then reload this page."); }
-  const data = await r.json().catch(() => null);
-  if (!r.ok) throw Object.assign(new Error((data && data.error) || `${r.status} ${r.statusText}`), { data });
-  return data;
-}
-function toast(msg, ok = false) {
-  const t = $("#toast");
-  t.textContent = msg; t.className = `toast${ok ? " ok" : ""}`;
-  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.add("hidden"), 7000);
-}
-
 const S = { view: null, sort: "now", size: keep.get("fv-size", 14), asked: 0, failed: false,
   field: null, custom: false, left: {},                              // custom: somebody has set the field. left: decks of it these results don't have
   cards: null, find: "", board: "either", kind: "", order: "either",  // the Cards tab
@@ -80,12 +38,12 @@ async function boot() {
   $("#from").addEventListener("change", () => {
     const day = $("#from").value;
     if (!/^20\d\d-\d\d-\d\d$/.test(day)) return;  // half typed
-    $("#window").prepend(h("option", { value: day }, `Since ${day}`)); $("#window").value = day;
+    $("#window").prepend(h("option", { value: day }, `Since ${onDay(day)}`)); $("#window").value = day;
     load();
   });
   $("#level").addEventListener("change", load);
   $("#csv").addEventListener("click", exportCsv);
-  $$(".tabs button").forEach(b => b.addEventListener("click", () => tab(b.dataset.tab)));
+  tabRow($(".tabs [role=tablist]"), tab);
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeDeck(); });
   setInterval(() => fetch("/api/info").catch(() => {}), 60000);  // the server stops when no page has asked anything for a while
   addEventListener("hashchange", () => tab(location.hash.slice(1)));
@@ -114,12 +72,25 @@ async function came(name) {
 
 function tab(name) {
   if (!/^[a-z]+$/.test(name) || !$(`#tab-${name}`)) name = "prep";
-  $$(".tabs button").forEach(b => { b.classList.toggle("on", b.dataset.tab === name); b.setAttribute("aria-selected", b.dataset.tab === name); });
-  $$(".tab").forEach(t => t.classList.toggle("on", t.id === `tab-${name}`));
+  showTab(name);
   history.replaceState(null, "", `#${name}`);
   for (const el of [$("#window"), $("#level")]) el.classList.toggle("hidden", name === "rotation");
   $("#from").classList.toggle("away", name === "rotation");  // it's always this era, from everywhere
   if (name === "rotation") Rotation.show();
+}
+
+// Until a format's numbers come there's nothing to show, so every tab says where they'll be. A narrower or wider look at the same
+// format keeps the last one on screen, dimmed.
+function waiting(fmt) {
+  if (S.view && S.view.format === fmt) return $(".fv").classList.add("rereading");
+  $("#window").disabled = $("#csv").disabled = true;
+  if (!$("#window").options.length) $("#window").append(h("option", {}, "This era"));
+  for (const t of $$(".fv .tab")) if (t.id !== "tab-rotation") t.replaceChildren(ghostRows(12, 24, 12, 9, 9, 26, 8));
+}
+function ready() {
+  $(".fv").classList.remove("rereading"); $("#tab-prep").classList.remove("busy");
+  $("#window").disabled = false; $("#csv").disabled = !S.view;
+  if (!S.view) for (const t of $$(".fv .tab")) if ($(".waiting", t)) t.replaceChildren();
 }
 
 function fail(text) { S.failed = true; $("#fresh").replaceChildren(h("ul", {}, h("li", { class: "bad" }, text))); }
@@ -129,21 +100,21 @@ async function load(again = false) {  // again: the same view with something new
   keep.set("fv-format", fmt); keep.set("fv-level", level);
   closeDeck();
   if (again !== true) {
-    $("#fresh").replaceChildren(h("span", { class: "muted" }, `Reading ${fmt}…`));
-    $("#tab-prep").classList.add("busy");
+    $("#fresh").replaceChildren(h("span", { class: "muted spinning" }, `Reading ${fmt}'s results…`));
+    waiting(fmt);
   }
   const ask = { format: fmt, since, level }, picked = PREP.asked;
   let v, yours;
   try { [v, yours] = await Promise.all([api("/api/format-view", ask), api("/api/prep", ask).catch(e => e)]); }
   catch (e) {
     if (mine !== S.asked) return;
-    fail(e.message); $("#tab-prep").classList.remove("busy");
+    fail(e.message); ready();
     if (S.view) pickers(S.view);  // what's on screen is still the last one that came
     return;
   }
   if (mine !== S.asked) return;
   S.view = v; S.cards = null;
-  $("#tab-prep").classList.remove("busy");
+  ready();
   if (S.shown && S.shown !== fmt) { S.saved = S.doubt = null; PREP.editing = false; }
   S.shown = fmt;
   takePrep(yours);
@@ -162,7 +133,7 @@ async function load(again = false) {  // again: the same view with something new
 function pickers(v) {
   $("#format").value = v.format; $("#level").value = v.level;
   const own = !v.windows.some(w => w.id === v.window.id);  // a day somebody picked
-  $("#window").replaceChildren(...[...v.windows, ...(own ? [v.window] : [])].map(w => h("option", { value: w.id }, w.label)), h("option", { value: "pick" }, "Pick a date…"));
+  $("#window").replaceChildren(...[...v.windows, ...(own ? [v.window] : [])].map(w => h("option", { value: w.id }, inDays(w.label))), h("option", { value: "pick" }, "Pick a date…"));
   $("#window").value = v.window.id;
   $("#from").classList.toggle("hidden", !own);
 }
@@ -179,15 +150,15 @@ function fresh() {
   if (t.lists) bits.push(bits.length ? ", " : "", h("b", {}, count(t.lists, "published lists")));
   const newest = [t.newest, t.newest_list].filter(Boolean).sort().pop();
   fill($("#fresh"),
-    h("span", { class: "sum" }, ...bits, newest ? `. Newest: ${newest}.` : ""),
-    v.window.why ? h("span", { class: "why" }, v.window.why) : null,
+    h("span", { class: "sum" }, ...bits, newest ? `. Newest: ${onDay(newest)}.` : ""),
+    v.window.why ? h("span", { class: "why" }, inDays(v.window.why)) : null,
     notes(v.warnings));
 }
 // What's wrong is said outright. What's worth knowing about the numbers is a click away: it's the same four lines every day.
 function notes(all) {
   const loud = all.filter(w => w.kind !== "info"), quiet = all.filter(w => w.kind === "info"), open = keep.get("fv-notes", false);
   const line = w => {  // what a terminal would be told to type is a button here
-    const [text, cmd] = w.text.split(/ Run: python mtg\.py refresh/);
+    const [text, cmd] = inDays(w.text).split(/ Run: python mtg\.py refresh/);
     return h("li", { class: w.kind }, text, cmd === undefined ? null : [" ", h("button", { type: "button", class: "link", onclick: () => Lab.update(S.view.format) }, `Update ${S.view.format}`)]);
   };
   return all.length ? h("ul", {}, loud.map(line), open ? quiet.map(line) : null, quiet.length ? h("li", { class: "fold" }, h("button", { type: "button", class: "link", "aria-expanded": String(open),
@@ -197,7 +168,6 @@ function notes(all) {
 // ------------------------------------------------------------------------------------------ names
 // The page names decks by itself. These are the few it would rather ask about: at most three, and only when the answer
 // moves a deck by a point or more. An answer is kept as a rule for every list like it.
-const and = xs => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0] || "");
 async function settle(body, button) {
   const v = S.view;
   if (button) button.disabled = true;
@@ -239,7 +209,7 @@ function buildsOf(d, stocks) {
   const rest = d.wins + d.losses - two.reduce((n, b) => n + b.wins + b.losses, 0);
   const line = (b, i) => h("tr", {}, h("td", {}, b.label ? h("b", {}, b.label) : null, b.label && b.plays.length ? ": " : "", b.plays.length ? and(b.plays.map(short)) : b.label ? "" : "The rest"),
     h("td", { class: "num" }, count(b.lists, "lists")), h("td", { class: "num" }, b.wins + b.losses ? `${b.wins}–${b.losses}` : ""), h("td", { class: "num" }, b.now === null ? "" : P(b.now)),
-    h("td", { class: "num" }, stocks[i] ? h("button", { type: "button", title: `${stocks[i].player}, ${stocks[i].event}, ${stocks[i].date}`, onclick: () => copyText(stocks[i].text, "Copied that build's list.") }, "Copy a list") : null));
+    h("td", { class: "num" }, stocks[i] ? h("button", { type: "button", title: `${stocks[i].player}, ${stocks[i].event}, ${onDay(stocks[i].date)}`, onclick: () => copyText(stocks[i].text, "Copied that build's list.") }, "Copy a list") : null));
   return [h("h3", {}, "Two builds"), h("p", { class: "sub" }, `${two[0].shared ? `They share ${two[0].shared}% of their cards. ` : ""}The cards only that build plays, its lists, its record and its last two weeks.${rest > 0 ? ` Another ${N(rest)} of the deck's matches were played by people whose list isn't on file.` : ""}`),
     h("table", { class: "fmt-t still" }, h("tbody", {}, two.map(line)))];
 }
@@ -296,7 +266,7 @@ function decks() {
   fill(box,
     h("p", { class: "lead" }, `Share is ${by}. In the win-rate column the tick is the record as played, the bar its 95% range, and the dot the estimate, `
       + "which leans toward 50% when there's little behind it. Green and red dots are the decks whose results say more than luck would."
-      + (now ? ` Last 2 weeks is of the ${N(now.n)} ${now.of === "players" ? "players" : "published lists, mostly winners,"} since ${now.since}, with the change from the weeks before, in color when it's more than luck would do.` : "")),
+      + (now ? ` Last 2 weeks is of the ${N(now.n)} ${now.of === "players" ? "players" : "published lists, mostly winners,"} since ${onDay(now.since)}, with the change from the weeks before, in color when it's more than luck would do.` : "")),
     h("table", { class: "fmt-t" },
       h("thead", {}, h("tr", {}, h("th", {}, "Deck"), th("share"), now ? th("now", "num") : null, h("th", { class: "byweek" }, "By week"), h("th", { class: "num" }, "Record"), now ? h("th", { class: "num" }, "2-week record") : null, th("est"),
         h("th", { class: "num" }, "Estimate"), th("good", "num"), th("cut", "num"))),
@@ -379,7 +349,7 @@ async function cards() {
   const kinds = [...new Set(k.cards.map(c => c.kind).filter(Boolean))].sort();
   box.replaceChildren(
     h("p", { class: "lead" }, `Share of the ${N(k.lists)} published lists that play each card. These lists are mostly winners. ${k.whole < k.lists ? `Sideboard numbers are of the ${N(k.whole)} that came with one. ` : ""}Copies is the average when it's played, main and side together.`
-      + (moved ? ` Change compares the ${N(k.recent)} lists since ${k.since} with the ${N(k.before)} before them, in points.` : "")),
+      + (moved ? ` Change compares the ${N(k.recent)} lists since ${onDay(k.since)} with the ${N(k.before)} before them, in points.` : "")),
     h("div", { class: "bar-row" }, h("input", { type: "search", placeholder: "Find a card", value: S.find, "aria-label": "Find a card", oninput: e => { S.find = e.target.value; redo(); } }),
       pick("Which board", "board", { either: "Main or side", main: "Maindeck", side: "Sideboard" }),
       pick("Card type", "kind", { "": "Every type", ...Object.fromEntries(kinds.map(x => [x, x])) }), moved ? pick("Order", "order", orders) : null),
@@ -533,7 +503,7 @@ async function gauntlet(rows, button) {
       const k = await api("/api/format-deck", { format: v.format, since: v.window.id, level: v.level, name: r.name });
       if (!k.stock) { none.push(short(r.name)); continue; }
       const st = k.stock;
-      out.push(`// ${short(r.name)}: ${P(ofField(S.field || baseField(), r.name))} of the field, ${r.n} matches to play\n// ${st.player}, ${st.event}, ${st.date}. ${st.url}\n${st.text}`);
+      out.push(`// ${short(r.name)}: ${P(ofField(S.field || baseField(), r.name))} of the field, ${r.n} matches to play\n// ${st.player}, ${st.event}, ${onDay(st.date)}. ${st.url}\n${st.text}`);
     }
   } catch (e) { toast(e.message); return; } finally { button.disabled = false; }
   save(`${slug(v.format)}-gauntlet-${v.window.since}.txt`, out.join("\n\n"));
@@ -551,15 +521,15 @@ const LEVELS = { pro: "Pro", major: "Major", event: "Local or qualifier", mtgo: 
 function events() {
   const v = S.view, box = $("#tab-events"), all = [...v.events, ...(v.others || [])].sort((a, b) => b.date.localeCompare(a.date) || (b.players || 0) - (a.players || 0)), kept = v.kept_out || [];
   const out = Object.entries(v.left_out).map(([k, n]) => `${n} ${k}`).join(", "), partial = v.events.filter(e => !e.whole).length;
-  const theirs = kept.length ? h("section", { class: "kept-out" }, h("h3", {}, "Left out by you"), h("ul", {}, kept.map(e => h("li", {}, h("span", {}, e.name || e.id), h("span", { class: "muted" }, e.date), h("button", { type: "button", class: "link", onclick: x => leaveOut(e, false, x.target) }, "Put back"))))) : null;
+  const theirs = kept.length ? h("section", { class: "kept-out" }, h("h3", {}, "Left out by you"), h("ul", {}, kept.map(e => h("li", {}, h("span", {}, e.name || e.id), h("span", { class: "muted" }, onDay(e.date)), h("button", { type: "button", class: "link", onclick: x => leaveOut(e, false, x.target) }, "Put back"))))) : null;
   if (!all.length) return fill(box, h("div", { class: "empty" }, v.published ? `Match results here come from ${v.published.sources.join("; ")}.` : "No events in this window."), theirs);
   fill(box, h("p", { class: "lead" }, "Everything on file. Open an event to see who played what, put a deck's name right, or leave the event out of the numbers."
       + (partial ? ` MTGO publishes the top 32. Where that's the whole field, or nearly, everyone's record counts. In the ${partial} larger one${partial === 1 ? "" : "s"} marked top 8, only the bracket does: the records of the best 32 of 90 players would flatter every deck.` : "")),
     theirs,
     h("table", { class: "fmt-t" },
-      h("thead", {}, h("tr", {}, h("th", {}, "Date"), h("th", {}, "Event"), h("th", {}, "Level"), h("th", { class: "num" }, "Players"), h("th", { class: "num" }, "Lists"), h("th", { class: "num", title: "Every match on file, draws and mirrors included. The total above counts only the ones that say which deck won." }, "Matches"))),
-      h("tbody", {}, all.map(e => h("tr", { onclick: () => openEvent(e) }, h("td", {}, e.date), h("td", {}, h("button", { type: "button", class: "name" }, e.name)),
-        h("td", { class: "muted" }, LEVELS[e.level]), h("td", { class: "num" }, e.players ? N(e.players) : ""), h("td", { class: "num" }, e.lists ? N(e.lists) : ""),
+      h("thead", {}, h("tr", {}, h("th", {}, "Date"), h("th", {}, "Event"), h("th", { class: "extra" }, "Level"), h("th", { class: "num extra" }, "Players"), h("th", { class: "num" }, "Lists"), h("th", { class: "num", title: "Every match on file, draws and mirrors included. The total above counts only the ones that say which deck won." }, "Matches"))),
+      h("tbody", {}, all.map(e => h("tr", { onclick: () => openEvent(e) }, h("td", { class: "day" }, onDay(e.date)), h("td", {}, h("button", { type: "button", class: "name" }, e.name)),
+        h("td", { class: "muted extra" }, LEVELS[e.level]), h("td", { class: "num extra" }, e.players ? N(e.players) : ""), h("td", { class: "num" }, e.lists ? N(e.lists) : ""),
         h("td", { class: "num" }, e.matches ? N(e.matches) : h("span", { class: "muted" }, "none"), !e.matches || e.whole ? "" : h("span", { class: "tag" }, "top 8")))))),
     out ? h("p", { class: "foot" }, `Left out by the tool: ${out}.`) : null);
 }
@@ -610,7 +580,7 @@ async function openDeck(name) {
     h("div", { class: "muted" }, `${P(d.share)} of ${v.share_from}` + (d.rate !== null ? `, ${d.wins}–${d.losses}, estimate ${P(d.est)}` : ""))),
     h("button", { type: "button", onclick: closeDeck, "aria-label": "Close" }, "Close"));
   const body = h("div", {}, h("p", { class: "muted" }, "Reading its lists…"));
-  const lab = h("p", { class: "links" }, h("a", { href: `index.html?format=${encodeURIComponent(v.format)}&vs=${encodeURIComponent(name)}` }, "Play against it in Matchup Lab"),
+  const lab = h("p", { class: "links" }, h("a", { href: `index.html?format=${encodeURIComponent(v.format)}&vs=${encodeURIComponent(name)}` }, "Simulate this matchup"),
     name === yourDeck() ? h("span", { class: "muted" }, "Your deck") : d.vague ? null : link("Make it your deck", () => { closeDeck(); setDeck(name); tab("prep"); }));
   if (box.classList.contains("hidden")) openDeck.from = document.activeElement;  // and the keyboard goes back there after
   const yours = h("div", { class: "your-note" });
@@ -632,7 +602,7 @@ async function openDeck(name) {
     buildsOf(d, k.builds || []),
     d.made ? nameOf(d) : null,
     st ? h("h3", {}, k.builds && k.builds.length ? "The list closest to all of them" : "The list to test against") : null,
-    st ? h("p", { class: "sub" }, `${st.of > 1 ? `Of ${N(st.of)} full lists since ${v.window.since}, the one most like the rest. ` : ""}`, h("a", { href: st.url, target: "_blank", rel: "noopener" }, st.player || "The list"), `, ${st.event}, ${st.date}.`) : null,
+    st ? h("p", { class: "sub" }, `${st.of > 1 ? `Of ${N(st.of)} full lists since ${onDay(v.window.since)}, the one most like the rest. ` : ""}`, h("a", { href: st.url, target: "_blank", rel: "noopener" }, st.player || "The list"), `, ${st.event}, ${onDay(st.date)}.`) : null,
     st ? h("div", { class: "acts" }, h("button", { type: "button", onclick: () => copyList(st) }, "Copy the list"),
       st.mtgo !== st.text ? h("button", { type: "button", title: "MTGO sells the Spider-Man cards under other names", onclick: () => copyList(st, true) }, "Copy for MTGO") : null,
       h("button", { type: "button", onclick: () => save(`${slug(short(name))}.txt`, st.text) }, "Download")) : null,
@@ -645,11 +615,11 @@ async function openDeck(name) {
     k.side.length ? h("h3", {}, "Sideboard") : null, k.side.length ? cards(k.side) : null,
     k.best.length ? h("h3", {}, "Best finishes") : null,
     k.best.length ? h("ul", {}, k.best.slice(0, 12).map(b => h("li", {}, h("a", { href: b.url, target: "_blank", rel: "noopener" }, b.place ? `${placed(b.place)}${b.of ? ` of ${N(b.of)}` : ""}` : b.record ? b.record.replace("-", "–") : "List"),
-      ` ${b.player}`, h("span", { class: "muted" }, `, ${b.event}, ${b.date}${b.record && b.place ? `, ${b.record.replace(/-/g, "–")}` : ""}`)))) : null,
+      ` ${b.player}`, h("span", { class: "muted" }, `, ${b.event}, ${onDay(b.date)}${b.record && b.place ? `, ${b.record.replace(/-/g, "–")}` : ""}`)))) : null,
     v.builds && !d.made ? nameOf(d) : null);
 }
 const copyList = (st, mtgo = false) => (mtgo ? copyText(st.mtgo, "Copied, with MTGO's names for the Spider-Man cards.")
-  : copyText(st.text, st.mtgo === st.text ? "Copied. It pastes into Moxfield, MTGO, Arena and Matchup Lab." : "Copied, with the names cards have on paper. It pastes into Moxfield and Matchup Lab."));
+  : copyText(st.text, st.mtgo === st.text ? "Copied. It pastes into Moxfield, MTGO, Arena and Simulate." : "Copied, with the names cards have on paper. It pastes into Moxfield and Simulate."));
 // What you've written about a deck, the start of it, with the way to the rest.
 async function noteFor(name, box, still) {
   const f = S.view.format, to = id => `notes.html?format=${encodeURIComponent(f)}#${encodeURIComponent(id)}`;
@@ -695,4 +665,4 @@ function exportCsv() {
   toast("Saved two files: decks and matchups.", true);
 }
 
-boot();
+addEventListener("DOMContentLoaded", boot);  // when every script on the page is in

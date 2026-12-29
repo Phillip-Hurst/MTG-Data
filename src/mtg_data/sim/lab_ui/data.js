@@ -4,47 +4,17 @@
 // It asks lab_data.py for everything. A page says what to do with a change by handing over a few functions: see Lab.start.
 
 const Lab = (() => {
-  const $ = (q, el = document) => el.querySelector(q);
-  function h(tag, attrs = {}, ...kids) {
-    const el = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs || {})) {
-      if (v === null || v === undefined || v === false) continue;
-      if (k === "class") el.className = v;
-      else if (k === "style") Object.assign(el.style, v);
-      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-      else el.setAttribute(k, v === true ? "" : v);
-    }
-    for (const kid of kids.flat(3)) if (kid !== null && kid !== undefined && kid !== false) el.append(kid instanceof Node ? kid : String(kid));
-    return el;
-  }
-  function s(tag, attrs, ...kids) {
-    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
-    for (const [k, v] of Object.entries(attrs || {})) if (v !== null && v !== undefined) el.setAttribute(k, v);
-    el.append(...kids.flat());
-    return el;
-  }
   // A word about something that was done, with the way back from it.
   function offer(text, label, go) {
     const t = $("#toast"), done = () => t.classList.add("hidden");
     t.className = "toast ok with";
     t.replaceChildren(h("span", {}, text), h("button", { type: "button", class: "link", onclick: () => { done(); go(); } }, label), h("button", { type: "button", class: "shut", "aria-label": "Close", onclick: done }, icon(ICONS.close, 13)));
-    clearTimeout(offer.timer); offer.timer = setTimeout(done, 12000);
+    clearTimeout(toast.timer); toast.timer = setTimeout(done, 12000);
   }
-  const N = n => Number(n).toLocaleString("en-US");
-  const and = xs => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0] || "");
   const icon = (d, size = 16) => s("svg", { viewBox: "0 0 16 16", width: size, height: size, "aria-hidden": "true", class: "ico" }, s("path", { d, fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round" }));
   const ICONS = { pen: "M3 13l.8-3.2 7-7 2.4 2.4-7 7L3 13zM9.4 4.2l2.4 2.4", bin: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5", back: "M9.5 3.5 5 8l4.5 4.5", find: "M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10.3 10.3 14 14", undo: "M6 3 3 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H6", out: "M9.5 3h3.5v3.5M13 3 7.5 8.5M11.5 9.5V13H3V4.5h3.5", chevron: "M4 6.5 8 10.5 12 6.5", check: "M3.5 8.5 6.5 11.5 12.5 4.5", plus: "M8 3.5v9M3.5 8h9", close: "M4 4l8 8M12 4l-8 8", again: "M13 8a5 5 0 1 1-1.6-3.7M13 2.5v2.6h-2.6", look: "M8 4v5M8 11.8v.1", skip: "M4 8h8" };
 
   const D = { data: null, days: {}, hooks: null, timer: null, open: false, menu: false, adding: null, asking: null, log: null, was: null, error: null, tried: false, list: false, back: null, made: {}, shown: {} };
-
-  async function api(path, body) {
-    let r;
-    try { r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
-    catch (e) { throw new Error("The lab server has stopped. Start Matchup Lab again, then reload this page."); }
-    const got = await r.json().catch(() => null);
-    if (!r.ok) throw new Error((got && got.error) || `${r.status} ${r.statusText}`);
-    return got;
-  }
 
   // ---------------------------------------------------------------------------------------- times, in words
   const at = iso => iso.slice(11, 16);
@@ -53,8 +23,6 @@ const Lab = (() => {
     const t = new Date(iso), ago = Math.round((midnight(new Date()) - midnight(t)) / DAY);
     return ago <= 0 ? `today at ${at(iso)}` : ago === 1 ? `yesterday at ${at(iso)}` : ago < 7 ? `${ago} days ago` : `on ${dayName(iso.slice(0, 10))}`;
   }
-  const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  const dayName = (d, short = false) => `${+d.slice(8, 10)} ${short ? MONTHS[+d.slice(5, 7) - 1].slice(0, 3) : MONTHS[+d.slice(5, 7) - 1]}`;
   const weekday = d => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(`${d}T12:00`).getDay()];
   const long = sec => (sec < 60 ? `${Math.max(1, Math.round(sec))} s` : sec < 3600 ? `${Math.round(sec / 60)} min` : `${Math.floor(sec / 3600)} h ${Math.round(sec % 3600 / 60)} min`);
 
@@ -402,5 +370,5 @@ const Lab = (() => {
     addEventListener("focus", look);  // back from another window: the schedule may have run since
     paint(); look();
   }
-  return { h, s, api, icon, ICONS, N, dayName, when, offer, start, paint, open: openSheet, update: name => { if (!running()) update([name]); openSheet(); }, running };
+  return { icon, ICONS, when, offer, start, paint, open: openSheet, update: name => { if (!running()) update([name]); openSheet(); }, running };
 })();

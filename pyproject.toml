@@ -61,6 +61,7 @@ ignore = [
 "tests/test_rotation.py" = ["E501"]
 "tests/test_arena.py" = ["E501"]
 "tests/test_page_js.py" = ["E501"]
+"tests/test_pages.py" = ["E501"]
 "tests/test_format_view.py" = ["E501"]
 "tests/test_lab_notes.py" = ["E501"]
 # Report builders: each long line is one sentence of the generated note, kept whole

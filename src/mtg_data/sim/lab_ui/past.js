@@ -5,8 +5,7 @@
 const Past = (() => {
   const L = { runs: null, bin: [], deck: "", open: null, fmt: null, asked: 0, error: null };
   const ask = (what, body = {}) => api(`/api/runs/${what}`, { format: L.fmt, ...body });
-  const day = iso => `${Lab.dayName(iso.slice(0, 10), true)}${iso.slice(0, 4) === String(new Date().getFullYear()) ? "" : ` ${iso.slice(0, 4)}`}`;
-  const plural = (n, one) => `${fmtN(n)} ${one}${n === 1 ? "" : "s"}`;
+  const plural = (n, one) => `${N(n)} ${one}${n === 1 ? "" : "s"}`;
 
   async function load() {
     const mine = ++L.asked, f = $("#format").value;
@@ -37,7 +36,7 @@ const Past = (() => {
     const facts = [`${plural(r.games, "game")} against ${plural(r.rows.length, "deck")}`, vs.length ? plural(vs.length, "variant") : null, r.complete ? null : "stopped early", r.by === "terminal" ? "run by Claude or from a terminal" : r.old ? "from a report" : null].filter(Boolean).join(", ");
     const show = () => open(r), again = r.again ? h("button", { type: "button", class: "link", onclick: () => setUp(r) }, "Set up again") : null;
     return h("li", { class: on ? "on" : "" },
-      h("div", { class: "id" }, artChip(r.face || r.deck), h("div", {}, h("button", { type: "button", class: "name", id: `run-${id}`, onclick: show }, r.title || r.deck), h("div", { class: "decksub" }, `${day(r.when)}${r.old ? "" : `, ${r.when.slice(11, 16)}`}`), h("div", { class: "decksub" }, facts))),
+      h("div", { class: "id" }, artChip(r.face || r.deck), h("div", {}, h("button", { type: "button", class: "name", id: `run-${id}`, onclick: show }, r.title || r.deck), h("div", { class: "decksub" }, `${onDay(r.when)}${r.old ? "" : `, ${r.when.slice(11, 16)}`}`), h("div", { class: "decksub" }, facts))),
       h("button", { type: "button", class: "plot", onclick: show, tabindex: -1, "aria-hidden": "true" }, plot(r)),
       h("div", { class: "sum" }, h("b", {}, pct(base.win)), h("span", {}, `${pct(base.loss)} lost`),
         vs.map((v, i) => { const x = r.field_delta[v]; return x ? h("span", { title: v }, `Variant ${i + 1} `, deltaEl(x.delta, x.margin)) : null; })),
@@ -47,8 +46,8 @@ const Past = (() => {
   }
   function plot(r) {
     const W = 600, H = 34, most = Math.max(...r.rows.map(x => x[1]), 0.1), avg = (r.field["as is"] || {}).win;
-    const el = Lab.s("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none" }), x = p => p / 100 * W;
-    for (const p of [0, 25, 50, 75, 100]) el.append(Lab.s("line", { x1: x(p), x2: x(p), y1: 0, y2: H, class: p === 50 ? "half" : "tick", "vector-effect": "non-scaling-stroke" }));
+    const el = s("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none" }), x = p => p / 100 * W;
+    for (const p of [0, 25, 50, 75, 100]) el.append(s("line", { x1: x(p), x2: x(p), y1: 0, y2: H, class: p === 50 ? "half" : "tick", "vector-effect": "non-scaling-stroke" }));
     const dots = h("div", { class: "dots" }, el, [...r.rows].sort((a, b) => b[1] - a[1]).map(([o, share, win]) => { const d = 7 + 10 * Math.sqrt(share / most); return h("i", { title: `${short(o)}: ${pct(win)} won, ${pct(share)} of the field`, style: { left: `${win}%`, width: `${d}px`, height: `${d}px` } }); }), avg === undefined ? null : h("b", { style: { left: `${avg}%` } }));
     return dots;
   }
@@ -79,7 +78,7 @@ const Past = (() => {
   function heading(R) {
     if (!R.when) return "";
     const r = (L.runs || []).find(x => x.id === R.run), last = S.run && S.run.results;
-    return h("div", { class: "past-of" }, h("div", {}, h("b", {}, R.title || R.deck), h("span", { class: "muted" }, ` ${day(R.when)}${r && r.old ? "" : `, ${R.when.slice(11, 16)}`}`), R.comment ? h("p", {}, R.comment) : null),
+    return h("div", { class: "past-of" }, h("div", {}, h("b", {}, R.title || R.deck), h("span", { class: "muted" }, ` ${onDay(R.when)}${r && r.old ? "" : `, ${R.when.slice(11, 16)}`}`), R.comment ? h("p", {}, R.comment) : null),
       h("div", { class: "do" }, r && r.again ? h("button", { type: "button", onclick: () => setUp(r) }, "Set up again") : null, last && last.run !== R.run ? h("button", { type: "button", class: "ghost", onclick: () => { S.results = last; S.openRow = null; renderResults(); paint(); } }, "Back to the last run") : null, h("button", { type: "button", class: "ghost", onclick: () => tab("past") }, "All past runs")));
   }
   // The same list, swaps and options on the left again, to run as they were or with something changed.
@@ -101,7 +100,7 @@ const Past = (() => {
       const had = new Set(L.bin.map(x => x.id)), d = await ask("delete", { id: r.id }), now = d.bin.find(x => !had.has(x.id));
       took(d);
       if (S.results && S.results.run === r.id) { S.results.run = null; if (S.results.when) { S.results = (S.run && S.run.results) || null; } renderResults(); }
-      if (now) Lab.offer(`${r.title || r.deck}, ${day(r.when)}, is in the bin.`, "Put it back", () => back(now.id)); else toast(`${r.deck}, ${day(r.when)}, is in the bin on the Notes page.`, true);
+      if (now) Lab.offer(`${r.title || r.deck}, ${onDay(r.when)}, is in the bin.`, "Put it back", () => back(now.id)); else toast(`${r.deck}, ${onDay(r.when)}, is in the bin on the Notes page.`, true);
     } catch (e) { toast(e.message); }
   }
   async function back(id) { try { took(await ask("restore", { id })); } catch (e) { toast(e.message); } }

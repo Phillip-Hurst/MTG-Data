@@ -375,7 +375,7 @@ def _images(c):
 
 
 def _deck_name(deck):
-    return deck["cmd"].split(" // ")[0].split(",")[0] if deck.get("cmd") else "deck"
+    return deck["cmd"].split(" // ")[0].split(",")[0] if deck.get("cmd") else "Your list"
 
 
 def _read_json(path, default):

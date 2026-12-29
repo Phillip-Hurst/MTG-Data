@@ -40,8 +40,8 @@ playwright install chromium
 |---|---|
 | Know what you'll face on Saturday | [Format, on the Prep tab](#prep-for-an-event) |
 | See what's winning, and how sure that is | [Format, on the Decks and Matchups tabs](#read-the-format) |
-| Find out if a swap helps your deck | [Matchup Lab](#test-your-list) |
-| Go back over your own Arena games | [Matchup Lab, on Your games](#go-over-your-own-games) |
+| Find out if a swap helps your deck | [Simulate](#test-your-list) |
+| Go back over your own Arena games | [Simulate, on Your games](#go-over-your-own-games) |
 | Write down what you've learned | [Notes](#keep-notes) |
 | Know what rotation takes from your deck | [Format, on the Rotation tab](#get-ahead-of-rotation) |
 | Add a format, or bring it all up to date | [The format menu and Update data](#keep-it-up-to-date) |
@@ -280,7 +280,7 @@ and the [user guide](docs/user-guide.md) covers each one. The ones you'd use mos
 | `python mtg.py rotation --list mylist.txt` | The Rotation tab, as text |
 | `python scripts/setup_workspace.py` | Setup by questions, if you want your data somewhere else |
 
-To work on the code, `pip install -e ".[dev]"` adds pytest and ruff.
+To work on the code, start with [CONTRIBUTING.md](https://github.com/Phillip-Hurst/MTG-Data/blob/main/CONTRIBUTING.md).
 
 ## Architecture
 

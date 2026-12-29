@@ -94,7 +94,7 @@ function band(d, p) {
       `Its matchup estimates, weighted by the field: ${ordinal(rank.indexOf(me) + 1)} of ${rank.length} if you don't ask how sure they are.`) : null,
     d.rate !== null ? tile("Record", `${N(d.wins)}–${N(d.losses)}`, [`${P(d.rate)}, range ${d.lo.toFixed(0)} to ${d.hi.toFixed(0)}`,
       d.late && d.late[0] + d.late[1] ? [h("br"), `${d.late[0]}–${d.late[1]} in the last 2 weeks`] : ""].flat(), halves(d)) : null,
-    d.now !== null ? tile("Last 2 weeks", P(d.now), [d.now > 0 ? (busy === 1 ? "most played" : `${ordinal(busy)} most played`) : "none", before], `Of the ${v.now.of === "players" ? "players" : "published lists, mostly winners,"} since ${v.now.since}`)
+    d.now !== null ? tile("Last 2 weeks", P(d.now), [d.now > 0 ? (busy === 1 ? "most played" : `${ordinal(busy)} most played`) : "none", before], `Of the ${v.now.of === "players" ? "players" : "published lists, mostly winners,"} since ${onDay(v.now.since)}`)
       : tile(v.share_from === "players" ? "Share of players" : "Share of lists", P(d.share), count(v.share_from === "players" ? d.players : d.lists, v.share_from)),
     d.cut_of >= 8 ? tile("Top 8s", `${d.cuts} of ${d.cut_of}`, `the field makes ${P(t.cut_rate, 0)}`, "Of its players in events of 32 or more where everybody's deck is known. A top 8 from any other event isn't counted, since there's no telling how many missed.") : null,
   ];
@@ -133,7 +133,7 @@ function editor(p) {
   const save = h("button", { type: "button", class: "primary", onclick: e => (area.value.trim() ? done(area.value, e.target) : area.focus()) }, "Save the list");
   area.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) save.click(); });
   return h("div", { class: "editor" }, area, h("div", { class: "line" }, save, h("button", { type: "button", onclick: () => file.click() }, "Open a file…"), file,
-    lab && lab !== area.value ? h("button", { type: "button", onclick: () => { area.value = PREP.drafts[v.format] = lab; area.focus(); } }, "Use the one in Matchup Lab") : null,
+    lab && lab !== area.value ? h("button", { type: "button", onclick: () => { area.value = PREP.drafts[v.format] = lab; area.focus(); } }, "Use the one on Simulate") : null,
     p.list ? h("button", { type: "button", class: "ghost", onclick: e => done(null, e.target) }, "Remove it") : null,
     p.deck ? h("button", { type: "button", class: "ghost", onclick: () => { delete PREP.drafts[v.format]; PREP.editing = false; prepTab(); } }, "Cancel") : null,
     h("span", { class: "muted" }, "Moxfield, MTGO and Arena exports all work.")));
@@ -195,13 +195,12 @@ function some(id, rows, n, draw) {
 }
 const cardRef = name => h("a", { class: "cardref", "data-card": name, href: `https://scryfall.com/search?q=${encodeURIComponent(`!"${name}"`)}`, target: "_blank", rel: "noopener" }, short(name));
 const board = b => (b === "side" ? h("span", { class: "tag" }, "side") : null);
-const since = p => (p.lately ? p.lately.since : "");
 const lists = n => count(n, "lists");
 
 function listPanel(p) {
   const c = p.compare, u = p.usual;
   if (!c || c.n < 3) return panel("Your list beside the others", null, h("p", { class: "muted" }, c && c.n ? `There ${c.n === 1 ? "is 1 list" : `are ${c.n} lists`} on file, too few to say what's usual.` : "There are no lists on file to compare it with."));
-  const from = u.of === "lately" ? `${lists(c.n)} from the last two weeks` : `${lists(c.n)} since ${u.since}`;
+  const from = u.of === "lately" ? `${lists(c.n)} from the last two weeks` : `${lists(c.n)} since ${onDay(u.since)}`;
   const of = (r, many, share) => (r.of >= 20 ? `${r[share]}%` : `${r[many]} of ${r.of}`);  // six lists aren't a percentage
   const which = u.build ? `, the build with ${and((u.build.plays || []).slice(0, 2).map(short)) || u.build.label || "the most lists"}` : "";
   const row = (r, tail) => h("tr", {}, h("td", {}, cardRef(r.card), board(r.board)), h("td", {}, tail));
@@ -218,8 +217,8 @@ function listPanel(p) {
 
 function latelyPanel(d, p) {
   const l = p.lately, had = p.list && p.list.cards;
-  const title = "What its pilots are changing", span = `${lists(l.recent)} since ${l.since}, against ${l.before} before.`;
-  if (!l.cards) return panel(title, null, h("p", { class: "muted" }, `Too few lists to say: ${l.recent} since ${l.since}, and ${l.before} before that.`));
+  const title = "What its pilots are changing", span = `${lists(l.recent)} since ${onDay(l.since)}, against ${l.before} before.`;
+  if (!l.cards) return panel(title, null, h("p", { class: "muted" }, `Too few lists to say: ${l.recent} since ${onDay(l.since)}, and ${l.before} before that.`));
   if (!l.cards.length) return panel(title, span, h("p", { class: "muted" }, "Nothing's moved by more than luck would move it."));
   const you = r => { const n = had && had[r.board][r.card]; return had ? h("td", { class: "num muted" }, n ? `you: ${n}` : "") : null; };
   return panel(title, `${span} The share of them playing each card.`, ...some("lately", l.cards, 8, xs => h("table", { class: "lines" }, h("tbody", {}, xs.map(r => h("tr", {},
@@ -236,12 +235,12 @@ function finishPanel(d, p) {
     const c = f.changes, none = x => !x || !x.up.length && !x.down.length, same = c && none(c.main) && none(c.side);
     const lots = c && [...c.main.up, ...c.main.down].reduce((a, [n]) => a + n, 0) > 24;
     return h("li", {}, h("div", {}, h("b", {}, f.place ? `${placed(f.place)}${f.of ? ` of ${N(f.of)}` : ""}` : placed(f.record, true)), " ", h("a", { href: f.url, target: "_blank", rel: "noopener" }, f.player || "A list"),
-      h("span", { class: "muted" }, `, ${f.event}, ${f.date}`)),
-      f.also.length ? h("div", { class: "chgs muted" }, `The same list, card for card: ${and(f.also.map(a => `${a.player} (${a.place ? placed(a.place) : placed(a.record, true)}${a.event === f.event && a.date === f.date ? "" : `, ${a.date}`})`))}`) : null, !c ? null : same ? h("div", { class: "chgs muted" }, c.side || p.commander ? "The consensus list, card for card" : "The consensus maindeck, card for card. There's no sideboard on file.") : lots ? h("div", { class: "chgs muted" }, "A long way from the consensus list") : [part("main", c.main), part("side", c.side), c.side || p.commander ? null : h("div", { class: "chgs muted" }, "No sideboard on file.")]);
+      h("span", { class: "muted" }, `, ${f.event}, ${onDay(f.date)}`)),
+      f.also.length ? h("div", { class: "chgs muted" }, `The same list, card for card: ${and(f.also.map(a => `${a.player} (${a.place ? placed(a.place) : placed(a.record, true)}${a.event === f.event && a.date === f.date ? "" : `, ${onDay(a.date)}`})`))}`) : null, !c ? null : same ? h("div", { class: "chgs muted" }, c.side || p.commander ? "The consensus list, card for card" : "The consensus maindeck, card for card. There's no sideboard on file.") : lots ? h("div", { class: "chgs muted" }, "A long way from the consensus list") : [part("main", c.main), part("side", c.side), c.side || p.commander ? null : h("div", { class: "chgs muted" }, "No sideboard on file.")]);
   };
   const c = p.copy, whose = c ? h("a", { href: c.url, target: "_blank", rel: "noopener" }, `${c.player || "one"}'s`) : null;
   return panel("Newest good results", [p.usual.n >= 3 ? "What each changed from the consensus list, the cards most of them agree on. " : "", c ? [c.of < 3 ? (c.of === 1 ? "There's one full list on file, " : "There are two full lists on file. One is ")
-    : p.usual.of === "lately" ? "Of the last two weeks' real lists, the one most like the rest is " : `Of the real lists since ${p.usual.since}, the one most like the rest is `, whose, ". ",
+    : p.usual.of === "lately" ? "Of the last two weeks' real lists, the one most like the rest is " : `Of the real lists since ${onDay(p.usual.since)}, the one most like the rest is `, whose, ". ",
     link("Copy it", () => copyList(c)), c.mtgo !== c.text ? [" or ", link("copy it for MTGO", () => copyList(c, true), "MTGO sells the Spider-Man cards under other names")] : null, "."] : null].flat(2),
     h("ul", { class: "results" }, p.finishes.map(one)));
 }
@@ -250,7 +249,7 @@ function movedPanel(p) {
   const m = p.moved, cards = p.adopted || [];
   const title = "What's moved in the format";
   if (!m) return panel(title, null, h("p", { class: "muted" }, "There isn't enough from the last two weeks, or from before them, to say."));
-  const sub = `${N(m.n)} ${m.of} since ${m.since}, against ${N(m.before)} before. Only moves bigger than luck usually makes.`;
+  const sub = `${N(m.n)} ${m.of} since ${onDay(m.since)}, against ${N(m.before)} before. Only moves bigger than luck usually makes.`;
   if (!m.decks.length && !cards.length) return panel(title, sub, h("p", { class: "muted" }, "Nothing has."));
   return panel(title, sub,
     m.decks.length ? some("decks", m.decks, 6, xs => h("table", { class: "lines" }, h("tbody", {}, xs.map(r => h("tr", {}, h("td", {}, S.view.decks.some(d => d.name === r.name) ? link(short(r.name), () => openDeck(r.name)) : short(r.name)), h("td", { class: "num" }, fromTo(r.was, r.now, 1))))))) : null,
