@@ -286,6 +286,8 @@ const peek = e => {
     z.classList.remove("hidden");
   }, 130);
 };
-document.addEventListener("mouseover", peek);
-document.addEventListener("focusin", peek);
-document.addEventListener("scroll", () => { clearTimeout(Peek.timer); $("#peek").classList.add("hidden"); }, true);
+addEventListener("DOMContentLoaded", () => {  // once format.js is in as well: they use its $
+  document.addEventListener("mouseover", peek);
+  document.addEventListener("focusin", peek);
+  document.addEventListener("scroll", () => { clearTimeout(Peek.timer); $("#peek").classList.add("hidden"); }, true);
+});
