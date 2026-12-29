@@ -19,7 +19,7 @@ how mtgtop8 and the DC community name decks.
 
 Usage
   python mtg.py fetch-mtgo-json --format "Duel Commander" --since 2026-08-15
-  python mtg.py fetch-mtgo-json --format "Duel Commander"   # weeks_window back
+  python mtg.py fetch-mtgo-json --format "Duel Commander"   # this era and the one before
   python mtg.py fetch-mtgo-json --format Standard           # the current era
 """
 
@@ -39,7 +39,7 @@ from datetime import datetime, timedelta
 from mtg_data.core import cardnames, store
 from mtg_data.core import era as mtg_era
 from mtg_data.core import events as event_index
-from mtg_data.core.paths import resolve_data_dir, resolve_output_dir
+from mtg_data.core.paths import load_config, resolve_data_dir, resolve_output_dir
 from mtg_data.ingest.run_notes import append_run_note
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -75,24 +75,11 @@ def month_range(since, until):
             y, m = y + 1, 1
 
 
-def default_since(fmt, slug, data_dir, today=None):
-    """How far back to read. A commander format keeps weeks_window (its field is thin and barely rotates). Any other
-    goes back to the start of the era, and no further than mtgo_days_window: validate-events clears older lists out
-    of the store, so reading past that would fetch them again on every run."""
-    today = today or datetime.now()
-    try:
-        with open(os.path.join(data_dir, "mtg_config.json"), encoding="utf-8") as f:
-            cfg = json.load(f)
-    except (OSError, ValueError):
-        cfg = {}
-    if slug in COMMANDER_FORMATS:
-        return (today - timedelta(weeks=int(cfg.get("weeks_window", 13)))).strftime("%Y-%m-%d")
-    since = (today - timedelta(days=int(cfg.get("mtgo_days_window", 45)))).strftime("%Y-%m-%d")
-    try:
-        return max(since, mtg_era.resolve_era(fmt)["start_str"])
-    except Exception as e:  # the era narrows the window; without one the window stands
-        print(f"  no era for {fmt} ({e}); reading from {since}")
-        return since
+def default_since(fmt, data_dir, today=None):
+    """How far back to read: era.reach, so the page has the era before this one to show as well. An event on file isn't
+    read again, so only a format's first run takes the time."""
+    mtg_era.DATA_DIR = data_dir
+    return mtg_era.reach(fmt, int(load_config(data_dir)["weeks_window"]), today)
 
 
 def append_log(path, events):
@@ -413,7 +400,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--format", default=os.environ.get("MTG_FORMAT", "Standard"))
     ap.add_argument("--since", default=None,
-                    help="YYYY-MM-DD (default: the era start, or weeks_window back for a commander format)")
+                    help="YYYY-MM-DD (default: the start of the era before this one, and at least weeks_window back)")
     ap.add_argument("--until", default=None, help="YYYY-MM-DD (default today)")
     ap.add_argument("--delay", type=float, default=0.4, help="seconds each reader waits between pages")
     ap.add_argument("--workers", type=int, default=4, help="pages read at once, up to 6")
@@ -423,7 +410,7 @@ def main():
     data_dir = resolve_data_dir(args.format)
     slug = re.sub(r"[^a-z0-9]+", "-", args.format.lower()).strip("-")
     tag = "" if slug == "standard" else slug.replace("-", "_") + "_"
-    args.since = args.since or default_since(args.format, slug, data_dir)
+    args.since = args.since or default_since(args.format, data_dir)
     since = datetime.strptime(args.since, "%Y-%m-%d")
     until = datetime.strptime(args.until, "%Y-%m-%d") if args.until else datetime.now()
 

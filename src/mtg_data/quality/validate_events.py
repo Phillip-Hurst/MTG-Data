@@ -69,7 +69,7 @@ from datetime import datetime
 from mtg_data.core import cardnames, store
 from mtg_data.core import era as mtg_era
 from mtg_data.core import events as event_index
-from mtg_data.core.paths import ROOT_DIR, load_config, resolve_data_dir
+from mtg_data.core.paths import ROOT_DIR, load_config, mtgo_files, resolve_data_dir
 from mtg_data.ingest import build_card_pool
 from mtg_data.quality import combine_events
 
@@ -501,18 +501,18 @@ def rewrite_combined(data_dir, fmt, verdicts, dry_run=False):
 # the whole problem.
 #
 # Two different tests, because the files carry different information:
-#   - the MTGO files have a real event date, so date decides.
+#   - the MTGO files have a real event date, so the pool leaves out what's older
+#     by itself and the older entries stay for a wider look. Only an event whose
+#     cards say it's older than its date is taken out here.
 #   - melee_deck_cache.json has no event date at all (open problem: discovery
 #     knows each event's date and throws it away), so cards decide, using the
 #     same judge_deck predicate the event validator and the reference builder
 #     already trust.
 
-CACHE_DATE_FILES = {
-    # file -> (entries live here, date lives here)
-    "mtgo_classifications.json": "mapping",   # {url: {..., "date": "YYYY-MM-DD"}}
-    "mtgo_challenge_latest.json": "list",     # [{"date": ..., "decks": [...]}, ...]
-    "mtgo_5-0_latest.json": "list",
-}
+def dated_files(fmt):
+    """{file: its shape}: the files with a date on each entry that this format's analysis reads."""
+    return {"mtgo_classifications.json": "mapping",  # {url: {..., "date": "YYYY-MM-DD"}}
+            **{os.path.basename(p): "list" for p in mtgo_files("", fmt)[:2]}}  # [{"date": ..., "decks": [...]}, ...]
 
 
 def _archive_dir(data_dir, cutoff):
@@ -611,9 +611,11 @@ def _entry_deck_runs_banned(entry, banned):
     return False
 
 
-def clean_date_cache(path, shape, cutoff, dry_run=False, data_dir=None,
-                     banned=None):
-    """Drop entries from before the window start, by date and by cards.
+def clean_by_cards(path, shape, cutoff, dry_run=False, data_dir=None, banned=None):
+    """Drop entries dated in this era whose cards say they were played before it.
+
+    An older entry stays. The pool cuts its own window by date, and until 4.5.0 clearing the file by date as well left
+    nothing on MTGO for a reader who asked for a wider one.
 
     Returns a summary dict, or None when there is nothing to judge against.
     """
@@ -621,64 +623,80 @@ def clean_date_cache(path, shape, cutoff, dry_run=False, data_dir=None,
     data = _load_json(path)
     if data is None or cutoff is None:
         return None
-    banned = banned or set()
-
-    dropped_dates = []
-    by_card = 0
     if shape == "mapping" and isinstance(data, dict):
-        kept, dropped = {}, {}
-        for key, entry in data.items():
-            d = entry.get("date") if isinstance(entry, dict) else None
-            parsed = mtg_era.parse_date(d) if d else None
-            if parsed and parsed < cutoff:
-                dropped[key] = entry
-                dropped_dates.append(d)
-            elif _entry_deck_runs_banned(entry, banned):
-                dropped[key] = entry
-                dropped_dates.append(d)
-                by_card += 1
-            else:
-                kept[key] = entry
-        before, after = len(data), len(kept)
+        rows, played_before = data.items(), lambda e: _entry_deck_runs_banned(e, banned)
     elif shape == "list" and isinstance(data, list):
-        kept, dropped = [], []
-        for entry in data:
-            d = entry.get("date") if isinstance(entry, dict) else None
-            parsed = mtg_era.parse_date(d) if d else None
-            if parsed and parsed < cutoff:
-                dropped.append(entry)
-                dropped_dates.append(d)
-            elif _event_runs_banned(entry, banned) > EVENT_BANNED_THRESHOLD:
-                dropped.append(entry)
-                dropped_dates.append(d)
-                by_card += 1
-            else:
-                kept.append(entry)
-        before, after = len(data), len(kept)
+        rows, played_before = enumerate(data), lambda e: _event_runs_banned(e, banned) > EVENT_BANNED_THRESHOLD
     else:
         return None
 
-    if before != after:
-        _stash(dropped, data_dir, cutoff, name, dry_run)
+    def date(entry):
+        return entry.get("date") if isinstance(entry, dict) else None
+
+    def drop(entry):
+        when = mtg_era.parse_date(date(entry)) if date(entry) else None
+        return not (when and when < cutoff) and played_before(entry)
+
+    dropped = {k: e for k, e in rows if drop(e)}
+    if dropped:
+        mapping = shape == "mapping"
+        kept = {k: e for k, e in data.items() if k not in dropped} if mapping else [e for e in data if not drop(e)]
+        _stash(dropped if mapping else list(dropped.values()), data_dir, cutoff, name, dry_run)
         _write_json(path, kept, dry_run)
-    test = "event date before window start"
-    if by_card:
-        test += ", or decks running a card banned in this era"
+    dates = [d for e in dropped.values() if (d := date(e))]
     return {
         "file": name,
-        "test": test,
-        "before": before,
-        "after": after,
-        "removed": before - after,
-        "removed_by_date": (before - after) - by_card,
-        "removed_by_banned_cards": by_card,
-        "oldest_removed": min(d for d in dropped_dates if d) if any(dropped_dates) else None,
-        "newest_removed": max(d for d in dropped_dates if d) if any(dropped_dates) else None,
+        "test": "decks running a card banned before this era",
+        "before": len(data),
+        "after": len(data) - len(dropped),
+        "removed": len(dropped),
+        "removed_by_banned_cards": len(dropped),
+        "oldest_removed": min(dates, default=None),
+        "newest_removed": max(dates, default=None),
     }
 
 
-def clean_deck_cache(path, pool, banned, cutoff, dry_run=False, data_dir=None):
-    """Drop cached decks that are off-format or run a card banned in this era.
+def bring_back(data_dir, fmt, older=frozenset()):
+    """Put back what cleaning by date took out of this format's files before 4.5.0, from archive/through-*/.
+    Returns how many entries came back. The archive keeps its copy. older: addresses of the decks from events
+    played before this era."""
+    from mtg_data.ingest import fetch_mtgo_json  # here: it's the one writer of the MTGO stores
+
+    came = 0
+    stores = [p for p in mtgo_files(data_dir, fmt)[:2] if os.path.isfile(p)]
+    maps = [os.path.join(data_dir, n) for n in ("mtgo_classifications.json", "melee_deck_cache.json")]
+    for path in stores + [p for p in maps if os.path.isfile(p)]:
+        name = os.path.basename(path)
+        parks = os.path.join(data_dir, "archive", "through-*", name.replace(".json", ".pre-era.json"))
+        for parked in sorted(glob.glob(parks)):
+            opened, old = os.path.basename(os.path.dirname(parked))[len("through-"):], _load_json(parked)
+            if path in stores:  # by its date. One that went for its cards is dated in the era it was taken out of
+                old = [e for e in old or [] if isinstance(e, dict) and "" < (e.get("date") or "") < opened]
+                had = fetch_mtgo_json.read_store(path)
+                known = {fetch_mtgo_json.event_key(e["url"]) for e in had if e.get("url")}
+                old = [e for e in old if e.get("url") and fetch_mtgo_json.event_key(e["url"]) not in known]
+                came += len(fetch_mtgo_json.merge(path, old)) - len(had) if old else 0
+                continue
+            now = _load_json(path)
+            if not isinstance(old, dict) or not isinstance(now, dict):
+                continue
+            old = {k: e for k, e in old.items() if k not in now and isinstance(e, dict)
+                   and (k in older if "deck_cache" in name else "" < (e.get("date") or "") < opened)}  # fmt: skip
+            if old:
+                store.write(path, {**old, **now})
+                came += len(old)
+    return came
+
+
+def decks_before(events, verdicts):
+    """The addresses of the decks in events ruled out only because they were played before this era."""
+    early = {v["tournament_id"] for v in verdicts if v.get("by_date")}
+    rows = [r for t in early for r in events.get(t, ())]
+    return {(r.get(f"{side}_deck_url") or "").strip() for r in rows for side in ("player1", "player2")} - {""}
+
+
+def clean_deck_cache(path, pool, banned, cutoff, dry_run=False, data_dir=None, older=frozenset()):
+    """Drop cached decks that are off-format or run a card banned in this era, except those from an older era's events.
 
     Judged on cards because the cache carries no event date. Same predicate as
     judge_deck, so a deck this drops is a deck the event validator would also
@@ -696,7 +714,7 @@ def clean_deck_cache(path, pool, banned, cutoff, dry_run=False, data_dir=None):
     kept, dropped = {}, {}
     n_banned = n_off = 0
     for key, entry in data.items():
-        if not isinstance(entry, dict) or entry.get("failed"):
+        if not isinstance(entry, dict) or entry.get("failed") or key in older:
             kept[key] = entry
             continue
         cards = deck_names(entry)
@@ -728,15 +746,14 @@ def clean_deck_cache(path, pool, banned, cutoff, dry_run=False, data_dir=None):
     }
 
 
-def clean_source_caches(data_dir, fmt, cutoff, pool, banned, dry_run=False):
-    """Apply the era to every cache an analysis reads, not just the CSVs."""
+def clean_source_caches(data_dir, fmt, cutoff, pool, banned, dry_run=False, older=frozenset()):
+    """Apply the bans to every cache an analysis reads, not just the CSVs."""
     results = []
-    for filename, shape in CACHE_DATE_FILES.items():
+    for filename, shape in dated_files(fmt).items():
         for base in (data_dir, ROOT_DIR):
             path = os.path.join(base, filename)
             if os.path.isfile(path):
-                rec = clean_date_cache(path, shape, cutoff, dry_run=dry_run,
-                                       data_dir=data_dir, banned=banned)
+                rec = clean_by_cards(path, shape, cutoff, dry_run=dry_run, data_dir=data_dir, banned=banned)
                 if rec:
                     results.append(rec)
                 break
@@ -744,8 +761,7 @@ def clean_source_caches(data_dir, fmt, cutoff, pool, banned, dry_run=False):
     for base in (data_dir, ROOT_DIR):
         path = os.path.join(base, "melee_deck_cache.json")
         if os.path.isfile(path):
-            rec = clean_deck_cache(path, pool, banned, cutoff,
-                                   dry_run=dry_run, data_dir=data_dir)
+            rec = clean_deck_cache(path, pool, banned, cutoff, dry_run=dry_run, data_dir=data_dir, older=older)
             if rec:
                 results.append(rec)
             break
@@ -769,8 +785,7 @@ def main():
     mtg_era.DATA_DIR = data_dir  # the sets and the window this format's own folder knows of
     config = load_config(data_dir)
 
-    era = mtg_era.resolve_era(fmt=fmt, weeks_window=config.get("weeks_window", 8),
-                              since_override=args.since)
+    era = mtg_era.resolve_era(fmt=fmt, since_override=args.since)
     cutoff = era.get("start") if isinstance(era, dict) else None
     if isinstance(cutoff, str):
         cutoff = mtg_era.parse_date(cutoff)
@@ -837,9 +852,13 @@ def main():
     seats = [v for v in verdicts if v["verdict"] == "seat"]
     summary = rewrite_combined(data_dir, fmt, verdicts, dry_run=args.dry_run)
     hidden, restored = quarantine_event_files(data_dir, fmt, verdicts, dry_run=args.dry_run)
-    caches = ([] if args.skip_caches
-              else clean_source_caches(data_dir, fmt, cutoff, pool, banned,
-                                       dry_run=args.dry_run))
+    caches = []
+    if not args.skip_caches:
+        older = decks_before(events, verdicts)
+        came = 0 if args.dry_run else bring_back(data_dir, fmt, older)
+        if came:
+            print(f"\n  {came} older entr{'y' if came == 1 else 'ies'} put back from the archive, for a wider look")
+        caches = clean_source_caches(data_dir, fmt, cutoff, pool, banned, dry_run=args.dry_run, older=older)
 
     report = {
         "validated": datetime.now().isoformat(timespec="seconds"),
@@ -883,9 +902,6 @@ def main():
                         f"{c.get('off_format_decks', 0)} off-format]")
             elif c.get("oldest_removed"):
                 note = f"  [{c['oldest_removed']} to {c['newest_removed']}]"
-                if c.get("removed_by_banned_cards"):
-                    note += (f", {c['removed_by_banned_cards']} caught by cards "
-                             "despite an in-era date")
             print(f"    {c['file']:32s} {c['before']:5d} → {c['after']:5d} "
                   f"({c['removed']} removed){note}")
         moved = sum(c["removed"] for c in caches)

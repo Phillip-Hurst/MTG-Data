@@ -1,5 +1,22 @@
 # Changelog
 
+## 4.5.0 - 2026-12-29
+
+Every format opens on what's happened since it last changed, and you can look as far back as you like.
+
+- **An era ends the same way in every format now:** a new set, or a change to its ban list. Only
+  Standard worked like that. The others showed the last eight weeks, whatever had come out in the
+  middle of them, unless there'd been a ban.
+- **Look further back from the first menu on the Format page.** It goes one set or ban at a time,
+  then everything on file, or a day you pick. `--since all` does it in a terminal.
+- **Older results stay.** Each update used to clear Standard's older MTGO lists out, so "this era
+  and the one before" had nothing from the one before on MTGO. The next update puts back what it
+  took, from the archive folder.
+- **MTGO is read back to the start of the era before this one,** for every format. The first update
+  takes longer for it.
+- **A ban needs no archiving.** `archive-era` is there if you want old files gone.
+- A set or a ban with a date that hasn't come yet doesn't start an era.
+
 ## 4.4.0 - 2026-12-29
 
 An overnight update failed. Now a site that's down costs you that site's new results and nothing

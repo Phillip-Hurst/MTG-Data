@@ -457,3 +457,39 @@ def test_every_config_file_the_code_reads_is_in_the_bundle():
 
     left = {n for n in os.listdir(CONFIG_DIR) if n.endswith(".json")} - build_plugin.KEEP_JSON
     assert not left, f"in config/ and not shipped: {left}"
+
+
+# ------------------------------------------------------------------------------------------------- how far back
+
+
+@pytest.mark.parametrize("fmt, day, anchor", [
+    ("Standard", "2026-11-10", "set-release"), ("Legacy", "2026-11-10", "set-release"),
+    ("Modern", "2026-11-30", "ban"), ("Duel Commander", "2026-11-30", "ban"),
+])  # fmt: skip
+def test_every_formats_era_ends_on_a_set_or_a_ban(fmt, day, anchor):
+    """Until 4.5.0 every format but Standard had a rolling eight weeks, with a set coming out in the middle of it."""
+    now = era.resolve_era(fmt, today=dt.datetime(2026, 12, 29))
+    assert (now["start_str"], now["anchor"]) == (day, anchor)
+
+
+def test_eras_go_back_one_set_or_ban_at_a_time_and_a_coming_one_hasnt_started():
+    days = [e["start_str"] for e in era.eras("Duel Commander", dt.datetime(2026, 11, 29))]
+    assert days[:4] == ["2026-11-10", "2026-09-29", "2026-08-14", "2026-07-27"]
+    assert era.resolve_era("Modern", today=dt.datetime(2026, 12, 29))["slug"] == "modern-post-ban-2026-11-30", "the snapshots are filed under it"
+    assert era.previous_era("Standard", era.resolve_era("Standard", today=dt.datetime(2026, 8, 20)))["start_str"] == "2026-06-26"
+
+
+def test_a_reader_can_look_as_far_back_as_theres_something_on_file(tmp_path, monkeypatch):
+    sets = [x for x in era.load_sets() if x["release_date"] <= "2026-11-10"]
+    monkeypatch.setattr(era, "load_sets", lambda: sets)
+
+    def ids():
+        return [w["id"] for w in fv.windows(FMT, str(tmp_path)) if w["id"] != "month"]
+
+    assert ids() == ["era", "last"]
+    _write(tmp_path, _challenge(30, 30, url="m/1", date="2026-08-20", decks=("Red Deck",)))
+    assert ids() == ["era", "last", "all"]
+    _write(tmp_path, _challenge(30, 30, url="m/2", date="2026-03-02", decks=("Red Deck",)))
+    assert ids() == ["era", "last", "2026-08-10", "2026-06-26", "2026-04-24", "all"] and fv.windows(FMT, str(tmp_path))[-1]["since"] == "2026-03-02"
+    assert fv.build(FMT, str(tmp_path), since="all")["totals"]["lists"] == fv.build(FMT, str(tmp_path), since="2026-01-01")["totals"]["lists"] > 0
+    assert fv.build(FMT, str(tmp_path))["totals"]["lists"] == 0 and fv.asked("2026-01-01") and not fv.asked("whenever")

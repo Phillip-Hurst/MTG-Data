@@ -10,7 +10,7 @@
       "name": "mtg-data",
       "source": "./",
       "description": "A web app for getting ready to play competitive Magic, and five skills that read the same data. The app runs on your computer: what you'll face and how your deck does against it, a simulator for testing swaps, your own Arena games beside it, notes, and what rotation takes. mtg-tournament-analysis reads the format, deck-sim plays your list against the top decks, vod-review reviews your games and keeps a play profile, deck-check fixes deck names, and rules-check quotes the Comprehensive Rules. Clone the repo and run python mtg.py matchup-lab to start.",
-      "version": "4.4.0",
+      "version": "4.5.0",
       "author": {
         "name": "Phillip Hurst",
         "url": "https://github.com/Phillip-Hurst"

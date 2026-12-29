@@ -104,10 +104,9 @@ def main():
     fmt = args.format or os.environ.get("MTG_FORMAT") or load_config()["format"]
     # Until 4.4.0 this was Standard's folder whatever --format said, so archiving Modern moved Standard's results.
     DATA_DIR = mtg_era.DATA_DIR = resolve_data_dir(fmt, ROOT_DIR)
-    cfg = load_config(DATA_DIR)
 
-    current = mtg_era.resolve_era(fmt=fmt, weeks_window=cfg["weeks_window"])
-    previous = mtg_era.previous_era(fmt=fmt, weeks_window=cfg["weeks_window"])
+    current = mtg_era.resolve_era(fmt=fmt)
+    previous = mtg_era.previous_era(fmt=fmt)
     # Named for what the folder actually holds: everything scraped up to the
     # break. That's usually more than one era — the data folder accumulates
     # across set releases — so naming it after the previous era alone would
@@ -122,7 +121,7 @@ def main():
         print(f"Archiving:    everything before {current['start_str']}")
     print(f"Into:         archive/{era_slug}/\n")
 
-    if current["anchor"] not in ("ban", "set-release") and not args.era:
+    if current["anchor"] == "fallback" and not args.era:
         print("The current era isn't anchored to a ban or a set release, so there's "
               "nothing obvious to split on. Pass --era to name the archive yourself.")
         sys.exit(1)

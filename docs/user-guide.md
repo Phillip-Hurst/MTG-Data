@@ -319,7 +319,7 @@ Nothing here deletes a result. The next update would read it again, and mtgtop8 
 ```
 python mtg.py matchup-lab                               the page (Matchup Lab.bat on Windows)
 python mtg.py format-view --format Standard             the same table in the terminal
-python mtg.py format-view --since last --csv out        this era and the one before, as CSV files
+python mtg.py format-view --since last --csv out        this era and the one before, as CSV files (or all, or a date)
 python mtg.py format-view --level paper                 melee.gg alone; also top (pro and major) and mtgo
 python mtg.py card-use --sort rising                    the cards being picked up, and the decks they're in
 python mtg.py rotation                                  what the next rotation takes from the format and each deck
@@ -342,7 +342,9 @@ How to read a row:
 
 **The test plan.** Set the field you expect on What to play, then pick your deck on Test plan and say how many matches you have time for. The split follows how often you'll meet a deck times how unsettled the matchup is. "Download the lists" saves one real list for each, the one most like the rest, in a format Arena, MTGO and Moxfield read. "Download a log sheet" saves a row per match.
 
-**Right after a set or a ban** the era has little in it. The page offers the previous era as well, and Matchup Lab borrows lists from the weeks before, leaves out any with cards that are no longer legal, and says so.
+**How far back.** Every format opens on its results since the last set or ban. The first menu on the page looks further: one set or ban further back at a time, everything on file, or a day you pick. A wider range has more matches, and some of its decks can't be played any more.
+
+**Right after a set or a ban** the era has little in it. Look further back with the menu. Matchup Lab borrows lists from the weeks before, leaves out any with cards that are no longer legal, and says so.
 
 ### How far to trust the simulator
 
@@ -391,15 +393,20 @@ That prints where the window starts and why. A set release is the obvious break.
 When a B&R announcement lands:
 
 ```
-python mtg.py archive-era --dry-run     # what would move
-python mtg.py archive-era               # move it
-python mtg.py fetch-melee                 # scrape the new era from scratch
-python mtg.py build-mtgtop8-baseline    # re-seed references for the new era
+python mtg.py refresh                   # opens the new era
 ```
 
-`archive-era` moves the scraped CSVs, the MTGO dumps, and the closing era's baseline into `archive/through-YYYY-MM-DD/` with a manifest. That's not tidiness. The analysis scripts glob `melee_*_pairings.csv` out of the data folder and pool everything they find, and the glob doesn't recurse, so moving the files down one level is what takes them out of the live numbers.
+Add the announcement to `config/bans.json` yourself first (effective date, format, cards, decks hit, the WotC link). Nothing auto-fetches it, and the whole split depends on that file being right.
 
-Add the announcement to `config/bans.json` yourself (effective date, format, cards, decks hit, the WotC link). Nothing auto-fetches it, and the whole split depends on that file being right.
+Nothing needs moving. Older results stay on file, out of the new era's numbers, and the page can still show them.
+
+MTGO is read back to the start of the era before this one, and at least `weeks_window` weeks (8, or 13 for Duel Commander) from the format's `mtg_config.json`. melee.gg is read from the start of this era, since each event takes minutes, and keeps what it has already read. To add older paper events:
+
+```
+python mtg.py fetch-melee --format Modern --since 2026-10-01
+```
+
+`archive-era` still moves a format's scraped files into `archive/through-YYYY-MM-DD/`, for when you want them gone. The page can't look back at what's in there.
 
 ## Build a meta baseline
 

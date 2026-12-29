@@ -207,6 +207,7 @@ def pool_from_mtgjson(fmt, data_dir):
 
 def released_sets(attrs, fmt, today=None):
     """[{name, code, release_date}] for the main sets that are out and in this pool, oldest first.
+    draft_innovation is Modern Horizons and its like, which change the older formats and never reach Standard.
 
     era.py reads these next to config/set_releases.json, so a new set opens a new era when it comes out. The shipped
     file is edited by hand, and for six weeks after Star Trek's release (2026-11-10) nobody did.
@@ -218,7 +219,7 @@ def released_sets(attrs, fmt, today=None):
     out = [
         {"name": s["name"], "code": s["code"].upper(), "release_date": s["released_at"]}
         for s in _get_json(SCRYFALL_SETS).get("data", [])
-        if s.get("set_type") in ("expansion", "core") and not s.get("digital")
+        if s.get("set_type") in ("expansion", "core", "draft_innovation") and not s.get("digital")
         and (s.get("released_at") or "9999") <= today and count.get(s["code"], 0) >= SET_MIN_CARDS
     ]  # fmt: skip
     return sorted(out, key=lambda s: s["release_date"])

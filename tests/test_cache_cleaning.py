@@ -18,8 +18,6 @@ import datetime as dt
 import json
 import os
 
-import pytest
-
 from mtg_data.quality import validate_events as ve
 
 CUTOFF = dt.datetime(2026, 8, 10)
@@ -33,53 +31,44 @@ def _write(tmp_path, name, payload):
     return str(p)
 
 
-# ── date-based cleaning ───────────────────────────────────────────────────────
+# ── an older entry stays ──────────────────────────────────────────────────────
 
-def test_mapping_cache_drops_entries_dated_before_the_window(tmp_path):
-    path = _write(tmp_path, "mtgo_classifications.json", {
-        "pre":  {"archetype": "Izzet Prowess", "date": "2026-06-03"},
-        "edge": {"archetype": "Dimir Midrange", "date": "2026-08-09"},
-        "open": {"archetype": "Dimir Midrange", "date": "2026-08-10"},
-        "post": {"archetype": "Mono Green Landfall", "date": "2026-08-27"},
-    })
-    rec = ve.clean_date_cache(path, "mapping", CUTOFF, data_dir=str(tmp_path))
-    assert rec["before"] == 4 and rec["after"] == 2 and rec["removed"] == 2
-    kept = json.loads(open(path, encoding="utf-8").read())
-    assert set(kept) == {"open", "post"}, "the window start itself is in the era"
+def test_an_older_entry_stays_for_a_reader_who_looks_further_back(tmp_path):
+    """Until 4.5.0 these were cleared by date, so "this era and the one before" had no MTGO lists from the one before."""
+    rows = {"pre": {"date": "2026-06-03", "new_cards": [{"card": "Badgermole Cub"}]}, "open": {"date": "2026-08-10"}, "nodate": {}}
+    path = _write(tmp_path, "mtgo_classifications.json", rows)
+    assert ve.clean_by_cards(path, "mapping", CUTOFF, data_dir=str(tmp_path), banned=BANNED)["removed"] == 0
+    events = [{"date": "2026-08-08", "decks": [{"mainboard": {"Badgermole Cub": 4}}]}, {"date": "2026-08-16", "decks": []}]
+    path = _write(tmp_path, "mtgo_challenge_latest.json", events)
+    assert ve.clean_by_cards(path, "list", CUTOFF, data_dir=str(tmp_path), banned=BANNED)["removed"] == 0
+    assert json.loads(open(path, encoding="utf-8").read()) == events
 
 
-def test_list_cache_drops_events_dated_before_the_window(tmp_path):
-    path = _write(tmp_path, "mtgo_challenge_latest.json", [
-        {"name": "Challenge 32", "date": "2026-08-08", "decks": [1, 2]},
-        {"name": "Challenge 64", "date": "2026-08-16", "decks": [3]},
-    ])
-    rec = ve.clean_date_cache(path, "list", CUTOFF, data_dir=str(tmp_path))
-    assert rec["removed"] == 1
-    assert [e["name"] for e in json.loads(open(path, encoding="utf-8").read())] \
-        == ["Challenge 64"]
+def test_what_was_cleared_by_date_comes_back_and_what_went_for_its_cards_doesnt(tmp_path):
+    def ev(n, date):
+        return dict(name="Standard League", url=f"https://www.mtgo.com/decklist/standard-league-{date}{n}", date=date,
+                    event_type="5-0", players=1, decks=[dict(player=f"p{n}", url=f"u{n}", mainboard={"Opt": 60})])
+
+    old, junk, now = ev(1, "2026-06-03"), ev(2, "2026-08-10"), ev(3, "2026-08-20")
+    path = _write(tmp_path, "mtgo_5-0_latest.json", [now])
+    cache = _write(tmp_path, "melee_deck_cache.json", {"new": {"mainboard": {"Opt": 4}}})
+    classes = _write(tmp_path, "mtgo_classifications.json", {"x": {"archetype": "Mine", "date": "2026-08-20"}})
+    park = tmp_path / "archive" / "through-2026-08-10"
+    park.mkdir(parents=True)
+    _write(park, "mtgo_5-0_latest.pre-era.json", [old, junk])
+    _write(park, "melee_deck_cache.pre-era.json", {"theirs": {"mainboard": {"Badgermole Cub": 4}}, "modern": {"mainboard": {"Ragavan": 4}}})
+    _write(park, "mtgo_classifications.pre-era.json", {"y": {"archetype": "Old", "date": "2026-06-03"}, "x": {"archetype": "No", "date": "2026-06-03"}})
+    assert ve.bring_back(str(tmp_path), "Standard", {"theirs"}) == 3 and ve.bring_back(str(tmp_path), "Standard", {"theirs"}) == 0
+    assert [e["date"] for e in json.loads(open(path, encoding="utf-8").read())] == ["2026-08-20", "2026-06-03"]
+    assert set(json.loads(open(cache, encoding="utf-8").read())) == {"new", "theirs"}
+    assert json.loads(open(classes, encoding="utf-8").read())["x"]["archetype"] == "Mine"
+    ve.clean_deck_cache(cache, POOL, BANNED, CUTOFF, data_dir=str(tmp_path), older={"theirs"})
+    assert set(json.loads(open(cache, encoding="utf-8").read())) == {"new", "theirs"}, "its event is still on file"
 
 
-def test_an_undated_entry_is_kept_not_guessed_at(tmp_path):
-    """Fail open here on purpose: dropping a record because a field is missing
-    loses data silently. The event validator is what catches undated events."""
-    path = _write(tmp_path, "mtgo_classifications.json", {
-        "nodate": {"archetype": "Jeskai Control"},
-        "old": {"archetype": "Izzet Prowess", "date": "2026-06-03"},
-    })
-    rec = ve.clean_date_cache(path, "mapping", CUTOFF, data_dir=str(tmp_path))
-    assert rec["removed"] == 1
-    assert set(json.loads(open(path, encoding="utf-8").read())) == {"nodate"}
-
-
-def test_date_cleaning_is_idempotent(tmp_path):
-    path = _write(tmp_path, "mtgo_5-0_latest.json", [
-        {"name": "League", "date": "2026-08-09", "decks": []},
-        {"name": "League", "date": "2026-08-23", "decks": []},
-    ])
-    first = ve.clean_date_cache(path, "list", CUTOFF, data_dir=str(tmp_path))
-    second = ve.clean_date_cache(path, "list", CUTOFF, data_dir=str(tmp_path))
-    assert first["removed"] == 1
-    assert second["removed"] == 0, "a second run must be a no-op"
+def test_the_decks_of_events_from_before_this_era():
+    events = {"1": [dict(player1_deck_url="a", player2_deck_url="")], "2": [dict(player1_deck_url="b")]}
+    assert ve.decks_before(events, [dict(tournament_id="1", by_date=True), dict(tournament_id="2", verdict="off-format")]) == {"a"}
 
 
 # ── the publication-date trap ─────────────────────────────────────────────────
@@ -100,11 +89,10 @@ def test_an_in_era_event_full_of_banned_cards_is_still_pre_era(tmp_path):
             {"player": "LATER", "mainboard": {"Opt": 4}},
         ]},
     ])
-    rec = ve.clean_date_cache(path, "list", CUTOFF, data_dir=str(tmp_path),
+    rec = ve.clean_by_cards(path, "list", CUTOFF, data_dir=str(tmp_path),
                               banned=BANNED)
     assert rec["removed"] == 1
     assert rec["removed_by_banned_cards"] == 1
-    assert rec["removed_by_date"] == 0
     kept = json.loads(open(path, encoding="utf-8").read())
     assert [e["date"] for e in kept] == ["2026-08-23"]
 
@@ -116,7 +104,7 @@ def test_a_clean_in_era_event_survives(tmp_path):
             {"player": "B", "mainboard": {"Lightning Bolt": 4}},
         ]},
     ])
-    rec = ve.clean_date_cache(path, "list", CUTOFF, data_dir=str(tmp_path),
+    rec = ve.clean_by_cards(path, "list", CUTOFF, data_dir=str(tmp_path),
                               banned=BANNED)
     assert rec["removed"] == 0
 
@@ -130,7 +118,7 @@ def test_new_cards_is_deck_evidence_and_cuts_is_not(tmp_path):
         "stale_ref": {"archetype": "Jeskai Lessons", "date": "2026-08-16",
                       "cuts": [{"card": "Gran-Gran", "ref_count": 4}]},
     })
-    rec = ve.clean_date_cache(path, "mapping", CUTOFF, data_dir=str(tmp_path),
+    rec = ve.clean_by_cards(path, "mapping", CUTOFF, data_dir=str(tmp_path),
                               banned=BANNED)
     assert rec["removed"] == 1 and rec["removed_by_banned_cards"] == 1
     assert set(json.loads(open(path, encoding="utf-8").read())) == {"stale_ref"}
@@ -140,7 +128,7 @@ def test_card_check_is_skipped_when_no_ban_list_is_supplied(tmp_path):
     path = _write(tmp_path, "mtgo_5-0_latest.json", [
         {"date": "2026-08-16", "decks": [{"mainboard": {"Badgermole Cub": 4}}]},
     ])
-    rec = ve.clean_date_cache(path, "list", CUTOFF, data_dir=str(tmp_path))
+    rec = ve.clean_by_cards(path, "list", CUTOFF, data_dir=str(tmp_path))
     assert rec["removed"] == 0, "no ban list means no card verdict"
 
 
@@ -194,10 +182,10 @@ def test_deck_cache_skips_when_it_has_nothing_to_judge_against(tmp_path):
 # ── safety ────────────────────────────────────────────────────────────────────
 
 def test_dry_run_writes_nothing(tmp_path):
-    payload = {"a": {"archetype": "X", "date": "2026-06-03"}}
+    payload = {"a": {"archetype": "X", "date": "2026-08-10", "new_cards": [{"card": "Badgermole Cub"}]}}
     path = _write(tmp_path, "mtgo_classifications.json", payload)
-    rec = ve.clean_date_cache(path, "mapping", CUTOFF, dry_run=True,
-                              data_dir=str(tmp_path))
+    rec = ve.clean_by_cards(path, "mapping", CUTOFF, dry_run=True,
+                              data_dir=str(tmp_path), banned=BANNED)
     assert rec["removed"] == 1, "it still reports what it would do"
     assert json.loads(open(path, encoding="utf-8").read()) == payload
     assert not os.path.exists(path + ".bak")
@@ -206,10 +194,10 @@ def test_dry_run_writes_nothing(tmp_path):
 
 def test_removed_entries_are_archived_not_deleted(tmp_path):
     path = _write(tmp_path, "mtgo_classifications.json", {
-        "old": {"archetype": "Izzet Prowess", "date": "2026-06-03"},
+        "old": {"archetype": "Izzet Prowess", "date": "2026-08-10", "new_cards": [{"card": "Badgermole Cub"}]},
         "new": {"archetype": "Dimir Midrange", "date": "2026-08-20"},
     })
-    ve.clean_date_cache(path, "mapping", CUTOFF, data_dir=str(tmp_path))
+    ve.clean_by_cards(path, "mapping", CUTOFF, data_dir=str(tmp_path), banned=BANNED)
     dest = os.path.join(str(tmp_path), "archive", "through-2026-08-10",
                         "mtgo_classifications.pre-era.json")
     assert os.path.isfile(dest), "pre-era data must stay readable"
@@ -218,15 +206,15 @@ def test_removed_entries_are_archived_not_deleted(tmp_path):
 
 def test_the_original_is_backed_up_once(tmp_path):
     path = _write(tmp_path, "mtgo_classifications.json", {
-        "old": {"archetype": "X", "date": "2026-06-03"},
+        "old": {"archetype": "X", "date": "2026-08-10", "new_cards": [{"card": "Badgermole Cub"}]},
         "new": {"archetype": "Y", "date": "2026-08-20"},
     })
-    ve.clean_date_cache(path, "mapping", CUTOFF, data_dir=str(tmp_path))
+    ve.clean_by_cards(path, "mapping", CUTOFF, data_dir=str(tmp_path), banned=BANNED)
     bak = path + ".bak"
     assert os.path.isfile(bak)
     assert set(json.loads(open(bak, encoding="utf-8").read())) == {"old", "new"}
     first = open(bak, encoding="utf-8").read()
-    ve.clean_date_cache(path, "mapping", CUTOFF, data_dir=str(tmp_path))
+    ve.clean_by_cards(path, "mapping", CUTOFF, data_dir=str(tmp_path), banned=BANNED)
     assert open(bak, encoding="utf-8").read() == first, \
         "a second run must not overwrite the backup with already-cleaned data"
 
@@ -235,7 +223,7 @@ def test_unreadable_cache_is_reported_not_swallowed(tmp_path):
     p = tmp_path / "mtgo_classifications.json"
     p.write_text("{ this is not json", encoding="utf-8")
     before = len(ve.UNREADABLE)
-    rec = ve.clean_date_cache(str(p), "mapping", CUTOFF, data_dir=str(tmp_path))
+    rec = ve.clean_by_cards(str(p), "mapping", CUTOFF, data_dir=str(tmp_path))
     assert rec is None
     assert len(ve.UNREADABLE) == before + 1
 
@@ -244,7 +232,7 @@ def test_no_cutoff_means_no_date_cleaning(tmp_path):
     """Without a resolved era there is no window, so there is no verdict."""
     payload = {"a": {"archetype": "X", "date": "2020-01-01"}}
     path = _write(tmp_path, "mtgo_classifications.json", payload)
-    assert ve.clean_date_cache(path, "mapping", None, data_dir=str(tmp_path)) is None
+    assert ve.clean_by_cards(path, "mapping", None, data_dir=str(tmp_path)) is None
     assert json.loads(open(path, encoding="utf-8").read()) == payload
 
 
@@ -252,34 +240,13 @@ def test_no_cutoff_means_no_date_cleaning(tmp_path):
 
 def test_clean_source_caches_covers_every_file_a_consumer_reads(tmp_path):
     """The bug was scope, not logic. If a file drops off this list, an analysis
-    silently reads pre-era data again."""
-    _write(tmp_path, "mtgo_classifications.json",
-           {"a": {"date": "2026-06-03"}, "b": {"date": "2026-08-20"}})
-    _write(tmp_path, "mtgo_challenge_latest.json",
-           [{"date": "2026-08-08"}, {"date": "2026-08-20"}])
-    _write(tmp_path, "mtgo_5-0_latest.json",
-           [{"date": "2026-08-09"}, {"date": "2026-08-23"}])
-    _write(tmp_path, "melee_deck_cache.json",
-           {"x": {"mainboard": {"Badgermole Cub": 4}},
-            "y": {"mainboard": {"Opt": 4}}})
-
-    results = ve.clean_source_caches(str(tmp_path), "Standard", CUTOFF,
-                                     POOL, BANNED)
-    touched = {r["file"] for r in results}
-    assert touched == {"mtgo_classifications.json", "mtgo_challenge_latest.json",
-                       "mtgo_5-0_latest.json", "melee_deck_cache.json"}
+    silently reads decks from before a ban again. Each format has its own."""
+    cub = {"Badgermole Cub": 4}
+    _write(tmp_path, "mtgo_classifications.json", {"a": {"date": "2026-08-10", "new_cards": [{"card": "Badgermole Cub"}]}})
+    for name in ("challenge", "5-0"):
+        _write(tmp_path, f"mtgo_modern_{name}_latest.json", [{"date": "2026-08-10", "decks": [{"mainboard": cub}]}])
+    _write(tmp_path, "melee_deck_cache.json", {"x": {"mainboard": cub}, "y": {"mainboard": {"Opt": 4}}})
+    results = ve.clean_source_caches(str(tmp_path), "Modern", CUTOFF, POOL, BANNED)
+    assert {r["file"] for r in results} == {"mtgo_classifications.json", "mtgo_modern_challenge_latest.json",
+                                            "mtgo_modern_5-0_latest.json", "melee_deck_cache.json"}  # fmt: skip
     assert sum(r["removed"] for r in results) == 4
-
-
-def test_every_date_cache_declares_its_shape():
-    """A file added to CACHE_DATE_FILES with the wrong shape is a silent no-op."""
-    assert set(ve.CACHE_DATE_FILES.values()) <= {"mapping", "list"}
-    for name in ve.CACHE_DATE_FILES:
-        assert name.endswith(".json")
-
-
-@pytest.mark.parametrize("name", ["mtgo_classifications.json",
-                                  "mtgo_challenge_latest.json",
-                                  "mtgo_5-0_latest.json"])
-def test_the_known_dirty_files_are_all_covered(name):
-    assert name in ve.CACHE_DATE_FILES

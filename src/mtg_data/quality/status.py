@@ -135,7 +135,7 @@ def _judged(data_dir, fmt):
     if not report:
         return [("broken", f"The scraped events were never validated: {fix}")]
     start = mtg_era.resolve_era(fmt)["start_str"]
-    if fmt.lower() == "standard" and report.get("window_start") != start:
+    if report.get("window_start") != start:
         return [("broken", f"The pool was validated for the era from {report.get('window_start')}, and this one opened {start}: {fix}")]
     kept = sum(e.get("verdict") in ("ok", "unverified", "seat") for e in report.get("events", []))
     return [("ok", f"Validated {(report.get('validated') or '')[:10]}: {kept} of {len(report.get('events', []))} events count")]

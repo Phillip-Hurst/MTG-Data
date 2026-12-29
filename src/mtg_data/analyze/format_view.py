@@ -27,6 +27,7 @@ import argparse
 import collections
 import csv
 import datetime as dt
+import glob
 import json
 import math
 import os
@@ -36,7 +37,7 @@ import sys
 from mtg_data.analyze import builds
 from mtg_data.analyze import pool as pools
 from mtg_data.classify import card_rules
-from mtg_data.core import cardnames, left_out
+from mtg_data.core import cardnames, left_out, store
 from mtg_data.core import era as mtg_era
 from mtg_data.core import events as event_index
 from mtg_data.core.paths import CONFIG_DIR, ROOT_DIR, resolve_data_dir
@@ -48,6 +49,7 @@ SHOW_LISTS = 1.5  # or this share of the named published lists
 SHOW_MATCHES = 40
 MAX_DECKS = 40
 TOP_CUT_FROM = 32  # events this size have a top 8 worth counting
+DAY = r"\d{4}-\d\d-\d\d"
 STALE_DAYS = 14
 USUAL_SPREAD = 0.035  # how far a format's decks usually stray from 50%: one standard deviation
 SURE = 85  # %: when naming by likeness agrees with known names less often than this, the page warns rather than notes
@@ -148,20 +150,51 @@ def _published(fmt, since, until):
     return [tuple(m[:4]) for m in d.get("matches", [])], d
 
 
+WINDOWS = ("era", "last", "month", "all")  # the ones with a name; any date does too
+_first = {}  # a store of lists -> (when it last changed, its oldest event)
+
+
+def asked(since):
+    """Is this a stretch of time a reader can ask for?"""
+    return since in WINDOWS or mtg_era.parse_date(since) is not None
+
+
+def oldest(fmt, data_dir):
+    """The day of the oldest result or list on file, or None."""
+    try:
+        days = [e.get("date") or "" for e in event_index.load(data_dir, fmt).values()]
+    except store.Unreadable:  # the page says so elsewhere
+        days = []
+    for path in glob.glob(os.path.join(data_dir, "mtgo_*latest.json")) + glob.glob(os.path.join(data_dir, "mtgtop8_*_events.json")):
+        try:
+            stamp = os.stat(path).st_mtime_ns
+            if _first.get(path, (None,))[0] != stamp:
+                _first[path] = stamp, min((d for e in store.read(path, []) if re.fullmatch(DAY, d := e.get("date") or "")), default="")
+        except (OSError, store.Unreadable):
+            continue
+        days.append(_first[path][1])
+    return min((d for d in days if re.fullmatch(DAY, d)), default=None)
+
+
 def windows(fmt, data_dir=None):
-    """The stretches a reader can ask for: this era, this era and the one before, and the last four weeks."""
+    """The stretches a reader can ask for: this era, then further back one set or ban at a time for as long as there's
+    something on file, all of it, and the last four weeks."""
     if data_dir:
         mtg_era.DATA_DIR = data_dir  # sets_seen.json and a format's own bans.json live there
-    now = mtg_era.resolve_era(fmt)
+    now, *past = mtg_era.eras(fmt)
+    first = oldest(fmt, data_dir) if data_dir else None
     out = [dict(id="era", since=now["start_str"], label=now["label"][:1].upper() + now["label"][1:], why=now["reason"])]
-    prev = mtg_era.previous_era(fmt)
-    if prev:
-        both = f"{now['set_name']} and {prev['set_name']}" if now["set_name"] and prev["set_name"] else "this era and the one before"
-        out.append(dict(id="last", since=prev["start_str"], label=f"Since {prev['start_str']}: {both} together",
-                        why="Two eras together: more results, and cards the older ones didn't have"))  # fmt: skip
     month = (dt.date.today() - dt.timedelta(weeks=4)).isoformat()
-    if month > now["start_str"]:
+    if (dt.date.fromisoformat(month) - now["start"].date()).days >= 7:  # any closer and it's the era again
         out.append(dict(id="month", since=month, label="The last four weeks", why=""))
+    for i, e in enumerate(past):
+        if i and (not first or e["start_str"] <= first):  # nothing on file is older than this, so it's all of it
+            break
+        opened = " and ".join(filter(None, (e["set_name"] if "set" in e["anchor"] else "", "a ban list change" if e["ban"] else "")))
+        out.append(dict(id="last" if not i else e["start_str"], since=e["start_str"], label=f"Since {e['start_str']}: {opened} on",
+                        why=f"{('Two', 'Three', 'Four', 'Five', 'Six')[i] if i < 5 else i + 2} eras together: more results, some from before the format last changed"))  # fmt: skip
+    if first and first < out[-1]["since"]:
+        out.append(dict(id="all", since=first, label=f"Everything on file, since {first}", why="Every result on file, across every change to the format"))
     ships = _published(fmt, "", None)[1]  # results kept in config/, when every stretch above starts after they end
     if ships and ships.get("to", "") < min(w["since"] for w in out):
         out.append(dict(id=ships["from"], since=ships["from"], label=f"Since {ships['from']}: the last results on file",
@@ -176,6 +209,8 @@ def window(fmt, data_dir, since):
     """(the stretch asked for, every stretch on offer). since: a window id, a date, or None for the era."""
     ws = windows(fmt, data_dir)
     win = next((w for w in ws if w["id"] == (since or "era")), None)
+    if win is None and since in WINDOWS:  # one that isn't on offer today: "all" when the last one goes back that far
+        win = max(ws, key=lambda w: w["since"]) if since == "month" else min(ws, key=lambda w: w["since"])
     return win or dict(id=since, since=since, label=f"Since {since}", why=""), ws
 
 
@@ -725,7 +760,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="mtg format-view", description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
     p.add_argument("--format", default=os.environ.get("MTG_FORMAT", "Standard"))
-    p.add_argument("--since", default="era", help="era (default), last (this era and the one before), month, or YYYY-MM-DD")
+    p.add_argument("--since", default="era", help="era (default), last (this era and the one before), month, all, or YYYY-MM-DD")
     p.add_argument("--level", choices=pools.SOURCES, default="all",
                    help="whose results: all, paper (melee.gg), top (pro and major paper events) or mtgo")  # fmt: skip
     p.add_argument("--csv", metavar="DIR", help="also write decks, matchups and events as CSV")
@@ -734,8 +769,8 @@ def main(argv=None):
     if formats.profile(a.format) is None:
         p.error(f"no format called {a.format!r}. Known: {', '.join(formats.known())}")
     since = a.since
-    if since not in ("era", "last", "month") and mtg_era.parse_date(since) is None:
-        p.error(f"--since takes era, last, month or a date like 2026-11-10, not {since!r}")
+    if not asked(since):
+        p.error(f"--since takes era, last, month, all or a date like 2026-11-10, not {since!r}")
     view = build(a.format, since=since, level=a.level)
     print(json.dumps(view, ensure_ascii=False) if a.json else console(view))
     if a.csv:

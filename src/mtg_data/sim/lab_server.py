@@ -41,7 +41,7 @@ from mtg_data.analyze import card_use, format_view, prep, rotation
 from mtg_data.analyze.pool import SOURCES
 from mtg_data.classify import card_rules, deck_rule
 from mtg_data.core import bin as bin_
-from mtg_data.core import era, notes, workspace
+from mtg_data.core import notes, workspace
 from mtg_data.core.paths import resolve_data_dir, resolve_output_dir
 from mtg_data.review import arena
 from mtg_data.sim import cardpool, formats, lab_arena, lab_data, lab_notes, runs, strategy
@@ -109,7 +109,7 @@ class Lab:
         if not isinstance(fmt, str) or formats.profile(fmt) is None:
             raise lab.LabError(f"unknown format {fmt!r}")
         since = since or "era"
-        if since not in ("era", "last", "month") and era.parse_date(since) is None:
+        if not isinstance(since, str) or not format_view.asked(since):
             raise lab.LabError(f"no stretch of time called {since!r}")
         key, stamp = (fmt, since, level if level in SOURCES else "all"), s.stamp(fmt)
         with s.view_lock:

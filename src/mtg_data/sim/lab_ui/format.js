@@ -70,7 +70,19 @@ async function boot() {
   } catch (e) { return fail(e.message); }
   $("#level").value = keep.get("fv-level", "all");
   if (!$("#level").value) $("#level").value = "all";
-  $("#window").addEventListener("change", load);
+  $("#window").addEventListener("change", () => {
+    if ($("#window").value !== "pick") return load();
+    $("#window").value = S.view ? S.view.window.id : "era";  // until there's a day to go by
+    const day = $("#from");
+    day.max = new Date().toISOString().slice(0, 10); day.value = S.view ? S.view.window.since : "";
+    day.classList.remove("hidden"); day.focus();
+  });
+  $("#from").addEventListener("change", () => {
+    const day = $("#from").value;
+    if (!/^20\d\d-\d\d-\d\d$/.test(day)) return;  // half typed
+    $("#window").prepend(h("option", { value: day }, `Since ${day}`)); $("#window").value = day;
+    load();
+  });
   $("#level").addEventListener("change", load);
   $("#csv").addEventListener("click", exportCsv);
   $$(".tabs button").forEach(b => b.addEventListener("click", () => tab(b.dataset.tab)));
@@ -105,7 +117,8 @@ function tab(name) {
   $$(".tabs button").forEach(b => { b.classList.toggle("on", b.dataset.tab === name); b.setAttribute("aria-selected", b.dataset.tab === name); });
   $$(".tab").forEach(t => t.classList.toggle("on", t.id === `tab-${name}`));
   history.replaceState(null, "", `#${name}`);
-  for (const el of [$("#window"), $("#level")]) el.classList.toggle("hidden", name === "rotation");  // it's always this era, from everywhere
+  for (const el of [$("#window"), $("#level")]) el.classList.toggle("hidden", name === "rotation");
+  $("#from").classList.toggle("away", name === "rotation");  // it's always this era, from everywhere
   if (name === "rotation") Rotation.show();
 }
 
@@ -148,8 +161,10 @@ async function load(again = false) {  // again: the same view with something new
 
 function pickers(v) {
   $("#format").value = v.format; $("#level").value = v.level;
-  $("#window").replaceChildren(...v.windows.map(w => h("option", { value: w.id }, w.label)));
+  const own = !v.windows.some(w => w.id === v.window.id);  // a day somebody picked
+  $("#window").replaceChildren(...[...v.windows, ...(own ? [v.window] : [])].map(w => h("option", { value: w.id }, w.label)), h("option", { value: "pick" }, "Pick a date…"));
   $("#window").value = v.window.id;
+  $("#from").classList.toggle("hidden", !own);
 }
 
 function paint() { fresh(); asks(); prepTab(); decks(); matchups(); cards(); field(); plan(); events(); Rotation.fresh(); }

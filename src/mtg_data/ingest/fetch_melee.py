@@ -6,7 +6,7 @@ The format defaults to Standard; change it in mtg_config.json or with --format.
 The search window opens at the start of the current format era: the later of
 the newest set release (set_releases.json) and the newest B&R announcement for
 this format (bans.json). See era.py. Formats with neither fall back to
-'weeks_window' weeks (default 8).
+twelve weeks, when neither is on file.
 
 Usage:
     python mtg.py fetch-melee                       # Standard since the era started
@@ -122,7 +122,7 @@ def save_set_releases(sets):
         json.dump(existing, f, indent=2)
 
 
-def get_window_start(since_override=None, fmt="Standard", weeks_window=8):
+def get_window_start(since_override=None, fmt="Standard"):
     """
     Returns the datetime to use as the search window start.
 
@@ -135,17 +135,12 @@ def get_window_start(since_override=None, fmt="Standard", weeks_window=8):
     Priority:
       1. --since override from CLI
       2. Era start: latest set release or latest ban, whichever is later
-      3. Non-Standard with no recent ban: weeks_window weeks ago
-      4. Fallback: 12 weeks ago
+      3. Fallback, with no set or ban on file: 12 weeks ago
     """
-    era = mtg_era.resolve_era(fmt=fmt, weeks_window=weeks_window,
-                              since_override=since_override)
+    era = mtg_era.resolve_era(fmt=fmt, since_override=since_override)
     print(f"  Window start: {era['start_str']} — {era['label']}")
     print(f"  Why: {era['reason']}")
-    if era["anchor"] == "ban":
-        print(f"  Pre-{era['start_str']} results are a different era. Archive them "
-              f"with: python mtg.py archive-era")
-    elif era["anchor"] == "fallback":
+    if era["anchor"] == "fallback":
         print("  Run: python mtg.py fetch-melee --fetch-sets   to auto-populate from WotC.")
     return era["start"]
 
@@ -286,7 +281,6 @@ def main():
 
     config = load_config(DATA_DIR)
     fmt = (args.format or config.get("format", "Standard")).strip()
-    weeks_window = config.get("weeks_window", 8)
 
     print(f"\nSearching melee.gg for {fmt} tournaments...\n")
 
@@ -297,7 +291,7 @@ def main():
         build_card_pool.build(fmt, data_dir, max_age_days=7)
     except (OSError, SystemExit) as e:
         print(f"  ! couldn't refresh the card pool ({e}); using the one on disk.")
-    since_dt = get_window_start(since_override=args.since, fmt=fmt, weeks_window=weeks_window)
+    since_dt = get_window_start(since_override=args.since, fmt=fmt)
 
     with sync_playwright() as pw:
         # melee.gg's bot protection 403s every headless mode (probed 2026-06-10);
@@ -317,7 +311,7 @@ def main():
 
         if args.fetch_sets:
             fetch_set_dates_from_wotc(page)
-            since_dt = get_window_start(since_override=args.since, fmt=fmt, weeks_window=weeks_window)
+            since_dt = get_window_start(since_override=args.since, fmt=fmt)
 
         results, trouble = None, ""
         for wait in (*SEARCH_WAITS, None):
