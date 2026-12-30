@@ -106,6 +106,8 @@ def problems(fmt, got, known, size, commander):
         out.append(f"{n} cards, and all of them read as the maindeck. If some are the sideboard, put Sideboard on a line above them")
     elif commander and n > size:
         out.append(f"{n} cards, {n - size} over {size}")
+    if commander and n and not got["commanders"]:
+        out.append("No commander found: put it under a line that says Commander, or by itself after a blank line at the end")
     if not commander and extra > 15:
         out.append(f"{extra} cards in the sideboard, {extra - 15} over 15")
     most, both = 1 if commander else 4, collections.Counter(got["main"]) + collections.Counter(got["side"])
@@ -133,7 +135,7 @@ def identify(pool, got, commander, attrs=None):
     when nothing's close."""
     lists = this_era(pool)
     if commander:
-        return _by_commander(lists, got)[0]
+        return _by_commander(lists, got, attrs)[0]
     cards = pools.tokens(got["main"])
     if not cards:
         return dict(deck=None, sure=False, like=0)
@@ -145,16 +147,29 @@ def identify(pool, got, commander, attrs=None):
     return dict(deck=name, sure=sure, like=round(100 * near[0]), nearest=near[1])
 
 
-def _by_commander(lists, got):
+def _by_commander(lists, got, attrs=None):
     """(which deck, its commanders): the one whose commander, or pair of partners, the list has: under a heading, in the block
-    Moxfield ends with, or in the sideboard, where MTGO's export puts it."""
+    Moxfield ends with, or in the sideboard, where MTGO's export puts it. attrs: card data, to tell a legend from a card that
+    only happens to sit by itself."""
     names = {frozenset(pools.front(c).lower() for c in x.name.split(" + ")): x.name for x in lists if x.name}
     last = [name for _sec, name, n in (got["blocks"][-1] if got["blocks"] else []) if n == 1]
     for those in (got["commanders"], list(got["side"]), last, [name for _s, name, n in (got["blocks"][0] if got["blocks"] else []) if n == 1]):
         key = frozenset(c.lower() for c in those)
         if len(key) <= 2 and key in names:
             return dict(deck=names[key], sure=True, like=100, nearest=names[key]), set(those)
-    return dict(deck=None, sure=False, like=0, nearest=None), set(got["commanders"])
+    # A commander nobody's played here is still in one of those places. Under a heading it's whatever's there. Elsewhere it's a
+    # sideboard, or a last block after others, of one or two single legends and nothing else, the way split_trailing_commander
+    # reads it for Matchup Lab. A last block of lands that happens to end on two duals isn't the command zone.
+    def legend(c):  # a card with no data can't be ruled out
+        return "Legendary" in colours.facts(c, attrs or {}).get("type_line", "Legendary")
+
+    def apart(cards):
+        return [c for c, _n in cards] if 0 < len(cards) <= 2 and all(n == 1 and legend(c) for c, n in cards) else []
+
+    end = got["blocks"][-1] if len(got["blocks"]) > 1 else []
+    alone = [got["commanders"] if len(got["commanders"]) <= 2 else [], apart(list(got["side"].items())),
+             apart([(c, n) for _sec, c, n in end]) if all(sec == "main" for sec, _c, _n in end) else []]  # fmt: skip
+    return dict(deck=None, sure=False, like=0, nearest=None), set(next((x for x in alone if x), []))
 
 
 # ------------------------------------------------------------------------------------------------- what's moved
@@ -476,21 +491,23 @@ def build(fmt, view, pool, deck=None, text=None, data_dir=None, notes_dir=None, 
         got = read_list(text, names, commander)
         reads = identify(pool, got, commander, attrs)
         if commander:  # the command zone is the same card in every list, so it's no part of comparing them
-            zone = _by_commander(this_era(pool), got)[1]
+            zone = _by_commander(this_era(pool), got, attrs)[1]
             for board in ("main", "side"):
                 got[board] = {c: n for c, n in got[board].items() if c not in zone}
             got["commanders"] = sorted(zone)
         size = format_view.formats.profile(fmt)["deck_size"]
         out["list"] = dict(text=text, main=sum(got["main"].values()) + len(got["commanders"]), side=sum(got["side"].values()),
                            problems=problems(fmt, got, names if attrs else {}, size, commander), reads=reads,
-                           cards={b: got[b] for b in ("main", "side")})  # fmt: skip
+                           cards={b: got[b] for b in ("main", "side")}, commanders=got["commanders"])  # fmt: skip
     out["deck"] = find(pool, deck, None if commander else cards, attrs)
     ruled = pool.rules and (pool.rules.renamed(deck) or pool.rules.one_name(deck))
     if deck and (not out["deck"] or spelling(out["deck"]) not in (spelling(deck), spelling(ruled or ""))):
         out["was"] = deck  # and a name you gave it yourself is no news
     if not out["deck"] and got:
         out["deck"] = out["list"]["reads"]["deck"]
-    if not out["deck"]:
+    if not out["deck"]:  # a list of your own, a brew say: still your deck, pictured by its commander
+        if got and got["commanders"]:
+            out["face"] = got["commanders"][0]
         return out
     lists = [x for x in this_era(pool) if x.name == out["deck"]]
     counted = [x for x in pools.countable(this_era(pool)) if x.name == out["deck"] and x.main]
@@ -579,7 +596,10 @@ def console(d, view, field):
     if d["list"]:
         r = d["list"]["reads"]
         near = f"It isn't close to any deck on file: {r['nearest']} comes nearest, with {r['like']}% of its cards."
-        reads = f"It reads as {r['deck']}." if r["deck"] else near if r.get("nearest") and r["like"] >= NEAR else "It doesn't match a deck on file."
+        cmd = " + ".join(d["list"].get("commanders") or [])
+        own = f"Nobody has played {cmd} in these results. deck-sim plays it against the decks that are here."
+        reads = (f"It reads as {r['deck']}." if r["deck"] else near if r.get("nearest") and r["like"] >= NEAR
+                 else own if d["commander"] and cmd else "It doesn't match a deck on file.")  # fmt: skip
         out.append(f"  Your list: {_cards(d['list']['main'])}" + (f" and {d['list']['side']} in the sideboard" if d["list"]["side"] else "") + f". {reads}")
         out += [f"  ! {p}." for p in d["list"]["problems"]]
     if d["was"]:

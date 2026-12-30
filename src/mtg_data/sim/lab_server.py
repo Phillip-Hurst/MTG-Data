@@ -143,6 +143,10 @@ class Lab:
         if "deck" in change:
             mine["cards"] = None
         got = prep.build(fmt, view, pool, mine["deck"], mine["list"], resolve_data_dir(fmt), resolve_output_dir(fmt), mine["cards"])
+        listed = change.get("list") and "deck" not in change and got["commander"] and got["list"]["commanders"]
+        if listed and got["deck"] and got["list"]["reads"]["deck"] != got["deck"]:  # its commander is the deck, not one picked before
+            mine["deck"] = mine["cards"] = None
+            got = prep.build(fmt, view, pool, None, mine["list"], resolve_data_dir(fmt), resolve_output_dir(fmt))
         got["stamp"] = view["stamp"]
         if change.get("list") and not got["list"]["main"] + got["list"]["side"]:
             raise lab.LabError("There's no card in that. Each line needs a number and a name, like 4 Opt.")

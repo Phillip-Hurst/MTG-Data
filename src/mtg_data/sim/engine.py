@@ -1270,7 +1270,7 @@ class Player:
         s.gy_spells = []  # the instants and sorceries put into the graveyard, to tell when one leaves (Murktide Regent)
         s.harnessed = None  # The Soul Stone, once harnessed
         s.tomb = 0  # rooms of the Tomb of Annihilation entered (Acererak)
-        s.taxed = None  # the turn_id on which this player's spells cost {1} more
+        s.taxed = None  # the turn_ids on which this player's spells cost {1} more
         s.orb_left = 0  # land mana left untapped last turn, for Winter Orb
         s.combo_waits = set()  # turns a combo was held for a better moment
         s.cmd = commander
@@ -1655,7 +1655,7 @@ def statics(P):
 def static_tax(P, c, from_cmd=False):
     """Generic mana statics add to c's cost for P (Thalia, Disruptor Flute), less what they take off."""
     g = getattr(P, "game", None)
-    n = 1 if g is not None and P.taxed == g.turn_id else 0  # Tax Collector
+    n = 1 if g is not None and g.turn_id in (P.taxed or ()) else 0  # Tax Collector
     for a, b, X in statics(P):
         taxed = a[0] == "tax" and (a[3] == "all" or X is not P) and (a[2] == "all" or not c["creature"])
         named = a[0] == "name_tax" and X is not P and b.get("named") == c["face"]
@@ -4577,7 +4577,7 @@ class Game(
             cast_spent=s.spent,
             entered_power=s.just_in["p"] if s.just_in else 0,
             **{w: True for w in (src or {}).get("_paid", ())},
-            opp_board=[b["card"] for b in o.board],
+            opp_board=[b["card"] for b in o.board] + [l["card"] for l in o.lands if l.get("card")] + o.rock_cards,
             life=P.life,
             revolt=getattr(P, "revolt_turn", None) == s.turn_id,
             opp_lost_life=int(getattr(o, "lost_life_turn", None) == s.turn_id),

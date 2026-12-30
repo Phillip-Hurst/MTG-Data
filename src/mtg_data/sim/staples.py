@@ -24,7 +24,12 @@ CARDS = {
     "Skyclave Apparition": {"in": "apparition"},
     "Tax Collector": {"in": "tax_or_arrest"},
     "Snapcaster Mage": {"in": "snapcaster"},
-    "Mawloc": {"in": "mawloc", "set": {"x_creature": 1}, "drop": "etb"},
+    "Mawloc": {
+        "in": "mawloc",
+        "set": {"x_creature": 1},
+        "drop": "etb",
+        "missing": ("the fought creature's damage to Mawloc",),
+    },
     "Barrowgoyf": {"hit": "barrowgoyf"},
     FABLE: {"main": "reflection"},
     CONVERTER: {"main": "converter", "drop": "handled"},
@@ -171,7 +176,7 @@ class Staples:
                 P, c["face"], "detains", s.whose(opp, False, w["card"]["face"]), w["card"]["face"], kind="trigger"
             )
         else:
-            opp.taxed = s.turn_id + 1  # their next turn: spells cost {1} more
+            opp.taxed = (s.turn_id, s.turn_id + 1)  # until our next turn: the rest of this one and all of theirs
             s.tell_card(
                 P,
                 c["face"],

@@ -394,7 +394,10 @@ def _count(base, svars, env, depth):
             env["unknown"] = body
             return 0
         flt = Filter(m.group(2), svars)
-        return sum(1 for c in env.get(zone, ()) if flt.match(c, ("you",)))
+        n = sum(1 for c in env.get(zone, ()) if flt.match(c, ("you",)))
+        if zone == "board":  # the battlefield is both players': Tithe, Fire Covenant's targets, Massacre
+            n += sum(1 for c in env.get("opp_board", ()) if flt.match(c, ("opp",)))
+        return n
     m = re.fullmatch(r"Revolt\.(\d+)\.(\d+)", body)
     if m:
         return int(m.group(1)) if env.get("revolt") else int(m.group(2))
@@ -411,7 +414,9 @@ def _count(base, svars, env, depth):
     m = re.fullmatch(r"Valid ([^$]+)\$GreatestCardManaCost", body)
     if m:
         flt = Filter(m.group(1), svars)
-        return max((c.get("mv", 0) for c in env.get("board", ()) if flt.match(c, ("you",))), default=0)
+        mine = [c.get("mv", 0) for c in env.get("board", ()) if flt.match(c, ("you",))]
+        theirs = [c.get("mv", 0) for c in env.get("opp_board", ()) if flt.match(c, ("opp",))]
+        return max(mine + theirs, default=0)  # Break Under Pressure: the greatest among *their* permanents
     m = re.fullmatch(r"(Delirium|Metalcraft|Threshold)\.(\d+)\.(\d+)", body)
     if m:
         return int(m.group(2) if ability_word(m.group(1), env) else m.group(3))
@@ -1272,6 +1277,8 @@ def effect_atoms(p, svars, t, ctxkind):
                 and sp.get("AffectedZone") == "Exile"
                 and "IsRemembered" in sp.get("Affected", "")
             ):
+                if sp.get("MayPlayPlayer") == "CardOwner":  # Soul Partition: the owner, not us, may cast it back
+                    t.approx("the exiled card's owner may cast it from exile")
                 return []  # "you may play the exiled card this turn": the dig before it keeps that card playable
         return None
     if api == "Repeat" and p.get("RepeatSubAbility") in svars:

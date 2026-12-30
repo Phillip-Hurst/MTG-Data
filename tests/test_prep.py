@@ -21,11 +21,13 @@ FMT, SINCE, TODAY = "Standard", "2026-12-01", "2026-12-26"
 
 
 class _Cards(dict):
-    """Card data for any card of the format's: "Placeholder R3" is a red spell and "Placeholder Land R" a land."""
+    """Card data for any card of the format's: "Placeholder R3" is a red spell, "Placeholder Land R" a land, and a Boss or a
+    Brewer a legend, to be a commander."""
 
     def get(self, card, default=None):
-        c = card.rpartition(" ")[2][:1].upper()
-        return dict(type_line="Land" if " land " in card.lower() else "Creature", colors=[c] if c in "WUBRG" and " land " not in card.lower() else [])
+        c, low = card.rpartition(" ")[2][:1].upper(), card.lower()
+        kind = "Land" if " land " in low else "Legendary Creature" if " boss" in low or " brewer" in low else "Creature"
+        return dict(type_line=kind, colors=[c] if c in "WUBRG" and " land " not in low else [])
 
 
 @pytest.fixture(autouse=True)
@@ -663,6 +665,62 @@ def test_a_commander_is_no_part_of_the_comparison(tmp_path):
     last = "\n".join(f"1 Placeholder Card {k}" for k in range(99)) + "\n\n1 Placeholder Boss"  # Moxfield's order, with no heading
     got = prep.build("Duel Commander", v, pool, None, last, str(tmp_path))["list"]
     assert got["main"] == 100 and "Placeholder Boss" not in got["cards"]["main"] and got["problems"] == []
+
+
+def test_a_commander_nobody_has_played_is_still_your_deck(tmp_path):
+    decks = [dict(label="Placeholder Boss", rank=str(i + 1), player=f"P{i}", d_id=str(i), commanders=["Placeholder Boss"],
+                  mainboard={"Placeholder Boss": 1, **{f"Placeholder Card {k}": 1 for k in range(99)}}) for i in range(6)]  # fmt: skip
+    ev = dict(name="Open", date="2026-12-20", url="t/1", players=40, decks=decks)
+    (tmp_path / "mtgtop8_duel-commander_events.json").write_text(json.dumps([ev]))
+    pool = pools.load(str(tmp_path), "Duel Commander", SINCE)
+    v = fv.build("Duel Commander", str(tmp_path), since=SINCE, today=TODAY, pool=pool)
+    brew = "Commander\n1 Placeholder Brewer\n\n" + "\n".join(f"1 Placeholder Card {k}" for k in range(99))
+    got = prep.build("Duel Commander", v, pool, None, brew, str(tmp_path))
+    assert got["deck"] is None and got["list"]["main"] == 100  # nothing on file: the Prep tab draws it as your own deck
+    assert got["list"]["commanders"] == ["Placeholder Brewer"] and got["face"] == "Placeholder Brewer"
+    assert "Placeholder Brewer" not in got["list"]["cards"]["main"]
+    moxfield = "\n".join(f"1 Placeholder Card {k}" for k in range(99)) + "\n\n1 Placeholder Brewer"  # no heading, commander last
+    got = prep.build("Duel Commander", v, pool, None, moxfield, str(tmp_path))
+    assert got["list"]["commanders"] == ["Placeholder Brewer"] and got["list"]["main"] == 100 and got["list"]["problems"] == []
+    one_block = "\n".join(f"1 Placeholder Card {k}" for k in range(100))  # nothing set apart: no card is taken for the commander
+    got = prep.build("Duel Commander", v, pool, None, one_block, str(tmp_path))["list"]
+    assert got["commanders"] == [] and any(p.startswith("No commander found") for p in got["problems"])  # and it says how to fix it
+
+
+def test_cards_that_only_happen_to_sit_last_arent_the_commander(tmp_path, monkeypatch):
+    """The first cut took any one or two single cards in the last block: a block of lands ending on two duals lost them both."""
+    from mtg_data.ingest import build_card_pool
+
+    monkeypatch.setattr(build_card_pool, "load_attributes", lambda fmt, data_dir: _Cards({"placeholder pet": 1}))  # a commander format's pool reads none
+    ev = dict(name="Open", date="2026-12-20", url="t/1", players=40, decks=[
+        dict(label="Placeholder Boss", rank="1", player="P", d_id="1", commanders=["Placeholder Boss"], mainboard={"Placeholder Boss": 1})])  # fmt: skip
+    (tmp_path / "mtgtop8_duel-commander_events.json").write_text(json.dumps([ev]))
+    pool = pools.load(str(tmp_path), "Duel Commander", SINCE)
+    v = fv.build("Duel Commander", str(tmp_path), since=SINCE, today=TODAY, pool=pool)
+    spells = "\n".join(f"1 Placeholder Card {k}" for k in range(88))
+    for end in ("1 Placeholder Land One\n1 Placeholder Land Two\n10 Island", "1 Placeholder Card 98\n1 Placeholder Card 99"):
+        got = prep.build("Duel Commander", v, pool, None, f"{spells}\n\n{end}", str(tmp_path))["list"]
+        assert got["commanders"] == [], end  # lands, and cards that aren't legends
+    got = prep.build("Duel Commander", v, pool, None, f"{spells}\n\n1 Placeholder Brewer\n1 Placeholder Boss Two", str(tmp_path))["list"]
+    assert got["commanders"] == ["Placeholder Boss Two", "Placeholder Brewer"]  # two partners nobody's played together
+
+
+def test_a_new_list_in_a_commander_format_is_the_deck_its_commander_says(tmp_path, monkeypatch):
+    """A deck picked before stayed on the page beside a pasted list with another commander, its numbers and all."""
+    from mtg_data.sim import lab_server
+
+    decks = [dict(label="Placeholder Boss", rank=str(i + 1), player=f"P{i}", d_id=str(i), commanders=["Placeholder Boss"],
+                  mainboard={"Placeholder Boss": 1, **{f"Placeholder Card {k}": 1 for k in range(99)}}) for i in range(6)]  # fmt: skip
+    ev = dict(name="Open", date="2026-12-20", url="t/1", players=40, decks=decks)
+    (tmp_path / "mtgtop8_duel-commander_events.json").write_text(json.dumps([ev]))
+    monkeypatch.setenv("MTG_DATA_DIR", str(tmp_path))
+    lab, cards = lab_server.Lab(), "\n".join(f"1 Placeholder Card {k}" for k in range(99))
+    ask = lambda **body: lab.prep(dict(format="Duel Commander", since=SINCE, **body))  # noqa: E731
+    assert ask(deck="Placeholder Boss")["deck"] == "Placeholder Boss"
+    got = ask(list=f"Commander\n1 Placeholder Brewer\n\n{cards}")
+    assert got["deck"] is None and got["list"]["commanders"] == ["Placeholder Brewer"] and ask()["deck"] is None  # and that's kept
+    assert ask(list=f"Commander\n1 Placeholder Boss\n\n{cards}")["deck"] == "Placeholder Boss"
+    assert ask(list=f"{cards}\n1 Placeholder Card 99")["deck"] == "Placeholder Boss"  # no commander found: the pick stands
 
 
 def test_a_small_change_that_isnt_luck_is_still_small(tmp_path):

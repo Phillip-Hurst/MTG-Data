@@ -43,8 +43,9 @@ button.link:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px;
 .card .foot { margin: 9px 0 0; color: var(--muted); max-width: 88ch; }
 .card .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 11px; }
 .you { grid-column: 1 / -1; position: relative; overflow: hidden; display: grid; grid-template-columns: minmax(330px, 1fr) auto; gap: 16px 30px; align-items: center; padding: 18px 20px; }
-.you.pick { display: block; padding: 24px 26px; }
-.you.pick h2 { font: 600 22px/1.3 var(--display); }
+.you.pick, .you.own { display: block; padding: 24px 26px; }
+.you.pick h2, .you h2.owndeck { font: 600 22px/1.3 var(--display); }
+.you h2.owndeck { margin-bottom: 10px; }
 .you .art { position: absolute; inset: 0 0 0 42%; background: center 28% / cover no-repeat; opacity: 0; transition: opacity .5s; }
 .you .art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--panel) 0%, rgba(22,25,32,.55) 50%, rgba(22,25,32,.35) 100%); }
 .you .art.on { opacity: 1; }

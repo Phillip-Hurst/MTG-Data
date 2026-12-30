@@ -1,5 +1,50 @@
 # Changelog
 
+## 4.3.2 - 2026-12-30
+
+A deck of your own stays your deck on Prep, even when nobody in the results plays it. And the
+simulator can see the other side of the battlefield: every count of an opponent's permanents
+used to read 0.
+
+### Prep
+
+- **A list nobody's played is still your deck.** A Duel Commander brew whose commander isn't in
+  the results saved, then Prep asked "What are you playing?" again, so it looked like the save
+  had failed. Now it shows your commander and its art, your list's size and anything wrong with
+  it, and a **Simulate it** button that opens Simulate with your list loaded. With no results to
+  set it beside, Simulate is where its numbers come from. A Standard list that matches no deck
+  gets the same.
+- **Your commander is found where exports put it:** under a Commander heading, in the sideboard
+  (MTGO), or by itself after a blank line at the end (Moxfield). One or two cards at the end only
+  count if they're legends, so a block of lands that ends on two duals keeps both. When there's
+  no commander to find, Prep says so and how to fix the list.
+- **In a commander format, a new list says which deck you're on.** Pick Uro, then paste a Kefka
+  list, and Prep follows the list. It used to keep Uro, and set Uro's numbers beside your Kefka
+  cards.
+- **`python mtg.py prep` names the commander** of a list nobody's played, as the page does.
+- **Simulate's check answers for the list in the box.** With two checks out at once, a list
+  handed over from Prep while the old one was still being checked, say, the older answer could
+  land last and stay on screen.
+
+### The simulator
+
+Found by checking our card coverage against phase-rs's.
+
+- **Counts of the opponent's permanents read 0.** Forge's `Count$Valid` counted your battlefield
+  only, so "if an opponent controls more lands" and "creatures they control" were always 0, and
+  nothing flagged it. 131 Forge scripts use one of these counts. Tithe finds its second Plains
+  now, Break Under Pressure takes the creature or planeswalker with the greatest mana value they
+  control, and Fire Covenant can split its damage among every creature on the battlefield, not
+  only as many as you control.
+- **An exiled card its owner may cast back is named.** Soul Partition, Elite Spellbinder and
+  Invasion of Gobakhan read as plain exile and counted as played in full. They still play as
+  exile, and coverage lists them as partial, with the recast named.
+- **Tax Collector's tax lasts until your next turn,** as printed. A spell cast in answer on the
+  turn it came down used to pay nothing.
+- **Mawloc** says what it doesn't play: the damage the creature it fights deals back to it.
+
+Games saved on Simulate start afresh, as they do after any engine change.
+
 ## 4.3.1 - 2026-12-29
 
 An overnight update failed, and that led to the rest of this. A site that's down now costs you that

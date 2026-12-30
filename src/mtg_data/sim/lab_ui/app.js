@@ -195,6 +195,13 @@ async function boot() {
   Lab.paint();
   if (S.poolName) showPool();
   setInterval(() => { if (!S.run || S.run.status !== "running") fetch("/api/run").catch(() => {}); }, 20000);  // keeps the server up, during the first load too
+  const handed = ask.get("mine") && sessionStorage.getItem("prep-list");  // your list, from the Prep tab's Simulate it button
+  if (handed) {  // in before the format loads, so the load checks it once and saves it, and the list that was here never races it
+    sessionStorage.removeItem("prep-list");
+    $("#deck-text").value = S.deck.text = handed;
+    S.deck.name = "pasted list";  // checkDeck names it after its commander
+    history.replaceState(null, "", `?format=${encodeURIComponent(sel.value)}`);  // a reload keeps what's on the page, not the hand-over
+  }
   await loadFormat();
   if (ask.get("vs")) tickFrom(ask.get("vs"));
   pollRun(true);
@@ -293,8 +300,10 @@ async function checkDeck() {
     $("#cmd-name").textContent = "Checking your list…";
     $("#cmd-meta").textContent = "Waits for the format to finish loading";
   }
+  const fmt = S.format, stale = () => $("#deck-text").value !== text || S.format !== fmt;  // the check for what's here now is what counts
   try {
-    const r = await api("/api/deck", { format: S.format, pool: S.poolName, text });
+    const r = await api("/api/deck", { format: fmt, pool: S.poolName, text });
+    if (stale()) return;
     S.deck.check = r;
     if (r.ok) {
       if (r.plain !== text && $("#deck-text").value === text) { $("#deck-text").value = S.deck.text = r.plain; save(); }
@@ -310,6 +319,7 @@ async function checkDeck() {
       st.textContent = r.error + (r.problems || []).slice(0, 8).map(p => `\n• ${p}`).join("");
     }
   } catch (e) {
+    if (stale()) return;
     S.deck.check = null;
     st.className = "deck-status bad";
     st.textContent = e.message;

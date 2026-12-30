@@ -60,7 +60,7 @@ function draw(box) {
   if (!p) return fill(box, h("div", { class: "empty" }, "Reading your deck…"));
   const d = p.deck ? v.decks.find(x => x.name === p.deck) : null;
   if (!v.decks.length) return fill(box, h("div", { class: "empty" }, "Nothing in this window. Pick a wider one above, or update your data."));
-  fill(box, h("div", { class: "prep" }, d ? band(d, p) : chooser(p),
+  fill(box, h("div", { class: "prep" }, d ? band(d, p) : own(p) || chooser(p),
     h("div", { class: "main" }, fieldPanel(d, p), d ? finishPanel(d, p) : null),
     h("div", { class: "aside" }, d ? [p.list ? listPanel(p) : null, latelyPanel(d, p)] : null, movedPanel(p))));
   paintArt(p.face);
@@ -81,6 +81,27 @@ function chooser(p) {
     h("p", { class: "sub" }, p.was ? "It's still your deck. Read other results above, or pick another deck here." : "Pick a deck, or paste your list and it works out which one you're on. It's kept on this PC."),
     p.list ? [h("p", { class: "note" }, unread(p.list)), p.list.problems.map(x => h("p", { class: "note" }, `${x}.`))].flat() : null,
     h("div", { class: "line" }, deckPicker(null)), editor(p)));
+}
+// A list that's no deck on file: a commander nobody's played in these results, or a brew. It's kept, and it's still your deck.
+// There are no results to set it beside, so Simulate, which plays it against the field, is where its numbers come from.
+function own(p) {
+  const l = p.list;
+  if (p.deck || !l || !l.main) return null;
+  const cmd = l.commanders || [], name = cmd.length ? cmd.map(short).join(" + ") : "Your own list";
+  const why = cmd.length ? `No one has played ${name} in these results, so there's nothing to set it beside. Simulate plays it against the decks that are here.`
+    : `${unread(l)} Simulate plays it against the decks that are here.`;
+  return h("section", { class: "you own" }, h("div", { class: "art", id: "prep-art" }), h("div", { class: "deckline" }, h("div", { class: "eyebrow" }, "Your deck"),
+    h("h2", { class: "owndeck" }, name),
+    h("div", { class: "line" }, deckPicker(null),
+      PREP.editing ? null : h("button", { type: "button", onclick: () => { PREP.editing = true; prepTab(); $("#prep-list").focus(); } }, "Edit your list"),
+      h("button", { type: "button", class: "primary", onclick: () => toLab(l.text) }, "Simulate it")),
+    h("p", { class: "have" }, `Your list: ${count(l.main, "cards")}${l.side ? ` and ${l.side} in the sideboard` : ""}. It's kept on this PC.`),
+    h("p", { class: "note" }, why), l.problems.map(x => h("p", { class: "note" }, `${x}.`))), PREP.editing ? editor(p) : null);
+}
+// Simulate is another page: the list goes over in this tab's session storage, and the page takes it once it's read the format.
+function toLab(text) {
+  sessionStorage.setItem("prep-list", text);
+  location.href = `index.html?format=${encodeURIComponent(S.view.format)}&mine=1`;
 }
 const unread = l => (!l.main ? null : l.reads.nearest && l.reads.like >= 20 ? `Your list isn't close to any deck on file. ${short(l.reads.nearest)} comes nearest, with ${l.reads.like}% of its cards.`
   : "Your list doesn't match a deck on file.");
@@ -135,7 +156,7 @@ function editor(p) {
   return h("div", { class: "editor" }, area, h("div", { class: "line" }, save, h("button", { type: "button", onclick: () => file.click() }, "Open a file…"), file,
     lab && lab !== area.value ? h("button", { type: "button", onclick: () => { area.value = PREP.drafts[v.format] = lab; area.focus(); } }, "Use the one on Simulate") : null,
     p.list ? h("button", { type: "button", class: "ghost", onclick: e => done(null, e.target) }, "Remove it") : null,
-    p.deck ? h("button", { type: "button", class: "ghost", onclick: () => { delete PREP.drafts[v.format]; PREP.editing = false; prepTab(); } }, "Cancel") : null,
+    p.deck || p.list ? h("button", { type: "button", class: "ghost", onclick: () => { delete PREP.drafts[v.format]; PREP.editing = false; prepTab(); } }, "Cancel") : null,
     h("span", { class: "muted" }, "Moxfield, MTGO and Arena exports all work.")));
 }
 
@@ -159,7 +180,8 @@ function fieldPanel(d, p) {
   const mine = n => { const g = games[n]; return g ? `${g[0]}–${g[1]}` : ""; };
   return panel("The field you'll meet",
     [known ? "What each matchup adds to or takes from 50%, by how often you'll meet it."
-      : d ? `There are no match results for ${short(d.name)} in this window, so there's no telling how it does against these.` : "Pick your deck and this shows how it does against each.", ...covers],
+      : d ? `There are no match results for ${short(d.name)} in this window, so there's no telling how it does against these.`
+      : p.list && p.list.main ? h("span", {}, "Your deck has no results here. ", link("Simulate", () => toLab(p.list.text)), " plays it against these.") : "Pick your deck and this shows how it does against each.", ...covers],
     h("table", { class: "fmt-t fieldt" }, h("thead", {}, h("tr", {}, h("th", {}, "Deck"), th("share"), known ? [th("p"), h("th", { class: "num" }, "Record"), yours ? h("th", { class: "num", title: "From your play ledger" }, "Your games") : null, th("worth")] : null)),
       h("tbody", {}, rows.map(r => h("tr", { onclick: () => openDeck(r.name), class: r.mirror ? "mirror" : "" },
         h("td", {}, h("button", { type: "button", class: "name" }, r.mirror ? "The mirror" : short(r.name))),

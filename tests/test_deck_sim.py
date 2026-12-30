@@ -2127,3 +2127,80 @@ def test_a_mana_creature_that_paid_for_a_spell_is_tapped_and_cant_attack():
     g.us.untapped = []  # everything spent this main phase
     g.us.tap_dorks()
     assert elf["tapped"] and "G" not in g.us.sources()
+
+
+# ---------------------------------------------------------------- the phase-rs cross-check (2026-12-30)
+
+
+def test_forge_counts_read_the_opponents_permanents_too():
+    """Count$Valid read our board only, so every count of theirs was 0 and nothing flagged it."""
+    island = engine.card_for("Island", "U")
+    env = dict(board=[island] * 3, opp_board=[island] * 5)
+    assert forgemod.evaluate("Count$Valid Land.YouCtrl", {}, env) == 3
+    assert forgemod.evaluate("Count$Valid Land.OppCtrl", {}, env) == 5
+    assert forgemod.evaluate("Count$Valid Land.TargetedPlayerCtrl", {}, env) == 5
+    assert forgemod.evaluate("Count$Valid Land", {}, env) == 8  # no controller named: the whole battlefield
+    big, small = engine.card_for("Tasigur, the Golden Fang", "UB"), engine.card_for("Baleful Strix", "UB")
+    env = dict(board=[big], opp_board=[small])
+    assert forgemod.evaluate("Count$Valid Creature.OppCtrl$GreatestCardManaCost", {}, env) == small["mv"]
+    assert "unknown" not in env
+
+
+def test_the_opponents_lands_reach_the_counts_a_card_reads():
+    """Tithe's shape: a second search only if the targeted opponent controls more lands."""
+    t = _forge(
+        """Name:Test Tithe
+ManaCost:W
+Types:Instant
+A:SP$ TargetOnly | ValidTgts$ Opponent | SubAbility$ One
+SVar:One:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Island | SubAbility$ Two
+SVar:Two:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Island | ConditionCheckSVar$ X
+SVar:Theirs:Count$Valid Land.TargetedPlayerCtrl
+SVar:Ours:Count$Valid Land.YouCtrl
+SVar:X:SVar$Theirs/Minus.Ours"""
+    )
+    assert not t.unsupported
+    island = engine.card_for("Island", "U")
+    land = lambda: dict(info=island["land"][0], ready=0, name="Island", card=island)  # noqa: E731
+    for theirs, found in ((5, 2), (2, 1)):
+        g = _game()
+        g.us.lands = [land() for _ in range(3)]
+        g.op.lands = [land() for _ in range(theirs)]
+        hand = len(g.us.hand)
+        g.run_atoms(g.us, g.op, t.rules["spell"])
+        assert len(g.us.hand) == hand + found, (theirs, found)
+
+
+def test_an_exiled_card_its_owner_may_cast_back_is_named_not_given_away():
+    """Soul Partition read as plain exile, with the owner's recast for {2} more never mentioned."""
+    t = _forge(
+        """Name:Test Partition
+ManaCost:1 W
+Types:Instant
+A:SP$ ChangeZone | ValidTgts$ Permanent.nonLand | Origin$ Battlefield | Destination$ Exile | SubAbility$ Back
+SVar:Back:DB$ Effect | Duration$ Permanent | StaticAbilities$ Recast | RememberObjects$ Remembered
+SVar:Recast:Affected$ Card.IsRemembered | AffectedZone$ Exile | MayPlay$ True | MayPlayPlayer$ CardOwner"""
+    )
+    assert any(u.startswith("approx:") and "owner may cast" in u for u in t.unsupported)
+    impulse = _forge(
+        """Name:Test Impulse
+ManaCost:1 R
+Types:Sorcery
+A:SP$ Dig | DigNum$ 1 | ChangeNum$ All | DestinationZone$ Exile | RememberChanged$ True | SubAbility$ Play
+SVar:Play:DB$ Effect | StaticAbilities$ May | RememberObjects$ Remembered | ForgetOnMoved$ Exile
+SVar:May:Mode$ Continuous | Affected$ Card.IsRemembered | AffectedZone$ Exile | MayPlay$ True"""
+    )
+    assert not any("owner may cast" in u for u in impulse.unsupported)  # our own impulse draw is unchanged
+
+
+def test_tax_collectors_tax_lasts_until_its_controllers_next_turn():
+    """Until our next turn: the rest of this turn and all of theirs, not their turn alone."""
+    g = _statics_game()
+    counter = engine.card_for("Counterspell", "U")
+    base = engine.cost_of(g.op, counter)[0]
+    g.tax_or_arrest(g.us, g.op, dict(engine.card_for("Grizzly Bears", "G"), face="Tax Collector"), None)
+    assert engine.cost_of(g.op, counter)[0] == base + 1  # a response on our turn pays it
+    g.turn_id += 1
+    assert engine.cost_of(g.op, counter)[0] == base + 1  # their turn
+    g.turn_id += 1
+    assert engine.cost_of(g.op, counter)[0] == base  # our next turn: gone
