@@ -1,0 +1,41 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("com.chaquo.python")
+}
+
+val packed = file("src/main/assets/lab.zip")
+
+android {
+    namespace = "app.matchuplab"
+    compileSdk = 36
+    defaultConfig {
+        applicationId = "app.matchuplab.test"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 1
+        versionName = "test 1"
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // phones, and the emulator
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures { buildConfig = true }
+    androidResources { noCompress += "zip" }
+}
+
+kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
+
+// The tool itself isn't in here: pack.py puts it, and the results to start with, in lab.zip. No other Python package is needed.
+chaquopy { defaultConfig { version = "3.13" } }
+
+dependencies {
+    implementation("androidx.activity:activity-ktx:1.10.1")
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.webkit:webkit:1.14.0")
+}
+
+tasks.named("preBuild") {
+    doFirst { if (!packed.exists()) throw GradleException("There's no lab.zip yet. Run python android/pack.py first: see android/README.md.") }
+}

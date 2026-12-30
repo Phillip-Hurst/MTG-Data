@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- lab_ui/icon.svg's mark, in the middle of an adaptive icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="64" android:viewportHeight="64">
+    <group android:translateX="16" android:translateY="16">
+        <path android:fillColor="#E3B553" android:pathData="M7,25 L16,7 L19.5,14 L13,25 Z" />
+        <path android:fillColor="#7F8DB0" android:pathData="M25,25 L18,11 L14.5,18 L19,25 Z" />
+    </group>
+</vector>

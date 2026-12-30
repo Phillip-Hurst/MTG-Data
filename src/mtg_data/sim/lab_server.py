@@ -42,7 +42,7 @@ from mtg_data.analyze.pool import SOURCES
 from mtg_data.classify import card_rules, deck_rule
 from mtg_data.core import bin as bin_
 from mtg_data.core import notes, workspace
-from mtg_data.core.paths import resolve_data_dir, resolve_output_dir
+from mtg_data.core.paths import PHONE, resolve_data_dir, resolve_output_dir
 from mtg_data.review import arena
 from mtg_data.sim import cardpool, formats, lab_arena, lab_data, lab_notes, runs, strategy
 from mtg_data.sim import matchup_lab as lab
@@ -56,6 +56,7 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
          ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"}  # fmt: skip
 SCRYFALL = "https://api.scryfall.com/cards/collection"
 LOCAL = {"127.0.0.1", "localhost"}
+CORES = 1 if PHONE else os.cpu_count() or 2  # each one after the first is another program playing games
 MAX_BODY = 32 * 2**20  # an opponent pool file is the largest thing the page sends
 CSP = ("default-src 'self'; img-src 'self' https://*.scryfall.io https://*.scryfall.com data:; style-src 'self' 'unsafe-inline'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")  # fmt: skip
@@ -216,7 +217,7 @@ class Lab:
         styles = {o: strategy.playstyle(p) for o, p in (req.get("styles") or {}).items() if o in opps}
         turns = max(4, min(20, int(req.get("turns", 15))))
         games = max(1, min(100000, int(req.get("games", 1000))))
-        workers = max(1, min(os.cpu_count() or 2, int(req.get("workers") or max(1, (os.cpu_count() or 2) - 1))))
+        workers = max(1, min(CORES, int(req.get("workers") or CORES - 1)))
         state = fd.state(
             deck, variants, opps, policy, turns, policies=styles, realistic=req.get("realistic", True) is not False
         )
@@ -493,7 +494,7 @@ def handler_for(app):
             try:
                 if path == "/api/info":
                     return self._send(200, dict(version=__version__, formats=app.format_list(),
-                                                settings=_settings(), cores=os.cpu_count() or 2,
+                                                settings=_settings(), cores=CORES,
                                                 positions=strategy.POSITIONS, pacings=strategy.PACINGS,
                                                 rotates=rotation.on_file()))  # fmt: skip
                 if path == "/api/run":

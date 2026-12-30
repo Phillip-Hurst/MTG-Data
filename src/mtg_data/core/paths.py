@@ -26,11 +26,15 @@ belongs.
 import json
 import os
 import re
+import sys
 
 PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_DIR = os.path.dirname(PACKAGE_DIR)
 ROOT_DIR = os.path.dirname(SRC_DIR)
 CONFIG_DIR = os.path.join(ROOT_DIR, "config")
+
+# In the Android app (android/). An app there can't start other programs, so whatever runs as one on a PC can't.
+PHONE = hasattr(sys, "getandroidapilevel")
 
 
 def _find_workspace(start_dirs):

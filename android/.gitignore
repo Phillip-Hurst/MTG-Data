@@ -1,0 +1,7 @@
+# What pack.py makes, and the build
+lab.zip
+build/
+.gradle/
+.kotlin/
+local.properties
+*.apk

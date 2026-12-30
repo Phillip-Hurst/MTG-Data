@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Matchup Lab test</title>
+<style>
+  /* The colours are lab_ui/app.css's. */
+  :root { --bg: #0e1014; --panel: #161920; --line: #272c37; --text: #e7e9ef; --muted: #9aa2b4; --gold: #e3b553; --win: #3dbb7f; --loss: #e2605f; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 18px 40px; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, Roboto, sans-serif; }
+  h1 { font-size: 24px; line-height: 1.2; margin: 0; }
+  h2 { font-size: 17px; margin: 0; }
+  p { margin: 0; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .top { display: grid; gap: 4px; margin-bottom: 18px; }
+  section { border-top: 1px solid var(--line); padding: 16px 0; display: grid; gap: 10px; }
+  .head { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+  button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #3a4152; background: #1c2028; color: var(--text); }
+  button.main { background: var(--gold); border-color: var(--gold); color: #17130a; }
+  button:disabled { opacity: .5; }
+  button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  li { display: grid; grid-template-columns: 22px 1fr; font-size: 15px; overflow-wrap: anywhere; }
+  li::before { content: ""; width: 9px; height: 9px; border-radius: 50%; margin-top: 7px; background: #4a5266; }
+  li.good::before { background: var(--win); }
+  li.bad::before { background: var(--loss); }
+  li b { font-weight: 600; }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--gold); }
+  .end { display: flex; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 18px; }
+</style>
+<div class="top">
+  <h1>Matchup Lab test</h1>
+  <p class="muted" id="about">Reading what phone this is</p>
+</div>
+
+<section>
+  <div class="head"><h2>The pages</h2><button id="open" disabled>Open</button></div>
+  <ul id="pages"><li>Starting. The first time takes the longest.</li></ul>
+</section>
+<section>
+  <div class="head"><h2>Public sites</h2><button id="sites" disabled>Check</button></div>
+  <p class="muted">Reads the newest event from MTGO and mtgtop8, and the card lists.</p>
+  <ul id="sites-got"></ul>
+</section>
+<section>
+  <div class="head"><h2>melee.gg</h2><button id="melee" disabled>Check</button></div>
+  <p class="muted">Opens one event in a window and reads its first round. If it asks whether you're a person, answer it.</p>
+  <ul id="melee-got"></ul>
+</section>
+<section>
+  <div class="head"><h2>The simulator</h2><button id="play" disabled>Play 200 games</button></div>
+  <p class="muted">Leave the app open while they play.</p>
+  <div class="bar" id="bar" hidden><i></i></div>
+  <ul id="play-got"></ul>
+</section>
+<div class="end"><button class="main" id="share" disabled>Send the results</button></div>
+
+<script>
+"use strict";
+const $ = q => document.querySelector(q), EVENT = "477106", SITES = ["mtgo.com", "mtgtop8.com", "scryfall.com", "mtgjson.com"];
+const waiting = {}, report = {};
+let last = 0;
+const ask = (what, arg = "") => new Promise(done => { waiting[++last] = done; Phone.ask(last, what, String(arg)); });
+window.answer = (id, json) => { const done = waiting[id]; delete waiting[id]; if (done) done(JSON.parse(json)); };
+
+// One line of what was found. good: true, false, or null while it's going.
+function line(box, key, good, name, text) {
+  let li = box.querySelector(`[data-key="${key}"]`);
+  if (!li) { li = document.createElement("li"); li.dataset.key = key; box.append(li); }
+  li.className = good === null ? "" : good ? "good" : "bad";
+  const b = document.createElement("b"), span = document.createElement("span");
+  b.textContent = name; span.append(b, text ? ` ${text}` : ""); li.replaceChildren(span);
+  if (good !== null) report[`${box.id}-${key}`] = `${good ? "OK" : "NO"}  ${name} ${text}`;
+  $("#share").disabled = !Object.keys(report).length;
+}
+async function busy(button, work) { button.disabled = true; try { await work(); } finally { button.disabled = false; } }
+
+async function start() {
+  const p = await ask("phone");
+  $("#about").textContent = report.about = `${p.model}, Android ${p.android}, ${p.cores} cores, ${(p.memory / 1000).toFixed(1)} GB memory, WebView ${p.browser}`;
+  const s = await ask("start"), box = $("#pages");
+  box.replaceChildren();
+  if (!s.ok) return line(box, "start", false, "It didn't start.", s.said);
+  line(box, "start", true, "Started.", `Matchup Lab ${s.version}: ${s.decks} ${s.format} decks read in ${s.read} s, ${s.peak} MB used.`);
+  for (const id of ["open", "sites", "melee", "play"]) $(`#${id}`).disabled = false;
+}
+$("#open").onclick = () => ask("open");
+$("#sites").onclick = e => busy(e.target, async () => {
+  const box = $("#sites-got");
+  for (const name of SITES) line(box, name, null, name, "waiting");
+  for (const name of SITES) {
+    line(box, name, null, name, "reading");
+    const r = await ask("site", name);
+    line(box, name, r.ok, name, r.ok ? `${r.said}. ${r.took} s` : r.said);
+  }
+});
+$("#melee").onclick = e => busy(e.target, async () => {
+  const box = $("#melee-got"), had = await ask("on_file", EVENT);
+  box.replaceChildren();
+  const r = await ask("melee", EVENT), ev = r.event || {}, find = r.search || {};
+  if (!r.event) return line(box, "event", false, "Blocked, or not finished.", r.said);
+  if (ev.wrong) line(box, "event", false, "The event didn't read.", ev.wrong);
+  else {
+    const same = had.matches === null || had.matches === undefined ? "" : had.matches === ev.matches ? ", the same as on your PC" : `. Your PC has ${had.matches}`;
+    line(box, "event", ev.matches > 0, "Round 1:", `${ev.matches} matches${same}, and ${ev.players} players in the standings.`);
+    line(box, "deck", ev.cards > 0, "A decklist:", ev.cards ? `${ev.cards} cards.` : ev.deck ? `melee.gg answered ${ev.deck}, with no cards on the page.` : "no link to one.");
+  }
+  line(box, "search", find.events > 0, "Finding events:", find.events ? `${find.events} on the first page.` : find.wrong || r.said || "it didn't get that far.");
+});
+$("#play").onclick = e => busy(e.target, async () => {
+  const box = $("#play-got"), bar = $("#bar");
+  bar.hidden = false; line(box, "play", null, "Playing.", "");
+  const tick = setInterval(async () => { const p = await ask("played"); bar.firstChild.style.width = `${p.total ? 100 * p.done / p.total : 0}%`; }, 1000);
+  const r = await ask("play", 200);
+  clearInterval(tick); bar.hidden = true;
+  line(box, "play", r.ok, r.ok ? `${r.rate} games a second.` : "It didn't finish.", r.ok ? `${r.games} games in ${r.took} s, after ${r.load} s to read the cards. ${r.peak} MB used.` : r.said);
+});
+$("#share").onclick = () => ask("share", ["Matchup Lab test", ...Object.values(report)].join("\n"));
+start();
+</script>
+</html>

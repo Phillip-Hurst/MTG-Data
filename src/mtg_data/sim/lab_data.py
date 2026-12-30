@@ -19,7 +19,7 @@ import time
 
 from mtg_data.core import events as event_index
 from mtg_data.core import store, workspace
-from mtg_data.core.paths import ROOT_DIR, resolve_data_dir, subprocess_env
+from mtg_data.core.paths import PHONE, ROOT_DIR, resolve_data_dir, subprocess_env
 from mtg_data.ingest import refresh, run_state
 
 HOME = os.path.dirname(run_state.STOP)
@@ -163,6 +163,8 @@ class Desk:
 
     def start(s, formats=None, by="page", only_due=False):
         """Run refresh on these formats, or on every one that isn't paused."""
+        if PHONE:  # each step of an update is a program of its own
+            raise workspace.NotDone("Updating doesn't work in the test app yet. It shows the results it came with.")
         with s.lock:
             r = s.run()
             if r and r["live"]:
