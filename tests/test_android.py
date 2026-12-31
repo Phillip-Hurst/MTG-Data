@@ -316,9 +316,20 @@ def _seat(name):
     return {"Team": {"Players": [{"DisplayName": name}]}, "Decklists": [deck]}
 
 
+def _record(n, name):
+    return f"""<div class="decklist-record"><span class="decklist-record-quantity">{n}</span>
+      <a class="decklist-record-name">{name}</a></div>"""
+
+
+LIST = "".join(
+    f"""<div class="decklist-category"><div class="decklist-category-title">{title}</div>{_record(n, name)}</div>"""
+    for title, n, name in (("Land (60)", 60, "Island"), ("Sideboard (15)", 15, "Negate"))
+)
+
+
 def _site(tmp_path, n=30):
     """An event with two rounds of n matches, as melee.gg's own page asks for them."""
-    pages = {"/Tournament/View/7": EVENT}
+    pages = {"/Tournament/View/7": EVENT, "/Decklist/View/id-A0": LIST}
     for r, rid in ((1, 11), (2, 12)):
         name = f"Round {r}"
         pages[f"/Match/GetRoundMatches/{rid}"] = [
@@ -351,6 +362,13 @@ def test_the_pcs_scraper_reads_melee_through_the_phones_window(tmp_path, monkeyp
         monkeypatch.setattr(window.time, "sleep", lambda s, wait=time.sleep: wait(min(s, 0.1)))
         monkeypatch.setattr(sys, "argv", ["melee-scraper", "7"])
         importlib.import_module("mtg_data.ingest.melee_scraper").main()
+        from mtg_data.classify import build_refs_from_melee as lists
+
+        page = window.Page()  # still on the event, and it stays there
+        got = lists.ask_for_decklist(page, "https://melee.gg/Decklist/View/id-A0")
+        assert got["mainboard"] == {"Island": 60} and got["sideboard"] == {"Negate": 15}
+        assert lists.ask_for_decklist(page, "https://melee.gg/Decklist/View/gone") is None
+        assert page.title().startswith("Placeholder Open")
     finally:
         glass.program.kill()
         for name in ("playwright", "playwright.sync_api", "mtg_data.ingest.melee_scraper"):
@@ -439,5 +457,6 @@ for fmt in ("Standard", "Premodern", "Commander", "Duel Commander"):
         steps = line.replace("Duel Commander", "Duel").split()[2:]
         assert steps.count("fetch-cards") == 1 and steps[0] == "fetch-cards", line
         if "False" in line and "fetch-melee" in steps:
-            assert steps[1] == "fetch-melee", "its window needs the app on screen, so it comes while somebody's there"
+            both = ["fetch-melee", "build-refs-from-melee"]
+            assert steps[1:3] == both, "its window needs the app on screen, so it comes while somebody's there"
         assert ("fetch-melee" in steps) == (line.split()[0] in ("Standard", "Premodern")), "it has a browser of its own"

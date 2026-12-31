@@ -110,9 +110,10 @@ def steps(fmt, notes_dir, today=None):
     out = _steps(fmt, notes_dir, today)
     if not PHONE:
         return out
-    # A PC fetches its card file itself. And the app has to stay on screen for melee.gg's window, so that comes while whoever
-    # pressed Update is still there.
-    return [Step("fetch-cards", soft=True), *sorted(out, key=lambda s: not s or s.cmd != "fetch-melee")]
+    # A PC fetches its card file itself. And the app has to stay on screen for melee.gg's window, so what reads melee.gg
+    # comes while whoever pressed Update is still there.
+    melee = ("fetch-melee", "build-refs-from-melee")
+    return [Step("fetch-cards", soft=True), *sorted(out, key=lambda s: not s or s.cmd not in melee)]
 
 
 def _steps(fmt, notes_dir, today):

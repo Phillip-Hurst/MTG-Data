@@ -212,6 +212,9 @@ class Context:
     def new_page(self):
         return Page()
 
+    def close(self):
+        pass
+
 
 class Browser:
     def new_context(self, **how):

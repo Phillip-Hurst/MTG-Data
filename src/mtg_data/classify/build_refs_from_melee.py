@@ -27,6 +27,7 @@ import csv
 import glob
 import os
 import sys
+import time
 from collections import Counter
 from datetime import date
 
@@ -41,7 +42,7 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
 from mtg_data.classify import classifier, refs_store
 from mtg_data.core import cardnames, store
 from mtg_data.core import era as _era
-from mtg_data.core.paths import default_data_dir, default_output_dir
+from mtg_data.core.paths import PHONE, default_data_dir, default_output_dir
 from mtg_data.core.stats import normalize as _alias
 from mtg_data.ingest import build_card_pool
 from mtg_data.quality import validate_events as ve
@@ -197,10 +198,10 @@ def prioritize_urls(url_map, cache, max_per_arch):
 #   .decklist-record          -- one per card line
 #   .decklist-record-quantity -- card count (span, innerText = "4")
 #   .decklist-record-name     -- card name (anchor)
-_PARSE_JS = r"""() => {
+_PARSE_JS = r"""page => {
     const main = {}, side = {};
     let inSide = false;
-    for (const cat of document.querySelectorAll('.decklist-category')) {
+    for (const cat of page.querySelectorAll('.decklist-category')) {
         const title = (cat.querySelector('.decklist-category-title')?.innerText || '').toLowerCase().trim();
         if (title.startsWith('sideboard')) inSide = true;
         for (const rec of cat.querySelectorAll('.decklist-record')) {
@@ -233,7 +234,27 @@ def scrape_decklist(page, url):
         print("      No .decklist-record found — deck may be private/deleted")
         return None
 
-    cards = cardnames.deck(page.evaluate(_PARSE_JS))
+    return _whole(page.evaluate(f"() => ({_PARSE_JS})(document)"))
+
+
+def ask_for_decklist(page, url):
+    """The same from a melee.gg page that's open already, without going anywhere: the Android app has one window, on
+    somebody's screen, and hundreds of pages to read when a format is new."""
+    ask = f"""async url => {{
+        const got = await fetch(url);
+        return got.ok ? ({_PARSE_JS})(new DOMParser().parseFromString(await got.text(), "text/html")) : null;
+    }}"""
+    time.sleep(0.3)
+    got = page.evaluate(ask, url)
+    if got is None:
+        print("      melee.gg didn't give that one: it may be private or deleted")
+        return None
+    return _whole(got)
+
+
+def _whole(got):
+    """A list as the cache keeps it, or None when it's too short to be one."""
+    cards = cardnames.deck(got)
     main_total = sum(cards["mainboard"].values()) if cards["mainboard"] else 0
     if main_total < 50:
         print(f"      Only {main_total} mainboard cards — skipping (too short to be legal)")
@@ -270,16 +291,19 @@ def scrape_new_urls(to_scrape, cache):
     succeeded = failed = 0
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
-        ctx = browser.new_context(user_agent=UA)
+        ctx = browser.new_context() if PHONE else browser.new_context(user_agent=UA)
         page = ctx.new_page()
-        page.add_init_script(
-            "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
-        )
+        if PHONE:  # its browser goes by its own name, and stays on one page
+            page.goto(next(iter(to_scrape)), wait_until="domcontentloaded", timeout=30000)
+        else:
+            page.add_init_script(
+                "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
+            )
 
         for i, (url, info) in enumerate(to_scrape.items(), 1):
             arch = info["archetype"]
             print(f"  [{i}/{len(to_scrape)}] {arch:35s} | {info['player'][:20]}")
-            cards = scrape_decklist(page, url)
+            cards = (ask_for_decklist if PHONE else scrape_decklist)(page, url)
 
             cache[url] = {
                 "archetype":   arch,
