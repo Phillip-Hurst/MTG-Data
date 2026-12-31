@@ -44,6 +44,7 @@
 .phone .fresh p { margin: 8px 0 0; } .phone .fresh .why { margin-left: 0; font-size: 13.5px; }
 .phone .fresh li { font-size: 13.5px; }
 .phone details.lead { margin: 14px 0; font-size: 14px; } .phone details.lead:first-child { margin-top: -4px; } .phone details.lead p { margin: 4px 0 0; }
+.phone .ask { padding: 2px 16px; font-size: 14px; } .phone .ask .q { padding: 8px 0 14px; } .phone .ask summary { font-size: 13.5px; }
 .phone .sub, .phone .foot, .phone .note, .phone .have { font-size: 13.5px; }
 
 /* decks, one under another */

@@ -38,5 +38,7 @@ the phone, and the phone's own results where it has read them since the app was 
   (`MeleeActivity.kt`, with `page.js` in the page). The phone's browser goes by its own name, and somebody can answer if melee.gg
   asks whether they're a person. Android only opens that window while the app is on screen, so an update waits 10 minutes for you to
   come back, then goes on without it.
+- mtgo.com gives out blank pages some days, so each go at it stops after 12 minutes (`--minutes` in `fetch-mtgo-json`). It reads
+  the newest first, and the next update takes up the rest.
 - `fetch-cards` keeps the card file down to one format's cards. The whole one is more than a phone can open. Forge's card scripts
   come with the app, because fetching them takes git.

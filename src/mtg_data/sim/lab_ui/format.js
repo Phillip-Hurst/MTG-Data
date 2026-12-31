@@ -213,7 +213,9 @@ function asks() {
   const doubt = S.doubt ? h("div", { class: "q" }, h("p", {}, S.doubt.text), h("div", { class: "acts" }, h("button", { type: "button", onclick: () => { S.doubt = null; asks(); } }, "Leave them apart"),
     h("button", { type: "button", class: "ghost", onclick: e => settle(S.doubt.body, e.target) }, "Count them as one"))) : null;
   box.classList.toggle("hidden", !open.length && !S.saved && !doubt);
-  fill(box, doubt, open.map(one), S.saved ? h("p", { class: "saved" }, S.saved, ". ", S.undone ? null : h("button", { type: "button", class: "link", onclick: e => settle({ undo: true }, e.target) }, "Undo")) : null);
+  const said = open.map(one), folded = PHONE && open.length  // they'd fill the screen, and none of them is why you came
+    ? h("details", { open: !!S.asking, ontoggle: e => { S.asking = e.target.open; } }, h("summary", {}, `${count(open.length, open.length === 1 ? "question" : "questions")} about deck names`), said) : said;
+  fill(box, doubt, folded, S.saved ? h("p", { class: "saved" }, S.saved, ". ", S.undone ? null : h("button", { type: "button", class: "link", onclick: e => settle({ undo: true }, e.target) }, "Undo")) : null);
 }
 // What the drawer says about a deck's name, its builds, and how to put either right.
 function buildsOf(d, stocks) {
