@@ -59,7 +59,7 @@ SHIPPED_DIRS = ("skills", "src", "config", "scripts", "docs", ".claude-plugin")
 # archetype_names.json is the vocabulary every deck label resolves onto.
 KEEP_JSON = {"set_releases.json", "mtg_config.json", "bans.json",
              "archetype_names.json", "archetype_rules.json", "play_patterns.json", "rotations.json",
-             "archetype_vocabulary.json", "hand_coded.json", "mtgo_card_names.json",
+             "archetype_vocabulary.json", "hand_coded.json", "mtgo_card_names.json", "card_names.json",
              "real_results_duel-commander.json", "sim_fit_duel-commander.json"}
 
 # scripts/ holds tooling. Only the workspace setup is any use to an end user.
@@ -103,6 +103,7 @@ REQUIRED = {
     "play profile": lambda p: p == Path("src/mtg_data/review/play_profile.py"),
     "play pattern registry": lambda p: p == Path("config/play_patterns.json"),
     "MTGO card names": lambda p: p == Path("config/mtgo_card_names.json"),
+    "other printed card names": lambda p: p == Path("config/card_names.json"),
     "set releases": lambda p: p == Path("config/set_releases.json"),
     "ban lists": lambda p: p == Path("config/bans.json"),
     "archetype card rules": lambda p: p == Path("config/archetype_rules.json"),

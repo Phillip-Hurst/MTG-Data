@@ -41,6 +41,8 @@ STAGES = {
          "Pull the lists mtgtop8's editors have named, to name everyone else's by"),
         ("build-card-pool", "mtg_data.ingest.build_card_pool",
          "Cache the format's legal card pool from Scryfall"),
+        ("fetch-card-names", "mtg_data.ingest.fetch_card_names",
+         "The other names cards are printed under: Paths of the Dead is Cavern of Souls"),
         ("build-mtgtop8-baseline", "mtg_data.ingest.build_mtgtop8_baseline",
          "Seed archetype references and meta share from mtgtop8"),
         ("fetch-vocabulary", "mtg_data.ingest.fetch_vocabulary",

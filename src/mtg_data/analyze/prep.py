@@ -477,7 +477,7 @@ def build(fmt, view, pool, deck=None, text=None, data_dir=None, notes_dir=None, 
     """Everything on the Prep tab that's about one player. deck: the name chosen, or None to go by the list. Without either, only
     what's moved. cards: the deck's usual list when it was chosen (see find)."""
     from mtg_data.analyze import format_view
-    from mtg_data.ingest import build_card_pool
+    from mtg_data.ingest import build_card_pool, fetch_card_names
 
     commander = pools.is_commander(fmt)
     attrs = pool.cards or (build_card_pool.load_attributes(fmt, data_dir) if data_dir else {})
@@ -489,6 +489,8 @@ def build(fmt, view, pool, deck=None, text=None, data_dir=None, notes_dir=None, 
     if (text or "").strip():
         names = printed(pool, attrs)
         got = read_list(text, names, commander)
+        if attrs and fetch_card_names.look_up(strangers(got, names)):  # a new printing's own name for a card we know
+            got = read_list(text, names, commander)
         reads = identify(pool, got, commander, attrs)
         if commander:  # the command zone is the same card in every list, so it's no part of comparing them
             zone = _by_commander(this_era(pool), got, attrs)[1]

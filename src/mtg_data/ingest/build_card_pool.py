@@ -56,7 +56,7 @@ def pool_path(fmt, data_dir):
     return os.path.join(data_dir, f"card_pool_{fmt.lower()}.json")
 
 
-def _get_json(url, attempts=5):
+def _get_json(url, attempts=5, timeout=30):
     """
     One Scryfall page, with backoff on a 429 or a 5xx.
 
@@ -74,7 +74,7 @@ def _get_json(url, attempts=5):
     delay = 1.0
     for attempt in range(1, attempts + 1):
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 body = resp.read()
             return json.loads(gzip.decompress(body) if body[:2] == b"\x1f\x8b" else body)
         except urllib.error.HTTPError as e:
@@ -285,6 +285,16 @@ def build(fmt, data_dir, max_age_days=14, quiet=False):
             store.write(os.path.join(data_dir, "sets_seen.json"), {"fetched": payload["fetched"], "sets": sets})
     if not quiet:
         print(f"Wrote {len(names)} legal card names to {path}")
+    if not standby:
+        from mtg_data.ingest import fetch_card_names
+
+        try:
+            n = fetch_card_names.update()
+        except (OSError, ValueError, KeyError) as e:
+            print(f"  ! couldn't read the other names cards are printed under ({e}): the ones on file still count.")
+        else:
+            if n and not quiet:
+                print(f"  {n} other names cards are printed under")
     return path
 
 

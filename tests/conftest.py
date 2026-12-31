@@ -46,3 +46,15 @@ def _no_test_looks_for_a_connection(monkeypatch):
     from mtg_data.ingest import refresh
 
     monkeypatch.setattr(refresh, "online", lambda *a, **k: True)
+
+
+@pytest.fixture(autouse=True)
+def _no_test_asks_scryfall_for_names(monkeypatch, tmp_path):
+    """A list with a card nobody knows has it looked up, and a pool a week old has the names read again."""
+    from mtg_data.core import cardnames
+    from mtg_data.ingest import fetch_card_names
+
+    monkeypatch.setattr(cardnames, "LEARNED", str(tmp_path / "card_names.json"))
+    monkeypatch.setattr(fetch_card_names, "_down", [float("inf")])
+    monkeypatch.setattr(fetch_card_names, "_asked", set())
+    monkeypatch.setattr(fetch_card_names, "age", lambda path=None: 0)

@@ -8,6 +8,10 @@ opponents as unreadable, and a list pasted from MTGO was turned away as having a
 
 config/mtgo_card_names.json holds the pairs, from Scryfall's own record of the set. Everything that stores or reads a
 list passes it through board().
+
+Other sets print a card under a name from somebody else's world: Cavern of Souls is Paths of the Dead in The Lord of the
+Rings. Those are in config/card_names.json, and the ones printed since in ~/.mtg-data/card_names.json. Both come from
+ingest/fetch_card_names.py.
 """
 
 import functools
@@ -23,17 +27,50 @@ _QUOTES = str.maketrans({**dict.fromkeys("\u2019\u2018\u02bc\u0060\u00b4", "'"),
                          "\u00c6": "Ae", "\u00e6": "ae"})  # fmt: skip
 
 
+LEARNED = os.path.join(os.path.expanduser("~"), ".mtg-data", "card_names.json")
+_SOME = {}  # names found while there's nowhere to keep them
+
+
+def on_file(path):
+    """What's in a file of names. One that isn't there, or won't open, has none: a list still reads without them."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            got = json.load(fh)
+        return got if isinstance(got.get("names"), dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
 @functools.cache
 def _names():
     with open(os.path.join(CONFIG_DIR, "mtgo_card_names.json"), encoding="utf-8") as fh:
-        return {k.lower(): v for k, v in json.load(fh)["names"].items()}
+        mtgo_ = json.load(fh)["names"]
+    with open(os.path.join(CONFIG_DIR, "card_names.json"), encoding="utf-8") as fh:
+        printed = json.load(fh)["names"]
+    learned = on_file(LEARNED).get("names", {})
+    return {plain(k): v for names in (learned, printed, mtgo_, _SOME) for k, v in names.items()}
 
 
+def forget():
+    """Read the files again: there's something new in one."""
+    _names.cache_clear()
+    paper.cache_clear()
+
+
+def also(names):
+    """Count these too, until the tool stops."""
+    _SOME.update(names)
+    forget()
+
+
+@functools.lru_cache(maxsize=200_000)
 def paper(name):
-    """The name a card has on paper. Any other name comes back as it was, with a split card's halves apart the way
-    Scryfall prints them: MTGO writes Fire/Ice and Arena Fire /// Ice."""
-    name = _names().get(name.lower(), name)
-    return _HALVES.sub(" // ", name) if "/" in name else name
+    """The name a card goes by, whichever printing a list has. Any other name comes back as it was, with a split card's
+    halves apart the way Scryfall prints them: MTGO writes Fire/Ice and Arena Fire /// Ice."""
+    if "/" in name:
+        apart = _HALVES.sub(" // ", name)
+        return _names().get(plain(name)) or _names().get(plain(apart)) or apart
+    return _names().get(plain(name), name)
 
 
 def one_accent(names):

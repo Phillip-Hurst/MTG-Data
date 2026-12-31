@@ -407,7 +407,8 @@ def test_a_run_never_swaps_in_opponents_nobody_asked_for(monkeypatch):
     from mtg_data.sim import lab_server
 
     app = lab_server.Lab()
-    fd = SimpleNamespace(pools={"Red Deck": {}}, deck=lambda text: {}, variants=lambda deck, swaps: [])
+    index = SimpleNamespace(resolve=lambda name: name)
+    fd = SimpleNamespace(pools={"Red Deck": {}}, deck=lambda text: {}, variants=lambda deck, swaps: [], index=index)
     monkeypatch.setattr(app, "format_data", lambda fmt, pool=None: fd)
     with pytest.raises(lab_server.lab.LabError, match="Blue Deck"):
         app.start(dict(format=FMT, deck="60 Island", opponents=["Red Deck", "Blue Deck"]))

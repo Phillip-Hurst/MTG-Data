@@ -370,6 +370,8 @@ That guard is not hypothetical. In August 2026, 1,316 of 1,708 pairing rows in a
 
 **`build-card-pool`** caches a format's legal cards from Scryfall, which is what the validator judges against.
 
+**`fetch-card-names`** reads the other names cards are printed under, so a list with Paths of the Dead in it is a list with Cavern of Souls. `build-card-pool` runs it too. When you paste a list with a name that's newer than your copy, Prep and Simulate look it up on Scryfall and remember it.
+
 **`audit-refs`** checks `archetype_refs.json` is in-era, in-format, and free of labels that collide with each other. `--strict` exits non-zero. `--apply-aliases` collapses confirmed duplicates and backs up first.
 
 ```

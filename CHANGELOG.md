@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A card's other printed names work.** Paste a list with Paths of the Dead, the Lord of the Rings printing of Cavern of
+  Souls, and Prep said it wasn't a card. 811 of these names come with the tool now, a refresh adds the new ones, and a
+  name printed since then is looked up on Scryfall when you paste it. Scraped lists are read the same way.
+
 ## 4.3.2 - 2026-12-30
 
 A deck of your own stays your deck on Prep, even when nobody in the results plays it. And the

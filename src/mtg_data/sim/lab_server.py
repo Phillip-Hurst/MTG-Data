@@ -43,6 +43,7 @@ from mtg_data.classify import card_rules, deck_rule
 from mtg_data.core import bin as bin_
 from mtg_data.core import notes, workspace
 from mtg_data.core.paths import PHONE, resolve_data_dir, resolve_output_dir
+from mtg_data.ingest import fetch_card_names
 from mtg_data.review import arena
 from mtg_data.sim import cardpool, formats, lab_arena, lab_data, lab_notes, runs, strategy
 from mtg_data.sim import matchup_lab as lab
@@ -183,7 +184,7 @@ class Lab:
     def check(s, fmt, pool, text):
         fd = s.format_data(fmt, pool)
         try:
-            d = fd.deck(text)
+            d = _deck(fd, text)
         except lab.LabError as e:
             return dict(ok=False, error=str(e), problems=e.problems)
         cards = {}
@@ -207,7 +208,7 @@ class Lab:
     # ------------------------------------------------------------------ runs
     def start(s, req):
         fd = s.format_data(req["format"], req.get("pool"))
-        deck = fd.deck(req["deck"])
+        deck = _deck(fd, req["deck"])
         variants = fd.variants(deck, [x for x in req.get("swaps", []) if x.strip()])
         opps = list(req.get("opponents") or []) or list(fd.pools)[: int(req.get("top", 10))]
         gone = [o for o in opps if o not in fd.pools]
@@ -377,6 +378,13 @@ def _images(c):
                           small=iu.get("small"), type=f.get("type_line", c.get("type_line")),
                           cost=f.get("mana_cost", c.get("mana_cost"))))  # fmt: skip
     return dict(name=c["name"], faces=faces, colors=c.get("color_identity", []), uri=c.get("scryfall_uri"))
+
+
+def _deck(fd, text):
+    """fd.deck(), once any card it doesn't know has been looked up: it can be a new printing's name for one it does."""
+    got = cardpool.parse_decklist(text)
+    fetch_card_names.look_up([n for part in ("main", "commander") for n in got[part] if fd.index.resolve(n) is None])
+    return fd.deck(text)
 
 
 def _deck_name(deck):
