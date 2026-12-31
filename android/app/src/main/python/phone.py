@@ -3,6 +3,7 @@
 The tool runs as it does on a PC: lab.zip (see android/pack.py) is unpacked into the app's own folder, and Matchup
 Lab's server is started on 127.0.0.1 for the app's own browser. An update is refresh.py, in a second process of the
 app's (UpdateService.kt), so the pages keep working beside it and Android can take its memory back when it ends.
+A run's games are played in three more (SimService.kt), one core each, and they go on when you leave the app.
 """
 
 import contextlib
@@ -23,6 +24,7 @@ STARTING = threading.Lock()
 BY_HAND = ("archetype_overrides.json", "deck_rules.json", "left_out.json")  # what somebody has told a format's data
 STAMP = "stamp.txt"
 LOCK = "refresh.lock"  # held by the process an update runs in for as long as it's alive
+GAMES = "games"  # the folder the app's processes for games share with the server: see matchup_lab.Away
 SLOW = 60  # seconds an update has to get going before it's taken for one that never started
 
 
@@ -126,12 +128,16 @@ def unpack(archive, home, stamp):
     return dict(about, lab=lab, code=code)
 
 
-def _tool(lab, code, home):
-    """Make this process one the tool runs in."""
+def _tool(lab, code, home, cards=True):
+    """Make this process one the tool runs in. A process that only plays games leaves the card files alone: three of
+    them start at once, and the server's process has seen to those already."""
     os.environ["HOME"] = os.path.join(home, "home")
     os.makedirs(os.environ["HOME"], exist_ok=True)
     os.chdir(lab)
-    sys.path.insert(0, os.path.join(code, "src"))
+    if os.path.join(code, "src") not in sys.path:
+        sys.path.insert(0, os.path.join(code, "src"))
+    if not cards:
+        return
     # A card file a week old would be replaced with the whole of MTGJSON's, which a phone can't open. An update has its
     # own way of fetching it (fetch_cards.py), so here it's never a week old.
     from mtg_data.core import workspace
@@ -149,22 +155,25 @@ def start(archive, home, stamp):
     """Unpack, start the server, and read the first format's numbers once, which is what the Format page waits for.
     Every screen that needs the server asks, so whichever comes first starts it, and the rest are told where it is."""
     with STARTING:
-        t0 = time.time()
-        if not UP:
+        t0, first = time.time(), not UP
+        if first:
             threading.stack_size(16 * 1024 * 1024)  # Android gives a thread 1 MB, and a PC gives it 8
             about = unpack(archive, home, stamp)
             _tool(about["lab"], about["code"], home)
             from mtg_data import __version__
-            from mtg_data.sim import lab_data, lab_server
+            from mtg_data.sim import lab_data, lab_server, matchup_lab
 
             lab_data.ELSEWHERE = functools.partial(_launch, home)
             lab = lab_server.Lab()
+            lab.away = matchup_lab.Away(os.path.join(home, GAMES), functools.partial(_play, home))
             httpd = lab_server.Server(("127.0.0.1", 0), lab_server.handler_for(lab))
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
             UP.update(home=home, port=httpd.server_address[1], lab=lab, version=__version__)
         t1, decks, fmt = time.time(), 0, next(iter(UP["lab"].format_list()), None)
         if fmt:
             decks = len(UP["lab"].view(fmt)[0]["decks"])
+        if first:  # a run Android closed this process on, once the first page has what it waits for
+            threading.Thread(target=UP["lab"].carry_on, daemon=True).start()
         about = dict(port=UP["port"], version=UP["version"], format=fmt, formats=_through())
         return dict(about, decks=decks, unpacked=round(t1 - t0, 1), read=round(time.time() - t1, 1), peak=peak_mb())
 
@@ -255,18 +264,81 @@ def _ends(main, argv):
         return 1
 
 
+# ------------------------------------------------------------------------------------------------------ a run's games
+
+
+def _play(home, ask, workers):
+    """Ask the app for its processes for games. matchup_lab.Away follows them through the files they write."""
+    from java import jclass
+
+    told = json.dumps(dict(ask=ask, home=home, lab=os.path.join(home, "lab")))
+    app = jclass("com.chaquo.python.Python").getPlatform().getApplication()
+    jclass("app.matchuplab.SimService").start(app, told, workers)
+
+
+@answers
+def simulate(asked, n, note=None):
+    """What each of those processes does: its share of the run's chunks (matchup_lab.share). The first is told how far
+    the run has got, for the notification Android shows while the games go on."""
+    ask, t0 = json.loads(asked), time.time()
+    _tool(ask["lab"], os.path.join(ask["lab"], "code"), ask["home"], cards=False)
+    from mtg_data.sim import matchup_lab
+
+    say = None if note is None else note.say
+    got = dict(_on_a_big_stack(matchup_lab.share, ask["ask"], int(n), say), peak=peak_mb())
+    with contextlib.suppress(OSError), open(os.path.join(os.path.dirname(ask["ask"]), f"worker{n}.json"), "w") as fh:
+        json.dump(dict(got, seconds=round(time.time() - t0), at=time.strftime("%Y-%m-%d %H:%M")), fh)  # for report()
+    return got
+
+
+def _on_a_big_stack(fn, *args):
+    """fn(*args) on a thread with a PC's stack: the engine goes deeper than the 1 MB Android gives the thread asking."""
+    got, wrong = [], []
+
+    def go():
+        try:
+            got.append(fn(*args))
+        except BaseException as e:
+            wrong.append(e)
+
+    threading.stack_size(16 * 1024 * 1024)
+    work = threading.Thread(target=go)
+    work.start()
+    work.join()
+    if wrong:
+        raise wrong[0]
+    return got[0]
+
+
 @answers
 def report(lines=60):
     """How the last update went, step by step, and the end of its log: what to send when something isn't working."""
     from mtg_data.ingest import run_state
     from mtg_data.sim import lab_data
 
+    games = _games()
     r = run_state.read()
     if not r:
-        return dict(text="No update has been run.")
+        return dict(text="\n".join(["No update has been run.", *games]))
     out = [f"Update of {r['started']}, " + ("going now" if r["live"] else f"code {r.get('code')}")]
     for s in r["steps"]:
         took = f", {s['took']} s" if s.get("took") is not None else ""
         out.append(f"  {s['state']:<9}{s['format']}: {s['cmd']}{took}. {s.get('text') or ''}".rstrip(". "))
     said = [x.replace(UP["home"], "") for x in lab_data._tail(r.get("log"), lines)]
-    return dict(text="\n".join([*out, "", *said]))
+    return dict(text="\n".join([*out, *games, "", *said]))
+
+
+def _games():
+    """How each process for games did last time: what it played, how long it took, the most memory it held, and what
+    broke if anything did. The memory is the number to watch: each holds its own copy of the format's cards."""
+    folder, out = os.path.join(UP.get("home") or "", GAMES), []
+    for n in range(1, 10):
+        with contextlib.suppress(OSError, ValueError), open(os.path.join(folder, f"worker{n}.json")) as fh:
+            w = json.load(fh)
+            out.append(f"  games {n}: {w.get('played', 0):,} played in {w.get('seconds', 0) // 60} min, "
+                       f"{w.get('peak')} MB at most, {w.get('at')}")  # fmt: skip
+        if os.path.exists(err := os.path.join(folder, f"worker{n}.err")):
+            from mtg_data.sim import matchup_lab
+
+            out.append(f"  games {n} broke: {matchup_lab._last_line(err)}")
+    return ["", "Last run's games:", *out] if out else []

@@ -69,7 +69,7 @@ if ($(".setup")) {
   grid.before(h("p", { class: "against" }, "Against ", $("#opp-count"), " decks. ", h("button", { type: "button", class: "link", onclick: () => tab("matchups") }, "Choose them")));
   const how = h("details", { class: "more" }, h("summary", {}, "Playstyle and turns"));
   grid.before(how); how.append(grid);
-  for (const [i, n] of [100, 200, 500, 1000].entries()) { const b = $$("#games-seg button")[i]; b.dataset.v = n; b.textContent = N(n); }  // a phone plays on one core
+  for (const [i, n] of [100, 200, 500, 1000].entries()) { const b = $$("#games-seg button")[i]; b.dataset.v = n; b.textContent = N(n); }  // a phone's cores are slower than a PC's, and it has 3 for games
 }
 
 // ---------------------------------------------------------------------------------------- the Format page's lists

@@ -614,6 +614,7 @@ function paintRun() {
   let t = `${N(r.done)} / ${N(r.total)} games · ${secs(r.elapsed)}`;
   if (left !== null && r.done < r.total) t += ` · about ${secs(left)} left`;
   if (r.resumed) t += ` · ${N(r.resumed)} reused from a saved run`;
+  if (PHONE && running) t += " · You can leave the app";
   if (r.status === "done") { t = `Done: ${t}`; if (played > 0 && r.elapsed > 5) keep.set(`lab-pace-${r.results ? r.results.format : S.format}`, played / r.elapsed); }
   if (r.status === "stopped") t = `Stopped: ${t}. Run again with the same settings to carry on.`;
   setStatus(t);

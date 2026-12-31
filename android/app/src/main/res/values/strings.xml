@@ -7,6 +7,11 @@
     <string name="updates">Updates</string>
     <string name="updating">Getting new results</string>
     <string name="updating_more">Matchup Lab shows how far it\'s got.</string>
+    <string name="games">Games</string>
+    <string name="playing">Playing games</string>
+    <string name="playing_more">You can leave the app. Matchup Lab has the results when it\'s done.</string>
+    <string name="played">The games are played</string>
+    <string name="played_more">Open Matchup Lab for the results.</string>
     <string name="reading">Reading melee.gg. This closes by itself.</string>
     <string name="stop">Stop</string>
     <string name="stop_sure">Stop reading melee.gg? The rest of the update goes on without it.</string>

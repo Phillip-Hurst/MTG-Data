@@ -32,8 +32,13 @@ That's a phone's app. The emulator on a PC needs `-Pemulator` on the end, which 
   with `phone.css` and `phone.js` on top (`on_a_phone` in `sim/lab_server.py`). `guide.html` is How to use the app.
 - `home.html` is the first screen. `LabActivity` shows the pages, and does what a page can't in an app: copy, paste, save a file.
 - Python runs inside the app, through [Chaquopy](https://chaquo.com/chaquopy/).
-- An app can't start other programs (`PHONE` in `core/paths.py`), so the simulator plays on one core, and `core/commands.py` runs
-  each step of an update inside the app.
+- An app can't start other programs (`PHONE` in `core/paths.py`), so `core/commands.py` runs each step of an update inside the
+  app, and the simulator's games are played by processes of the app's own.
+- A run's games go on in three processes, one core each (`SimService.kt`, and `simulate` in `phone.py`). They keep playing when
+  you leave the app, with a notification while they do. They share the chunks through files (`Away` and `share` in
+  `sim/matchup_lab.py`): each claims one nobody's playing, so a process Android stops mid-chunk loses that chunk and no more, and
+  the server follows them as the chunks land. If Android closes the server's process meanwhile, it picks the run up again when
+  you open the app.
 - An update is `refresh.py` in a process of its own (`UpdateService.kt`, and `update` in `phone.py`). It goes on when you leave
   the app, and Android gets its memory back when it's done. The pages follow it through `refresh_run.json`, as they do on a PC.
 - `melee_scraper.py` reads melee.gg, as on a PC. `window.py` stands in for Playwright, and works a window you can see

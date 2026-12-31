@@ -312,13 +312,16 @@ def _load(state):
     _W.update(state)
 
 
-def _job(job):
-    """Play one chunk: (variant, opponent, first seed, games) -> (job, rows). The seeds are deck-sim's."""
+def _job(job, halt=None):
+    """Play one chunk: (variant, opponent, first seed, games) -> (job, rows). The seeds are deck-sim's. halt() is
+    asked before each game, and a chunk it stops is None: a chunk is saved whole or not at all."""
     vname, opp, start, n = job
     us = {"cards": _W["variants"][vname], "commander": _W["cmd"], "ident": _W["ident"]}
     lists = _W["pools"][opp]["lists"]
     rows = []
     for seed in range(start, start + n):
+        if halt is not None and halt():
+            return None
         lst = lists[random.Random(seed * 7919 + 17).randrange(len(lists))]
         rows.append(
             engine.play(us, lst, _W["prof"], seed, policy=_W["policies"][opp], hold_weight=_W["hold_weight"],
@@ -360,6 +363,23 @@ def _chunk_path(folder, job, state):
     return os.path.join(folder, f"{tag}_{start}_{n}.json.gz")
 
 
+def _read_chunk(path):
+    """A saved chunk's games, or None when there isn't one: never played, or cut off mid-write and played again."""
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError, EOFError):
+        return None
+
+
+def _write_chunk(path, rows):
+    """Saved whole or not at all: a chunk on disk is always a finished one, whichever process is reading."""
+    tmp = path + ".part"
+    with gzip.open(tmp, "wt", encoding="utf-8") as fh:
+        json.dump(rows, fh)
+    os.replace(tmp, path)
+
+
 def prune(checkpoints=CHECKPOINTS, days=KEEP_DAYS):
     """Clear saved runs untouched for `days`."""
     cutoff = time.time() - days * 86400
@@ -371,12 +391,13 @@ def prune(checkpoints=CHECKPOINTS, days=KEEP_DAYS):
             pass
 
 
-def run(state, games, workers=None, on_progress=None, stop=None, checkpoints=CHECKPOINTS):
+def run(state, games, workers=None, on_progress=None, stop=None, checkpoints=CHECKPOINTS, away=None):
     """Play every variant against every matchup in state, `games` each.
 
     on_progress(done_games, total_games, variant, opponent) is called as chunks finish; stop is a
     threading.Event. Returns dict(results={variant: {opponent: summary}}, complete=bool, games_played,
-    resumed, folder). Finished chunks are saved as they come and kept for KEEP_DAYS."""
+    resumed, folder). Finished chunks are saved as they come and kept for KEEP_DAYS. With away (an Away), the
+    games are played by `workers` of the app's other processes instead of this one's."""
     prune(checkpoints)
     # seed-major, so a stopped run leaves every variant and matchup with about the same games played
     jobs = [
@@ -391,35 +412,32 @@ def run(state, games, workers=None, on_progress=None, stop=None, checkpoints=CHE
     todo = []
     resumed = 0
     for job in jobs:
-        p = _chunk_path(folder, job, state)
-        if os.path.exists(p):
-            try:
-                with gzip.open(p, "rt", encoding="utf-8") as fh:
-                    rows[job] = json.load(fh)
-                resumed += job[3]
-                continue
-            except (OSError, ValueError):
-                pass  # a chunk cut off mid-write: play it again
-        todo.append(job)
+        got = _read_chunk(_chunk_path(folder, job, state))
+        if got is None:
+            todo.append(job)
+        else:
+            rows[job] = got
+            resumed += job[3]
     total = sum(j[3] for j in jobs)
     done = resumed
     if on_progress:
         on_progress(done, total, None, None)
 
-    def finished(job, rs):
+    def finished(job, rs, saved=False):
         nonlocal done
         rows[job] = rs
-        tmp = _chunk_path(folder, job, state) + ".part"
-        with gzip.open(tmp, "wt", encoding="utf-8") as fh:
-            json.dump(rs, fh)
-        os.replace(tmp, _chunk_path(folder, job, state))
+        if not saved:
+            _write_chunk(_chunk_path(folder, job, state), rs)
         done += job[3]
         if on_progress:
             on_progress(done, total, job[0], job[1])
 
     if workers is None:
         workers = max(1, (os.cpu_count() or 2) - 1)
-    if todo and workers <= 1:
+    if todo and away is not None:  # a phone's: other processes of the app play them, and save each chunk themselves
+        for job, rs in away.play(state, folder, todo, workers, stop, done=done, total=total):
+            finished(job, rs, saved=True)
+    elif todo and workers <= 1:
         for job in todo:
             if stop is not None and stop.is_set():
                 break
@@ -459,6 +477,210 @@ def run(state, games, workers=None, on_progress=None, stop=None, checkpoints=CHE
     os.utime(folder)
     return dict(results=results, outcomes=outcomes, complete=complete, games_played=done - resumed,
                 resumed=resumed, folder=folder)  # fmt: skip
+
+
+# ------------------------------------------------------------------------------------------ games in other processes
+# A phone can't start programs, so a run there can't use ProcessPoolExecutor, and the app's own process is frozen when
+# somebody switches to another app. So the app has processes of its own for games (SimService.kt), which Android keeps
+# going off screen, and which play the same chunks a PC's workers would. They share nothing but files in one folder:
+#
+#   ask.json        the chunks to play, and where they go
+#   state.pickle    what a PC's worker gets from ProcessPoolExecutor (_load's state)
+#   worker<n>.lock  held by worker n for as long as it's playing
+#   claims/<i>      held by whoever is playing chunk i. A lock goes with its process, so a chunk Android took
+#                   away mid-game is free again, and another worker plays it
+#   stop            there when the page's Stop was pressed
+#   worker<n>.err   what went wrong, when a worker's games broke
+#
+# The page's server follows the chunks as they land on disk, the way it follows its own when it plays them.
+
+AWAY_POLL = 1.0  # seconds between looks at the folder
+AWAY_SLOW = 120  # seconds the workers have to get going: each starts Python and reads the state
+AWAY_WAIT = 2.0  # seconds a worker with nothing to claim waits before it looks again
+
+
+def _held(path):
+    """Is a worker holding this lock? Android's kind of lock (and Linux's), the only kind the app ever takes."""
+    import fcntl  # not at the top: a PC on Windows imports this file, and never plays away
+
+    try:
+        with open(path, "a") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except OSError:
+        return True
+
+
+def _take(path):
+    """The lock at path, held until the file it returns is closed, or None when somebody else has it."""
+    import fcntl
+
+    fh = open(path, "a")  # noqa: SIM115
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return None
+    return fh
+
+
+class Away:
+    """A run's games, played by the app's other processes. base is their folder; launch(ask_path, workers) starts them.
+    The run the page asked for is remembered here too, so a server Android closed can pick it up again."""
+
+    def __init__(self, base, launch):
+        self.base, self.launch = base, launch
+
+    def path(self, *name):
+        return os.path.join(self.base, *name)
+
+    def alive(self):
+        return [p for p in glob.glob(self.path("worker*.lock")) if _held(p)]
+
+    # the page's request, for as long as its games are going
+    def remember(self, req):
+        os.makedirs(self.base, exist_ok=True)
+        with open(self.path("run.json.part"), "w", encoding="utf-8") as fh:
+            json.dump(req, fh)
+        os.replace(self.path("run.json.part"), self.path("run.json"))
+
+    def remembered(self):
+        with contextlib.suppress(OSError, ValueError), open(self.path("run.json"), encoding="utf-8") as fh:
+            return json.load(fh)
+        return None
+
+    def forget(self):
+        with contextlib.suppress(OSError):
+            os.remove(self.path("run.json"))
+
+    def _ask(self, state, folder, todo, workers, done, total):
+        """Everything the workers read, put in place while none of them is going."""
+        os.makedirs(self.base, exist_ok=True)
+        for old in [self.path("stop"), *glob.glob(self.path("worker*.err"))]:
+            with contextlib.suppress(OSError):
+                os.remove(old)
+        shutil.rmtree(self.path("claims"), ignore_errors=True)
+        os.makedirs(self.path("claims"))
+        import pickle
+
+        with open(self.path("state.pickle.part"), "wb") as fh:
+            pickle.dump(state, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(self.path("state.pickle.part"), self.path("state.pickle"))
+        jobs = [list(j) for j in todo]
+        ask = dict(folder=folder, jobs=jobs, state="state.pickle", workers=workers, done=done, total=total)
+        with open(self.path("ask.json.part"), "w", encoding="utf-8") as fh:
+            json.dump(ask, fh)
+        os.replace(self.path("ask.json.part"), self.path("ask.json"))
+        return self.path("ask.json")
+
+    def play(self, state, folder, todo, workers, stop=None, done=0, total=0):
+        """Yield (job, rows) as each chunk in todo lands on disk, until all have, Stop was pressed, or the workers are
+        gone. Workers still going from a run before this one (a server Android closed and started again) are waited
+        for: they may be playing these very chunks."""
+        left = {tuple(j): _chunk_path(folder, j, state) for j in todo}
+        launched = seen = None
+        stopping = False
+        while left:
+            # The workers first, then the disk: one that's gone by this look saved its chunks before it went.
+            alive = self.alive()
+            for job, p in list(left.items()):
+                rows = _read_chunk(p) if os.path.exists(p) else None
+                if rows is not None:
+                    del left[job]
+                    seen = seen or launched
+                    yield job, rows
+            if not left:
+                break
+            if stop is not None and stop.is_set() and not stopping:
+                stopping = True
+                with open(self.path("stop"), "w"):
+                    pass
+            if alive:
+                seen = seen or launched
+            elif stopping:
+                break
+            elif launched is None:
+                launched = time.time()
+                before = total - sum(j[3] for j in left)
+                self.launch(self._ask(state, folder, list(left), workers, before, total), workers)
+            else:
+                said = [_last_line(p) for p in sorted(glob.glob(self.path("worker*.err")))]
+                if said:
+                    raise LabError(f"the games broke: {said[0]}")
+                if seen:
+                    break  # Android stopped them first. What they played is saved, and Run again goes on from there
+                if time.time() - launched > AWAY_SLOW:
+                    raise LabError("the app's games never started. Close the app, open it again, and run again.")
+            time.sleep(AWAY_POLL)
+
+
+def _last_line(path):
+    with contextlib.suppress(OSError), open(path, encoding="utf-8") as fh:
+        lines = [x.strip() for x in fh if x.strip()]
+        return lines[-1] if lines else "no reason given"
+    return "no reason given"
+
+
+def share(ask_path, n, say=None):
+    """A worker's part of a run: claim a chunk nobody's playing, play it, save it, and again until every chunk is on
+    disk or Stop is pressed. Several workers run this at once, each in a process of its own. say(text), when given, is
+    told how far the whole run has got after each chunk this one plays: the notification. Returns dict(played=games
+    this worker played, left=chunks of the run not on disk as it ends: 0 when the run is all played)."""
+    base = os.path.dirname(ask_path)
+    me = _take(os.path.join(base, f"worker{n}.lock"))
+    if me is None:  # this worker is going already: Android started it twice
+        return dict(played=0, left=None)
+    try:
+        import pickle
+
+        with open(ask_path, encoding="utf-8") as fh:
+            ask = json.load(fh)
+        with open(os.path.join(base, ask["state"]), "rb") as fh:
+            state = pickle.load(fh)
+        _load(state)
+        jobs = [tuple(j) for j in ask["jobs"]]
+        paths = [_chunk_path(ask["folder"], j, state) for j in jobs]
+        stop = os.path.join(base, "stop")
+
+        def halt():
+            return os.path.exists(stop)
+
+        played = 0
+        while not halt():
+            left = [i for i, p in enumerate(paths) if not os.path.exists(p)]
+            if not left:
+                break
+            took = False
+            for i in left[n - 1 :] + left[: n - 1]:  # each worker starts at a different chunk
+                claim = None if halt() else _take(os.path.join(base, "claims", str(i)))
+                if claim is None:
+                    continue
+                try:
+                    if os.path.exists(paths[i]):
+                        continue
+                    got = _job(jobs[i], halt=halt)
+                    if got is None:
+                        break
+                    _write_chunk(paths[i], got[1])
+                    played += jobs[i][3]
+                    took = True
+                finally:
+                    claim.close()
+                if say is not None:
+                    on_disk = sum(j[3] for j, p in zip(jobs, paths, strict=True) if os.path.exists(p))
+                    with contextlib.suppress(Exception):  # it's only the notification
+                        say(f"{ask['done'] + on_disk:,} of {ask['total']:,} games")
+            if not took and not halt():
+                time.sleep(AWAY_WAIT)  # every chunk left is being played: one of those workers may yet be stopped
+        return dict(played=played, left=sum(not os.path.exists(p) for p in paths))
+    except Exception:
+        import traceback
+
+        with contextlib.suppress(OSError), open(os.path.join(base, f"worker{n}.err"), "w", encoding="utf-8") as fh:
+            traceback.print_exc(file=fh)
+        raise
+    finally:
+        me.close()
 
 
 RESULT_CODE = {"win": "W", "loss": "L", "open": "O"}

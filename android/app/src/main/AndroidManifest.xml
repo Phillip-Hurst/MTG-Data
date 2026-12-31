@@ -4,6 +4,10 @@
     <!-- An update goes on when you leave the app. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- A run's games go on when you leave the app too. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- So a run and an update can say they're going, and when the games are done. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- allowBackup is off: Android would copy the results and notes to the owner's Google account without being asked. -->
@@ -40,5 +44,24 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:process=":update" />
+        <!-- A run's games: three processes, one core each. SimService is the one in the notification, and it binds the
+             other two. matchup_lab.Away says how they share the work, and lab_server.CORES counts them. -->
+        <service
+            android:name=".SimService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:process=":sim1">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Plays the games of a simulation the user started, until it is done or they stop it" />
+        </service>
+        <service
+            android:name=".SimHelper2"
+            android:exported="false"
+            android:process=":sim2" />
+        <service
+            android:name=".SimHelper3"
+            android:exported="false"
+            android:process=":sim3" />
     </application>
 </manifest>

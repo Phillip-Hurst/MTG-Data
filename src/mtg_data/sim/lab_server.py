@@ -59,7 +59,9 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
          ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"}  # fmt: skip
 SCRYFALL = "https://api.scryfall.com/cards/collection"
 LOCAL = {"127.0.0.1", "localhost"}
-CORES = 1 if PHONE else os.cpu_count() or 2  # each one after the first is another program playing games
+# On a PC each one after the first is another program playing games. A phone can't start programs: its games are played by
+# the app's own processes for them (SimService.kt and its helpers), and AndroidManifest.xml declares 3 of those.
+CORES = min(3, os.cpu_count() or 1) if PHONE else os.cpu_count() or 2
 MAX_BODY = 32 * 2**20  # an opponent pool file is the largest thing the page sends
 CSP = ("default-src 'self'; img-src 'self' https://*.scryfall.io https://*.scryfall.com data:; style-src 'self' 'unsafe-inline'; "
        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")  # fmt: skip
@@ -86,6 +88,7 @@ class Lab:
         s.arena = lab_arena.Job()  # your Arena games being fetched, or played by the simulator
         s.held = {}  # format -> when its files last changed, as it was when an update started on them
         s.seen = None  # when the page last asked anything: the server goes when no page has for a while
+        s.away = None  # a phone's: matchup_lab.Away, the app's processes that play its games (phone.py sets it)
 
     # ------------------------------------------------------------------ formats and lists
     def format_list(s):
@@ -231,7 +234,10 @@ class Lab:
         styles = {o: strategy.playstyle(p) for o, p in (req.get("styles") or {}).items() if o in opps}
         turns = max(4, min(20, int(req.get("turns", 15))))
         games = max(1, min(100000, int(req.get("games", 1000))))
-        workers = max(1, min(CORES, int(req.get("workers") or CORES - 1)))
+        if s.away:  # a phone's page has no Cores box: every process the app has for games
+            workers = CORES
+        else:
+            workers = 1 if PHONE else max(1, min(CORES, int(req.get("workers") or CORES - 1)))
         state = fd.state(
             deck, variants, opps, policy, turns, policies=styles, realistic=req.get("realistic", True) is not False
         )
@@ -247,7 +253,7 @@ class Lab:
 
         def go():
             try:
-                out = lab.run(state, games, workers=workers, on_progress=progress, stop=run["stop"])
+                out = lab.run(state, games, workers=workers, on_progress=progress, stop=run["stop"], away=s.away)
                 took = round(time.time() - run["started"], 1)
                 run["results"] = runs.results(fd, state, out, setup["deck_name"], games, took)
                 if run["results"]["rows"]:  # stopped before a game was over, there's nothing to keep
@@ -262,13 +268,30 @@ class Lab:
                 traceback.print_exc()
             finally:
                 run["finished"] = time.time()
+                if s.away:
+                    s.away.forget()
 
         with s.lock:  # checked and taken in one step: two clicks can't start two runs
             if s.run and s.run["status"] == "running":
                 raise lab.LabError("a run is already going: stop it first")
             s.run = run
+        if s.away:  # Android may close this process while the games go on in others: carry_on() picks the run up again
+            s.away.remember(req)
         threading.Thread(target=go, daemon=True).start()
         return s.progress()
+
+    def carry_on(s):
+        """A phone's: the run that was going when Android closed the app, followed again, or collected once its games are
+        all played. Same request, same chunks: nothing is played twice."""
+        req = s.away.remembered() if s.away else None
+        if not req:
+            return
+        try:
+            s.start(req)
+        except Exception:  # its format or its list has moved on since: Run starts it again from the page
+            if not (s.run and s.run["status"] == "running"):  # and one somebody started meanwhile is theirs to keep
+                s.away.forget()
+            traceback.print_exc()
 
     def progress(s):
         r = s.run
@@ -284,6 +307,8 @@ class Lab:
     def stop(s):
         if s.run and s.run["status"] == "running":
             s.run["stop"].set()
+            if s.away:  # straight away: a run that was stopped never comes back with the app
+                s.away.forget()
         return s.progress()
 
     def replay(s, req):

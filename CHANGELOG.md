@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The Android app's games go on when you leave it, on 3 cores.** They were played on one core, in the app's own process,
+  which Android freezes when you switch apps and closes when it wants the memory. Now 3 processes of their own play them, and a
+  notification says they're going. A 40,000-game run was 2 hours and 45 minutes of somebody keeping the app open. If Android
+  closes the app meanwhile, opening it again picks the run up where the games have got to.
 - **A card's other printed names work.** Paste a list with Paths of the Dead, the Lord of the Rings printing of Cavern of
   Souls, and Prep said it wasn't a card. 811 of these names come with the tool now, a refresh adds the new ones, and a
   name printed since then is looked up on Scryfall when you paste it. Scraped lists are read the same way.

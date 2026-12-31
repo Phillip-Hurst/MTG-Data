@@ -321,3 +321,188 @@ def test_a_slow_first_load_happens_once_and_keeps_the_server_up(monkeypatch):
     assert loads == ["Modern"] and len(got) == 5 and len(set(map(id, got))) == 1
     app.seen = time.time() - 1000
     assert app.idle(0, 180)
+
+
+# ------------------------------------------------------------------------------------------ games in other processes
+# A phone's games are played by processes of the app's own, which share the chunks through files (matchup_lab.Away).
+# These start real processes, as the app does, each running matchup_lab.share.
+
+WORKER = """
+import json, sys, time
+from mtg_data.sim import engine, matchup_lab as m
+m.AWAY_WAIT = 0.05
+how = sys.argv[3]
+real = engine.play
+def slow(*a, **k):
+    time.sleep(0.02)  # every game takes a moment, so all the workers get some
+    if how == "breaks":
+        raise RuntimeError("the engine fell over")
+    return real(*a, **k)
+engine.play = slow
+print(json.dumps(m.share(sys.argv[1], int(sys.argv[2]))))
+"""
+
+away_only = pytest.mark.skipif(os.name == "nt", reason="Android's kind of lock, and only the app plays away")
+
+
+@pytest.fixture
+def games(tmp_path, monkeypatch):
+    """An Away whose launch starts real worker processes. .procs are those, .how is what each worker is told."""
+    import subprocess
+    import sys
+
+    monkeypatch.setattr(lab, "AWAY_POLL", 0.05)
+
+    def launch(ask, workers):
+        assert not away.alive(), "launched while workers were going"
+        for n in range(1, workers + 1):
+            cmd = [sys.executable, "-c", WORKER, ask, str(n), away.how]
+            away.procs.append(subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+
+    away = lab.Away(str(tmp_path / "games"), launch)
+    away.procs, away.how = [], "plays"
+    yield away
+    for p in away.procs:
+        p.kill()
+        p.communicate()
+
+
+def _played(away):
+    out = []
+    for p in away.procs:
+        said, err = p.communicate(timeout=60)
+        out.append(json.loads(said)["played"] if p.returncode == 0 else None)
+    return out
+
+
+@away_only
+def test_three_processes_play_the_same_games_as_one(small, games, tmp_path):
+    fd, deck, ck = small
+    state = fd.state(deck, fd.variants(deck, ["Fatal Push -> Tarfire"]), ["Bears", "Burn"])
+    seen = []
+    out = lab.run(state, 20, workers=3, on_progress=lambda d, t, v, o: seen.append(d), checkpoints=ck, away=games)
+    played = _played(games)
+    assert out["complete"] and out["games_played"] == 80 and seen[-1] == 80
+    assert sum(played) == 80 and all(played), f"each chunk once, and every worker played some: {played}"
+    here = lab.run(state, 20, workers=1, checkpoints=str(tmp_path / "here"))
+    assert (out["results"], out["outcomes"]) == (here["results"], here["outcomes"])
+    assert not games.alive(), "the workers are gone when it's done"
+
+
+@away_only
+def test_a_worker_android_stops_mid_chunk_loses_only_that_chunk(small, games, tmp_path):
+    fd, deck, ck = small
+    state = fd.state(deck, fd.variants(deck), ["Bears", "Burn"])
+
+    def progress(done, total, v, o):
+        if games.procs and games.procs[0].poll() is None:
+            games.procs[0].kill()
+
+    out = lab.run(state, 30, workers=3, on_progress=progress, checkpoints=ck, away=games)
+    assert out["complete"] and out["games_played"] == 60
+    here = lab.run(state, 30, workers=1, checkpoints=str(tmp_path / "here"))
+    assert out["outcomes"] == here["outcomes"]
+
+
+@away_only
+def test_stop_ends_every_worker_and_run_again_goes_on(small, games):
+    fd, deck, ck = small
+    state = fd.state(deck, fd.variants(deck), ["Bears"])
+    stop = threading.Event()
+    out = lab.run(state, 100, workers=3, on_progress=lambda d, t, v, o: d and stop.set(), stop=stop, checkpoints=ck,
+                  away=games)  # fmt: skip
+    assert not out["complete"] and 0 < out["games_played"] < 100
+    assert not games.alive(), "nobody plays on after a stop"
+    assert [p.wait(timeout=30) for p in games.procs] == [0, 0, 0]
+    games.procs.clear()
+    rest = lab.run(state, 100, workers=3, checkpoints=ck, away=games)
+    assert rest["complete"] and rest["resumed"] + rest["games_played"] == 100
+    assert rest["resumed"] >= out["games_played"], "what was played before the stop was kept"
+
+
+@away_only
+def test_workers_that_never_start_and_games_that_break_are_said(small, games, monkeypatch):
+    fd, deck, ck = small
+    state = fd.state(deck, fd.variants(deck), ["Bears"])
+    games.how = "breaks"
+    with pytest.raises(lab.LabError, match="the games broke: RuntimeError: the engine fell over"):
+        lab.run(state, 10, workers=2, checkpoints=ck, away=games)
+    for p in games.procs:  # the second can start after the first has broken, and break in the next run
+        p.wait(timeout=30)
+    monkeypatch.setattr(lab, "AWAY_SLOW", 0.3)
+    nobody = lab.Away(games.base, lambda ask, workers: None)
+    with pytest.raises(lab.LabError, match="never started"):
+        lab.run(state, 10, workers=2, checkpoints=ck, away=nobody)
+
+
+@away_only
+def test_workers_from_before_are_waited_for_and_never_doubled(small, games, tmp_path):
+    """A server Android closed comes back while the workers it started are still playing: it follows them, and starts
+    none of its own until they're gone."""
+    import subprocess
+    import sys
+
+    fd, deck, ck = small
+    state = fd.state(deck, fd.variants(deck), ["Bears"])
+    folder = os.path.join(ck, lab.run_key(state))
+    os.makedirs(folder)
+    jobs = [("as is", "Bears", s, 5) for s in range(0, 20, 5)]
+    ask = games._ask(state, folder, jobs, 2, 0, 20)
+    before = [subprocess.Popen([sys.executable, "-c", WORKER, ask, str(n), "plays"], stdout=subprocess.PIPE, text=True)
+              for n in (1, 2)]  # fmt: skip
+    for _ in range(200):
+        if games.alive():
+            break
+        import time
+
+        time.sleep(0.05)
+    out = lab.run(state, 20, workers=3, checkpoints=ck, away=games)
+    assert out["complete"] and out["resumed"] + out["games_played"] == 20
+    assert games.procs == [], "they did it all, so none were started"
+    assert sum(json.loads(p.communicate()[0])["played"] for p in before) == 20
+
+
+@away_only
+def test_a_phones_server_hands_its_run_to_the_app_and_picks_it_up_again(small, games, monkeypatch, tmp_path):
+    from mtg_data.sim import lab_server
+
+    fd, _deck, _ck = small
+    monkeypatch.setattr(lab, "write_report", lambda *a, **k: (str(tmp_path / "report.md"), None))
+    monkeypatch.setattr(lab_server.runs, "keep", lambda *a, **k: "kept")
+    req = {"format": "Modern", "deck": DECK, "swaps": [], "opponents": ["Bears"], "games": 10, "turns": 6, "workers": 1}
+
+    real = lab.run
+    monkeypatch.setattr(lab_server.lab, "run", lambda *a, **k: real(*a, checkpoints=_ck, **k))
+
+    def server():
+        app = lab_server.Lab()
+        monkeypatch.setattr(app, "format_data", lambda fmt, pool=None: fd)
+        app.away = games
+        return app
+
+    def finish(app):
+        for _ in range(600):
+            r = app.progress()
+            if r["status"] != "running":
+                return r
+            import time
+
+            time.sleep(0.05)
+        raise AssertionError("still running")
+
+    app = server()
+    app.start(req)
+    assert games.remembered() == req, "remembered while it's going"
+    r = finish(app)
+    assert r["status"] == "done" and r["results"]["rows"][0]["games"] == 10
+    assert games.remembered() is None, "and forgotten when it's over"
+    assert len(games.procs) == lab_server.CORES, "every process the app has for games, whatever the page said"
+
+    games.remember(dict(req, games=15))  # Android closed the server with a run going
+    again = server()
+    again.carry_on()
+    r = finish(again)
+    assert r["status"] == "done" and r["resumed"] == 10 and r["results"]["rows"][0]["games"] == 15
+    assert games.remembered() is None
+    app.carry_on()  # nothing remembered: nothing to do
+    assert app.progress()["status"] == "done"

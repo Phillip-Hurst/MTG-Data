@@ -9,6 +9,7 @@ import importlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -516,9 +517,73 @@ def test_a_phone_holds_one_formats_cards_at_a_time(tmp_path, monkeypatch):
 # ------------------------------------------------------------------------------------------ what the tool leaves out
 
 
-def test_a_phone_plays_on_one_core(tmp_path):
+def test_a_phone_plays_on_the_processes_the_app_has_for_games(tmp_path):
     assert lab_server.CORES > 1 or os.cpu_count() == 1, "a PC still plays on all of them"
-    assert _program(tmp_path, "from mtg_data.sim import lab_server as s; print(s.CORES)").strip() == "1"
+    cores = int(_program(tmp_path, "from mtg_data.sim import lab_server as s; print(s.CORES)").strip())
+    app = os.path.join(ANDROID, "app", "src", "main")
+    with open(os.path.join(app, "AndroidManifest.xml"), encoding="utf-8") as fh:
+        manifest = fh.read()
+    with open(os.path.join(app, "java", "app", "matchuplab", "SimService.kt"), encoding="utf-8") as fh:
+        service = fh.read()
+    processes = set(re.findall(r'android:process=":(sim\d)"', manifest))
+    helpers = re.findall(r"SimHelper\d::class", service)
+    assert len(processes) == len(helpers) + 1 == 3, "one process for SimService and one for each helper it binds"
+    assert cores == min(3, os.cpu_count()), "the server asks for as many as there are"
+
+
+def _fake_java(monkeypatch, calls):
+    """Chaquopy's java module, as much of it as phone.py touches."""
+    app = object()
+    platform = SimpleNamespace(getApplication=lambda: app)
+    classes = {
+        "com.chaquo.python.Python": SimpleNamespace(getPlatform=lambda: platform),
+        "app.matchuplab.SimService": SimpleNamespace(start=lambda *a: calls.append(a)),
+    }
+    monkeypatch.setitem(sys.modules, "java", SimpleNamespace(jclass=classes.__getitem__))
+    return app
+
+
+def test_the_server_asks_the_app_for_its_processes_for_games(monkeypatch, tmp_path):
+    calls = []
+    app = _fake_java(monkeypatch, calls)
+    phone._play(str(tmp_path), "/x/games/ask.json", 3)
+    ((to, told, workers),) = calls
+    assert to is app and workers == 3
+    assert json.loads(told) == {"ask": "/x/games/ask.json", "home": str(tmp_path), "lab": str(tmp_path / "lab")}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Android's kind of lock, and only the app plays away")
+def test_each_process_for_games_plays_its_share_and_says_how_far_the_run_has_got(tmp_path, monkeypatch):
+    import test_matchup_lab as t
+
+    from mtg_data.sim import matchup_lab as lab
+
+    fd = t._fd()
+    deck = fd.deck(t.DECK)
+    state = fd.state(deck, fd.variants(deck), ["Bears"])
+    home = tmp_path / "home"
+    (home / "lab").mkdir(parents=True)
+    (home / "lab" / "code").symlink_to(os.path.dirname(ANDROID))
+    away = lab.Away(str(home / phone.GAMES), None)
+    os.makedirs(folder := str(tmp_path / "chunks"))
+    ask = away._ask(state, folder, [("as is", "Bears", s, 5) for s in (0, 5)], 1, 10, 20)
+    monkeypatch.setenv("HOME", os.environ.get("HOME", str(tmp_path)))  # the process is the tool's after this
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    said = []
+    told = dict(ask=ask, home=str(home), lab=str(home / "lab"))
+    got = json.loads(phone.simulate(json.dumps(told), 1, SimpleNamespace(say=said.append)))
+    assert got["ok"] and (got["played"], got["left"]) == (10, 0), "left 0: the notification says the games are done"
+    assert said == ["15 of 20 games", "20 of 20 games"], "the notification, after each chunk"
+    with open(home / phone.GAMES / "worker1.json") as fh:
+        assert json.load(fh)["played"] == 10, "kept for Send a report"
+    monkeypatch.setitem(phone.UP, "home", str(home))
+    assert "  games 1: 10 played in 0 min" in "\n".join(phone._games())
+    assert len(os.listdir(folder)) == 2
+    again = json.loads(phone.simulate(json.dumps(told), 2))
+    assert again["ok"] and again["played"] == 0, "every chunk is on disk: nothing to play"
+    lost = json.loads(phone.simulate(json.dumps(dict(told, ask=str(tmp_path / "none.json"))), 1))
+    assert lost["ok"] is False and "none.json" in lost["said"], "said, not thrown"
 
 
 def test_a_phone_fetches_its_own_cards_before_anything_that_reads_them(tmp_path):
