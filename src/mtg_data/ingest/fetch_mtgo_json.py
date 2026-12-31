@@ -45,7 +45,12 @@ from mtg_data.ingest.run_notes import append_run_note
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 COMMANDER_FORMATS = {"duel-commander", "commander", "cedh"}
-PASSES = ((2, 10), (2, 10), (1, 40), (1, 40))  # (goes at a page, seconds to wait for each), pass by pass
+# Seconds to wait for a page, pass by pass, each page asked once a pass. On 2026-12-31 most pages with their lists came
+# in 1 second and a few in 11 to 22, and most empty ones came as fast. Waits of 4, 14 and 35 seconds got 3, 2 and 2
+# pages in the same time, so there's some of each: short ones cost little, and long ones get the slow pages.
+PASSES = (4, 14, 4, 14, 4, 40)
+APART = 10  # seconds from the start of one pass to the next, for the site to build what was empty
+FEW, MANY = 0.04, 20  # with a time limit, two passes in a row that got under this share of this many or more end it
 LEAGUE_DAYS = 2  # a league's page is read until it's been read this long after its day
 LISTING_WAITS = (60, 120, 180)  # seconds between goes at a month that wouldn't list
 LOG_FIELDS = ["date", "event", "event_type", "place", "deck_name", "player", "wins", "url"]
@@ -127,16 +132,25 @@ def list_events(slug, since, until, months=None, keep=None):
     page came back empty 6 times, the run said mtgo.com was fine, and 6 events with 140 decks were left behind.
     keep: a file for the listings of months that are over, which are asked for until two days' answers agree: a page can
     come half built. On 2026-12-26 a run spent six minutes on September to November, got none of them, and said newer
-    events may be missing."""
+    events may be missing. So the months are asked for side by side, one that's on file gets two goes and not six, and
+    one that came today isn't asked for again until tomorrow, when its answer can settle it."""
     out, seen, missing = [], set(), []
     kept = store.read(keep, {}) if keep else {}
-    for y, m in months or month_range(since, until):
+    today, wanted = f"{datetime.now():%Y-%m-%d}", list(months or month_range(since, until))
+    known = {}
+    for y, m in wanted:
         had = kept.get(f"{y}-{m:02d}")
         if not (isinstance(had, dict) and {"events", "sure", "day"} <= had.keys()):  # none yet, or another version's
             had = dict(events=[], sure=False, day="")
+        known[y, m] = had
+    ask = [ym for ym, had in known.items() if not had["sure"] and had["day"] != today]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        pages = {ym: pool.submit(listing, *ym, tries=2 if known[ym]["events"] else 6) for ym in ask}
+    for y, m in wanted:
+        had = known[y, m]
         hrefs = had["events"]
-        if not had["sure"]:
-            page = listing(y, m)
+        if (y, m) in pages:
+            page = pages[y, m].result()
             # A month's first day may have nothing yet.
             if not page and (y, m, 1) != (until.year, until.month, until.day):
                 missing.append((y, m))
@@ -145,8 +159,7 @@ def list_events(slug, since, until, months=None, keep=None):
             now, before = ({event_key(h): h for h in hs} for hs in (found, hrefs))
             hrefs = sorted({**before, **now}.values())  # one moved to another day is at its new address
             if keep and found and min(until, datetime.now()) >= over:
-                today = f"{datetime.now():%Y-%m-%d}"
-                sure = now.keys() == before.keys() and had["day"] != today
+                sure = now.keys() == before.keys()
                 kept[f"{y}-{m:02d}"] = dict(events=hrefs, sure=sure, day=today)
                 store.write(keep, kept)
         for href in hrefs:
@@ -207,10 +220,10 @@ def event_type(name):
 
 def read_event(url, commander, tries=2, timeout=10):
     """One event with its decks, or None. mtgo.com often hangs on the first request for a page, or answers it with the
-    event's name and none of its decks, and gives it in full a second or a few minutes later. So: short waits, ask
-    twice, and let main() come back to the ones that didn't answer. Until 4.0.0 an empty answer was logged as "no
-    data": 22 of 46 Standard events on 2026-12-23. On a bad evening a page takes 16 seconds, and the site gives up on
-    one after 30, so the last passes wait that out."""
+    event's name and none of its decks, and gives it in full a second or a few minutes later. So: short waits, and let
+    main() come back to the ones that didn't answer. Until 4.0.0 an empty answer was logged as "no data": 22 of 46
+    Standard events on 2026-12-23. On a bad evening a page takes 16 seconds, and the site gives up on one after 30, so
+    the last pass waits that out."""
     for i in range(tries):
         ev = parse_event(url, get(url, tries=1, timeout=timeout, quiet=True), commander)
         if ev and ev["decks"]:
@@ -406,8 +419,10 @@ def main():
     ap.add_argument("--workers", type=int, default=4, help="pages read at once, up to 6")
     ap.add_argument("--refetch", action="store_true", help="re-pull events already on file")
     ap.add_argument("--minutes", type=float, default=12 if PHONE else 0,
-                    help="stop asking for more after this long, newest first; the next run goes on from there")
+                    help="stop asking for more after this long, newest first, or sooner if mtgo.com barely answers; "
+                         "the next run goes on from there")
     args = ap.parse_args()
+    ends = time.monotonic() + args.minutes * 60 if args.minutes else float("inf")  # the listings are in it too
 
     data_dir = resolve_data_dir(args.format)
     slug = re.sub(r"[^a-z0-9]+", "-", args.format.lower()).strip("-")
@@ -442,13 +457,16 @@ def main():
           + (f" ({again} of them on file, and may have more now)" if again else "")
           + (f", {never} asked for once a week (empty every time so far)" if never else ""))
 
-    def read_one(e, tries, timeout):
-        ev = read_event(e["url"], slug in COMMANDER_FORMATS, tries, timeout)
+    unasked = object()  # in place of an event there was no time to ask for
+
+    def read_one(e, timeout):
+        if time.monotonic() > ends:
+            return e, unasked
+        ev = read_event(e["url"], slug in COMMANDER_FORMATS, 1, timeout)
         time.sleep(args.delay)
         return e, ev
 
     got, unread, unsaved = [], [], []
-    ends = time.monotonic() + args.minutes * 60 if args.minutes else float("inf")
     left = []  # what there was no time for
 
     def save():  # as we go, so a killed run keeps what it fetched
@@ -460,12 +478,21 @@ def main():
     # has often built them.
     with ThreadPoolExecutor(max_workers=max(1, min(6, args.workers))) as pages:
         def read_all(todo):
-            for again, (tries, timeout) in enumerate(PASSES):
+            began, poor = 0, 0
+            for again, timeout in enumerate(PASSES):
                 if again and todo:
+                    if poor > 1:
+                        print(f"  mtgo.com is barely answering: leaving {len(todo)} for next time", flush=True)
+                        left.extend(todo)
+                        return
                     print(f"  {len(todo)} came back empty: asking again", flush=True)
-                failed, answers = [], pages.map(functools.partial(read_one, tries=tries, timeout=timeout), todo)
-                for n, (e, ev) in enumerate(answers, 1):
-                    if ev:
+                    time.sleep(max(0, APART - (time.monotonic() - began)))
+                began = time.monotonic()
+                failed, answers = [], pages.map(functools.partial(read_one, timeout=timeout), todo)
+                for e, ev in answers:  # all of them: a page that came while a slow one was waited for is kept
+                    if ev is unasked:
+                        left.append(e)
+                    elif ev:
                         ev["read"] = today
                         got.append(ev)
                         unsaved.append(ev)
@@ -474,14 +501,21 @@ def main():
                         print(f"  {ev['date']}  {ev['name'][:34]:34s} {len(ev['decks'])} deck(s)", flush=True)
                     else:
                         failed.append(e)
-                    if time.monotonic() > ends:
-                        left.extend(failed + todo[n:])
-                        return
+                if time.monotonic() > ends:
+                    left.extend(failed)
+                    return
+                if args.minutes and len(todo) >= MANY:
+                    poor = poor + 1 if len(todo) - len(failed) < FEW * len(todo) else 0
                 todo = failed
             unread.extend(todo)
 
         try:
             read_all(todo)
+            listed = store.read(listings, {}) if listings else {}
+            stale = [(y, m) for y, m in missing if f"{y}-{m:02d}" in listed]
+            if stale:  # there may be nothing new in it, and the next run asks again
+                print(f"  {_months(stale)} didn't list, so that's from an earlier day's answer")
+            missing = [ym for ym in missing if ym not in stale]
             for wait in LISTING_WAITS:  # a listing that failed while the events were read has often come back by now
                 if not missing or time.monotonic() + wait > ends:
                     break
@@ -535,8 +569,7 @@ def main():
     if left:
         print(f"  {len(left)} event(s) left for the next run: that's all there was time for")
     if failed:
-        asked = sum(tries for tries, _wait in PASSES)
-        print(f"  {len(failed)} event(s) had no decks on the page after {asked} tries; the next run asks again:")
+        print(f"  {len(failed)} event(s) had no decks on the page after {len(PASSES)} tries; the next run asks again:")
         for e in failed[:10]:
             print(f"    {e['url']}")
         if len(failed) > 10:

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Matchup Lab test</string>
     <string name="waiting">Getting the results ready…</string>
     <string name="no_start">It didn\'t start. %1$s</string>
     <string name="send">Send a report</string>

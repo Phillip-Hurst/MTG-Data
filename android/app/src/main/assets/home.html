@@ -52,15 +52,17 @@ window.answer = (id, json) => { const done = waiting[id]; delete waiting[id]; if
 const ago = h => h < 1 ? "in the last hour" : h < 24 ? `${Math.round(h)} hour${Math.round(h) === 1 ? "" : "s"} ago` : `${Math.round(h / 24)} day${Math.round(h / 24) === 1 ? "" : "s"} ago`;
 // Standard and Duel Commander, updated 4 days ago. The one that's furthest behind when they differ, since that's the one to update.
 function through(formats) {
+  if (!Object.keys(formats).length) return "Every format's cards are here. Pick the formats you want results for, and your phone gathers them.";
   const all = Object.keys(formats), had = Object.values(formats).filter(h => h !== null);
   const names = all.length < 3 ? all.join(" and ") : `${all.slice(0, -1).join(", ")}, and ${all[all.length - 1]}`;
   return had.length ? `${names}, updated ${ago(Math.max(...had))}.` : `${names}.`;
 }
+const into = formats => Object.keys(formats).length ? "Dive in" : "Pick your formats";
 async function start() {
   const p = await ask("phone");
   about = `Matchup Lab, ${p.app}. ${p.model}, Android ${p.android}, ${p.cores} cores, ${(p.memory / 1000).toFixed(1)} GB memory, WebView ${p.browser}`;
   const s = await ask("start"), dive = $("#dive"), note = $("#through");
-  dive.disabled = !s.ok; dive.textContent = s.ok ? "Dive in" : "It didn't start";
+  dive.disabled = !s.ok; dive.textContent = s.ok ? into(s.formats) : "It didn't start";
   $("#report").disabled = false;
   if (!s.ok) {
     about += `\nIt didn't start. ${s.said}`;
@@ -75,7 +77,7 @@ async function start() {
 document.addEventListener("visibilitychange", async () => {
   if (document.hidden || $("#how").disabled) return;
   const s = await ask("start");
-  if (s.ok) $("#through").textContent = through(s.formats);
+  if (s.ok) { $("#through").textContent = through(s.formats); $("#dive").textContent = into(s.formats); }
 });
 $("#dive").onclick = () => ask("open", "format.html");
 $("#how").onclick = () => ask("open", "guide.html?first");

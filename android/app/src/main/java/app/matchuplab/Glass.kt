@@ -20,6 +20,11 @@ object Glass {
 
     /** Why it's shut for good. Somebody who closes it has said no to every format in this update. */
     @Volatile private var closed = ""
+
+    /** Is anything waiting for the window? A locked phone holds on to every ask for it and opens them all when it's unlocked,
+     *  which was 120 windows, a quarter of an hour after the update had gone on without one. So one that's late shuts itself. */
+    @Volatile var wanted = false
+        private set
     private val shut = Runnable { activity?.done() }
 
     fun open(): String {
@@ -27,6 +32,7 @@ object Glass {
         val end = System.currentTimeMillis() + PATIENCE
         var next = 0L
         while (activity == null && closed.isEmpty()) {
+            wanted = true
             val now = System.currentTimeMillis()
             if (now > end) closed = app.getString(R.string.away)
             if (now > next) { // Android only shows a window for an app that's on screen, so this asks until it is
@@ -35,6 +41,7 @@ object Glass {
             }
             Thread.sleep(200)
         }
+        wanted = closed.isEmpty()
         return state()
     }
 
@@ -69,7 +76,15 @@ object Glass {
     /** The scraper opens and closes it a few times in one update, so it goes a little after it's told to. */
     fun close() { main.postDelayed(shut, 6000) }
 
-    fun stopped() { closed = app.getString(R.string.stopped) }
+    fun stopped() {
+        closed = app.getString(R.string.stopped)
+        wanted = false
+    }
+
+    fun shut() {
+        activity = null
+        wanted = false
+    }
 
     private fun on(waiting: CountDownLatch? = null, does: (MeleeActivity) -> Unit) {
         main.post { activity?.let(does) ?: waiting?.countDown() }

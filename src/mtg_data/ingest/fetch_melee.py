@@ -215,7 +215,11 @@ def find_tournaments(page, since_dt, fmt="Standard", debug=False):
     Fails closed: an event whose date can't be read can't be placed in an era, so it's listed and left out.
     Everything seen, kept or not, goes into the event index, which is where dates and sizes come from later.
     """
-    cards = melee_search.walk(page, fmt, since_dt)
+    try:
+        cards = melee_search.walk(page, fmt, since_dt)
+    except melee_search.SearchStalled as e:  # what it did give is kept, for known_events
+        event_index.record(resolve_data_dir(fmt, ROOT_DIR), fmt, e.seen)
+        raise
     event_index.record(resolve_data_dir(fmt, ROOT_DIR), fmt, cards)
     found, left = [], {}
     for c in cards.values():
@@ -237,7 +241,7 @@ def find_tournaments(page, since_dt, fmt="Standard", debug=False):
 
 
 def known_events(data_dir, fmt, since_dt):
-    """[(id, name, date)] from the event index: what earlier runs saw listed. For when the search won't load, since an
+    """[(id, name, date)] from the event index: what has been seen listed. For when the search won't load, since an
     event's own page is another address. melee moved its search in November 2026 and kept its events."""
     blank = dict(name="", date=None, players=None, tags=[], organizer="", status="")
     cards = [dict(blank, **facts, id=tid) for tid, facts in event_index.load(data_dir, fmt).items()]
@@ -335,8 +339,8 @@ def main():
 
     if results is None:
         results = known_events(data_dir, fmt, since_dt)
-        print(f"\nThe event search didn't load. Going on with the {len(results)} event(s) earlier runs saw listed: "
-              "anything newer has to wait.")  # fmt: skip
+        print(f"\nThe event search didn't finish. Going on with the {len(results)} event(s) it has listed so far: "
+              "anything else has to wait.")  # fmt: skip
     else:
         trouble = ""
 

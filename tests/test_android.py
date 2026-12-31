@@ -112,6 +112,75 @@ def test_a_pack_with_hardly_any_cards_or_no_results_isnt_written(tmp_path, monke
     assert not (tmp_path / "lab.zip").exists()
 
 
+def _public(tmp_path, monkeypatch, made="2026-12-30", keys=None):
+    """An app for anybody, packed from a folder that has results in it too."""
+    d = _scrapes(tmp_path, n=0)
+    keys = keys or [pack.formats.profile(f)["legality"] for f in pack.workspace.KNOWN_FORMATS]
+    with gzip.open(d / CARDS, "wt") as fh:
+        card = [dict(name="x", foreignData=[{}], legalities=dict.fromkeys(keys, "Legal"))]
+        json.dump({"meta": {"date": made}, "data": {f"Card {i}": card for i in range(600)}}, fh)
+    (d / "forge_cards.json.gz").write_bytes(b"scripts")
+    monkeypatch.setattr(pack, "OUT", str(tmp_path / "lab.zip"))
+    pack.main(["--public", "--cards", str(d)])
+    return str(tmp_path / "lab.zip")
+
+
+def test_an_app_for_anybody_has_every_formats_cards_and_no_results(tmp_path, monkeypatch, capsys):
+    mine = os.path.join(pack.ROOT, "config", "a_file_of_mine.json")
+    with open(mine, "w") as fh:
+        fh.write("{}")
+    try:
+        with zipfile.ZipFile(_public(tmp_path, monkeypatch)) as z:
+            names, about = z.namelist(), json.loads(z.read("pack.json"))
+            cards = json.loads(gzip.decompress(z.read("cards/" + CARDS)))["data"]
+            licence = z.read("cards/forge/COPYING")
+    finally:
+        os.remove(mine)
+    assert about == {"formats": {}} and {n.split("/")[0] for n in names} == {"code", "cards", "pack.json"}
+    assert {"code/src/mtg_data/sim/lab_server.py", "cards/forge_cards.json.gz", "cards/forge/README.md"} <= set(names)
+    assert b"GNU GENERAL PUBLIC LICENSE" in licence, "Forge's scripts go with their licence"
+    assert len(cards) == 600 and len(cards["Card 1"][0]["legalities"]) >= 8 and "foreignData" not in cards["Card 1"][0]
+    assert not [n for n in names if "a_file_of_mine" in n] and "a_file_of_mine.json" in capsys.readouterr().out
+
+
+def test_an_app_for_anybody_isnt_packed_from_one_formats_cards(tmp_path, monkeypatch):
+    with pytest.raises(SystemExit, match="hasn't got the cards of Modern"):
+        _public(tmp_path, monkeypatch, keys=["standard"])
+    with pytest.raises(SystemExit, match="no --format"):
+        pack.main(["--public", "--format", "Standard"])
+
+
+@pytest.mark.parametrize("made", ["today", "2020-01-01"])
+def test_a_format_you_add_takes_its_cards_from_the_app(tmp_path, monkeypatch, made):
+    """And from mtgjson.com when the app's are old, or the app's after all when that doesn't answer."""
+    archive = _public(tmp_path, monkeypatch, made=str(dt.date.today()) if made == "today" else made)
+    about = phone.unpack(archive, str(tmp_path / "phone"), "1")
+    listed = json.loads((tmp_path / "phone" / "lab" / "mtg_workspace.json").read_text())
+    assert about["formats"] == {} and listed == {"formats": {}}
+    said = _program(tmp_path, f"""
+import json, os, phone, sys, urllib.request
+phone._tool({about["lab"]!r}, {about["code"]!r}, {str(tmp_path / "phone")!r})
+from mtg_data.core import workspace
+from mtg_data.ingest import fetch_cards
+from mtg_data.sim import cardpool, lab_server
+def down(*a, **k):
+    print("asked mtgjson")
+    raise OSError("down")
+urllib.request.urlopen = down
+print("formats", lab_server.Lab().format_list())
+workspace.add("Modern")
+sys.argv = ["fetch-cards", "--format", "Modern"]
+print("code", fetch_cards.main())
+folder = workspace.formats()["Modern"]["scrapes"]
+cards = cardpool.load_atomic(folder)
+scripts = os.path.exists(os.path.join(folder, "forge_cards.json.gz"))
+print(len(cards), {{k for f in cards["Card 1"] for k in f["legalities"]}}, scripts)
+print(os.path.relpath(folder).replace(os.sep, "/"))
+""")
+    assert "formats []" in said and "600 {'modern'} True" in said and "Modern/scrapes" in said
+    assert ("asked mtgjson" in said, "code 1" in said) == ((False, False) if made == "today" else (True, True))
+
+
 # ------------------------------------------------------------------------------------------------------- on the phone
 
 
@@ -616,6 +685,7 @@ for fmt in ("Standard", "Premodern", "Commander", "Duel Commander"):
     for line in said.strip().splitlines():
         steps = line.replace("Duel Commander", "Duel").split()[2:]
         assert steps.count("fetch-cards") == 1 and steps[0] == "fetch-cards", line
+        assert steps.count("fetch-mtgo") <= 1, "a second go would come straight after the first"
         if "fetch-melee" in steps:  # its window needs the app on screen, so it comes while somebody's there
             at = steps.index("fetch-melee")
             assert steps[at + 1] == "build-refs-from-melee"

@@ -45,6 +45,11 @@ class MeleeActivity : ComponentActivity() {
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        if (!Glass.wanted) { // opened too late, or by Android, for an update that's over
+            over = true
+            finish()
+            return
+        }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val dp = resources.displayMetrics.density
         said = TextView(this).apply {
@@ -64,7 +69,7 @@ class MeleeActivity : ComponentActivity() {
             addView(stop)
         }
         cover = progressCover(dp)
-        web = webView()
+        web = webView(AwakeWebView(this))
         web.settings.setGeolocationEnabled(false) // its event search asks where you are, and lists nothing until it's told no
         web.webViewClient = Client()
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -157,7 +162,7 @@ class MeleeActivity : ComponentActivity() {
     /** The update has what it came for. */
     fun done() {
         over = true
-        Glass.activity = null
+        Glass.shut()
         finish()
     }
 
@@ -193,7 +198,7 @@ class MeleeActivity : ComponentActivity() {
     override fun onDestroy() {
         if (Glass.activity === this) Glass.activity = null
         if (!over) Glass.stopped()
-        web.destroy()
+        if (::web.isInitialized) web.destroy()
         super.onDestroy()
     }
 }

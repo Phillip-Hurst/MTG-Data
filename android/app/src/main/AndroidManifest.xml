@@ -42,7 +42,7 @@
             android:name=".MeleeActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:exported="false"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:process=":update" />
         <!-- A run's games: three processes, one core each. SimService is the one in the notification, and it binds the
              other two. matchup_lab.Away says how they share the work, and lab_server.CORES counts them. -->

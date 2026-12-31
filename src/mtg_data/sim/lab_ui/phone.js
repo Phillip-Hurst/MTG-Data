@@ -16,6 +16,15 @@ const Native = (() => {
   }) };
 })();
 
+// melee.gg's window only opens while the app's on screen, and a new format's comes four minutes after you ask for it, when most
+// phones have locked. So the screen stays on for an update that has yet to read melee.gg. data.js says when.
+let lit = null;
+function stayOn(on) {
+  if (on === lit) return;
+  lit = on;
+  Native.ask("awake", { on }).catch(() => {});
+}
+
 // ---------------------------------------------------------------------------------------- getting about
 // The bar goes to each page in place of the one that's open, so Back doesn't walk through every page you've looked at.
 $(".pages").append(h("a", { href: "guide.html", "aria-current": /guide/.test(location.pathname) ? "page" : null }, "How to"));

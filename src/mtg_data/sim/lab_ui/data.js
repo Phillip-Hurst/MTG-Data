@@ -58,6 +58,7 @@ const Lab = (() => {
   function take(d) {
     const before = D.data;
     D.data = d;
+    if (PHONE) stayOn(!!(d.run && d.run.live && !d.run.stopping && d.run.steps.some(x => x.cmd === "fetch-melee" && ["waiting", "running"].includes(x.state))));
     if (D.log !== null && running()) readLog();
     for (const f of d.formats) {
       const was = before && before.formats.find(x => x.name === f.name), then = before && before.run && before.run.live && steps(before.run, f.name).some(x => ["waiting", "running"].includes(x.state));

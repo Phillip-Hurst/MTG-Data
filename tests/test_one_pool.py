@@ -5,6 +5,7 @@ Names are placeholders."""
 import datetime as dt
 import json
 import os
+import threading
 
 import pytest
 from test_format_view import _event, _round_robin
@@ -221,6 +222,78 @@ def test_a_phone_reads_the_newest_first_and_leaves_the_rest_for_next_time(tmp_pa
     assert len(json.loads((tmp_path / "mtgo_challenge_latest.json").read_text(encoding="utf-8"))) == 19
 
 
+def test_a_phone_doesnt_wait_on_a_site_thats_barely_answering(tmp_path, monkeypatch, capsys):
+    """On 2026-12-31 mtgo.com gave 3 pages in 131 asks, and an update spent 35 of its 43 minutes on it."""
+    days, asked = [f"2026-12-{d:02d}" for d in range(1, 25)], []
+
+    def get(url, **kw):
+        if "/decklist/" not in url:
+            return _page(*days) if url.endswith("/12") else _page()
+        asked.append(url)
+        return _event_html(url) if gives(url) else ""
+
+    gives = lambda url: False  # noqa: E731
+    _fetch(tmp_path, monkeypatch, get, more=("--minutes", "12"))
+    assert len(asked) == 2 * 24 and "barely answering: leaving 24" in capsys.readouterr().out
+    assert not (tmp_path / "mtgo_blank_pages.json").exists(), "a page that wasn't asked for properly isn't called blank"
+    asked.clear()
+    gives = lambda url: asked.count(url) == 3 or "12-24" in url or "12-23" in url  # noqa: E731
+    assert _fetch(tmp_path, monkeypatch, get, more=("--minutes", "12")) == 0
+    assert len(json.loads((tmp_path / "mtgo_challenge_latest.json").read_text(encoding="utf-8"))) == 24, "some came, so it went on"
+    asked.clear()
+    (tmp_path / "mtgo_challenge_latest.json").unlink()
+    gives = lambda url: False  # noqa: E731
+    _fetch(tmp_path, monkeypatch, get)
+    assert len(asked) == len(mj.PASSES) * 24, "a PC has the time"
+
+
+def test_a_page_that_came_behind_a_slow_one_is_kept_when_time_runs_out(tmp_path, monkeypatch):
+    """The answers are taken in order. Time ran out on the first, and the ones already in behind it were thrown away."""
+    clock, came = [0], threading.Event()
+
+    def get(url, **kw):
+        if "/decklist/" not in url:
+            return _page("2026-12-20", "2026-12-21") if url.endswith("/12") else _page()
+        if "2026-12-21" in url:  # the newest is asked for first, and is the slow one
+            came.wait(10)
+            clock[0] = 999
+            return ""
+        came.set()
+        return _event_html(url)
+
+    monkeypatch.setattr(mj.time, "monotonic", lambda: clock[0])
+    assert _fetch(tmp_path, monkeypatch, get, more=("--minutes", "3", "--workers", "2")) == 0
+    assert events.load_status(str(tmp_path))["mtgo.com"]["detail"] == "1 new event(s), 1 on file, 1 left for next time"
+
+
+def test_the_listings_are_in_the_time_theres_to_spend(tmp_path, monkeypatch):
+    """Eleven minutes of listings came on top of the twelve an update was meant to stop at."""
+    clock = [0]
+
+    def get(url, **kw):
+        clock[0] += 100 if "/decklist/" in url else 50  # 2 months, then a page: over the 180 there are
+        return _event_html(url) if "/decklist/" in url else _page("2026-12-20", "2026-12-21") if url.endswith("/12") else _page("2026-11-25")
+
+    monkeypatch.setattr(mj.time, "monotonic", lambda: clock[0])
+    assert _fetch(tmp_path, monkeypatch, get, more=("--minutes", "3", "--workers", "1")) == 0
+    assert events.load_status(str(tmp_path))["mtgo.com"]["detail"].endswith("1 new event(s), 1 on file, 2 left for next time")
+
+
+def test_a_month_on_file_that_wont_list_isnt_a_gap_or_a_wait(tmp_path, monkeypatch, capsys):
+    kept = dict(events=["/decklist/standard-challenge-16-2026-11-2520261125"], sure=False, day="2026-12-20")
+    (tmp_path / "mtgo_listings.json").write_text(json.dumps({"2026-11": kept}))
+    asked = []
+
+    def get(url, **kw):
+        asked.append(url)
+        return _event_html(url) if "/decklist/" in url else _page("2026-12-20") if url.endswith("/12") else ""
+
+    assert _fetch(tmp_path, monkeypatch, get) == 0
+    assert sum(u.endswith("/11") for u in asked) == 2 and "2026-11 didn't list" in capsys.readouterr().out
+    assert events.load_status(str(tmp_path))["mtgo.com"]["gap"] is None
+    assert len(json.loads((tmp_path / "mtgo_challenge_latest.json").read_text(encoding="utf-8"))) == 2
+
+
 def test_a_month_that_lists_late_is_read_in_the_same_run(tmp_path, monkeypatch):
     asked = []
 
@@ -341,7 +414,8 @@ def test_a_month_thats_over_is_listed_once(tmp_path, monkeypatch, capsys):
         assert _fetch(tmp_path, monkeypatch, get) == 0
         assert events.load_status(str(tmp_path))["mtgo.com"]["gap"] is None
     listed = [u.rsplit("/", 1)[-1] for u in asked if "/decklists" in u]
-    assert listed == ["11", "12", "11", "12", "11", "12", "12"]  # until two days' answers agree
+    # Until two days' answers agree. The second go on the 21st can't settle it, so it doesn't ask.
+    assert [sorted(listed[i:j]) for i, j in ((0, 2), (2, 3), (3, 5), (5, 6))] == [["11", "12"], ["12"], ["11", "12"], ["12"]] and len(listed) == 6
     assert list(json.loads((tmp_path / "mtgo_listings.json").read_text())) == ["2026-11"]
     # A month has a week after its end for the last of it to be posted.
     keep = str(tmp_path / "other.json")

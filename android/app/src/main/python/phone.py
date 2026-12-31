@@ -76,8 +76,9 @@ def _workspace(lab, roots):
         if fmt not in gone:
             where = {"root": r, "scrapes": os.path.join(r, "scrapes"), "insights": os.path.join(r, "insights")}
             known[fmt] = {**(known.get(fmt) or {}), **where}
+    first = {"default_format": next(iter(known))} if known else {}  # an app for anybody comes with none
     with open(path, "w") as fh:
-        json.dump({**got, "default_format": next(iter(known)), "formats": known}, fh)
+        json.dump({**got, **first, "formats": known}, fh)
 
 
 def unpack(archive, home, stamp):
@@ -98,7 +99,8 @@ def unpack(archive, home, stamp):
             ahead = {fmt for fmt, r in roots.items() if _read_at(os.path.join(r, "scrapes")) > about["formats"][fmt]}
             mine = {f"{fmt}/{n}": os.path.join(root, "scrapes", n) for fmt, root in roots.items() for n in BY_HAND}
             keep = {n for n, path in mine.items() if os.path.exists(path) and not _same(path, packed.get(n))}
-            shutil.rmtree(code, ignore_errors=True)
+            for folder in (code, os.path.join(lab, "cards")):
+                shutil.rmtree(folder, ignore_errors=True)
             for fmt, root in roots.items():
                 os.makedirs(os.path.join(root, "insights"), exist_ok=True)
                 os.makedirs(data := os.path.join(root, "scrapes"), exist_ok=True)
@@ -108,7 +110,7 @@ def unpack(archive, home, stamp):
                     if old.is_file() and f"{fmt}/{old.name}" not in keep:
                         os.remove(old.path)
             for name in z.namelist():
-                if name.startswith("code/"):
+                if name.startswith(("code/", "cards/")):  # cards: every format's, in an app for anybody
                     z.extract(name, lab)
                 elif name.startswith("data/"):
                     _data, fmt, rest = name.split("/", 2)

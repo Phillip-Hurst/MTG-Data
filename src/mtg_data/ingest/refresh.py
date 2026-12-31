@@ -112,7 +112,9 @@ def steps(fmt, notes_dir, today=None):
     """What one format needs, in order."""
     out = _steps(fmt, notes_dir, today)
     if PHONE:  # the app has to stay on screen for melee.gg's window, so that comes while whoever pressed Update is still there
-        out.sort(key=lambda s: not s or s.cmd not in MELEE)
+        # With melee.gg's steps gone from between them, the second go at mtgo.com would come straight after the first, which has
+        # been back to every page six times itself. On 2026-12-31 the two took 35 of an update's 43 minutes.
+        out = sorted((s for s in out if not s or not s.gap), key=lambda s: not s or s.cmd not in MELEE)
     return [Step("fetch-cards", soft=True), *out]
 
 

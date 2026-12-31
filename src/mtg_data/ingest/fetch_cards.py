@@ -13,7 +13,8 @@ time, and a week later all of them were fetched again. cardpool still fetches th
 and the next update cuts that down where it is.
 
 Android closes an app that takes much memory, so there it's one format's cards. That's a download of 8 MB for Standard
-and up to 53, so it's only fetched again when there's a reason to: a set or a ban since, or a month gone by.
+and up to 53, so it's only fetched again when there's a reason to: a set or a ban since, or a month gone by. An app
+packed for anybody (android/pack.py --public) comes with every card, and a format you add takes its own from that.
 """
 
 import argparse
@@ -38,6 +39,7 @@ KEEP_DAYS = 30 if PHONE else 5  # cardpool replaces one that has gone a week wit
 WHOLE = 20_000_000  # bytes. A file over this still has everything in it
 FEWEST = 500  # cards. Fewer means something's wrong with the file, and the one on disk stays
 # Nothing in the tool reads these, and they're most of the file.
+CAME_WITH = "cards"  # the folder beside mtg_workspace.json for the cards an app came with
 UNREAD = {"foreignData", "rulings", "purchaseUrls", "identifiers", "leadershipSkills", "relatedCards", "edhrecRank",
           "edhrecSaltiness", "convertedManaCost", "faceConvertedManaCost"}  # fmt: skip
 
@@ -153,9 +155,15 @@ def wanted(path, fmt, today=None):
     return f"the format changed on {changed}" if made < changed else ""
 
 
+def came_with():
+    """The folder of cards the app came with, or "" where there's none, as on a PC."""
+    folder = os.path.join(os.path.dirname(workspace.load()[0]), CAME_WITH) if PHONE else ""
+    return folder if os.path.isdir(folder) else ""
+
+
 def elsewhere(name, mine):
     """The other formats' copies of a file, newest first."""
-    folders = [m.get("scrapes") or "" for m in workspace.formats().values()]
+    folders = [m.get("scrapes") or "" for m in workspace.formats().values()] + [came_with()]
     paths = {os.path.abspath(p) for d in folders if d for p in glob.glob(os.path.join(d, name))}
     return sorted(paths - {os.path.abspath(mine)}, key=os.path.getmtime, reverse=True)
 
@@ -195,6 +203,14 @@ def from_disk(path, fmt):
     return None
 
 
+def from_app(path, key):
+    """This format's cards, out of the ones the app came with. What was done, or None."""
+    with contextlib.suppress(OSError, EOFError, ValueError):
+        n = cut(open(os.path.join(came_with(), cardpool.CACHE_NAME), "rb"), path, key)  # noqa: SIM115 (cut closes it)
+        return f"{n:,} cards, from the ones the app came with"
+    return None
+
+
 def size(path):
     return f"{os.path.getsize(path) / 1e6:.1f} MB"
 
@@ -216,6 +232,11 @@ def main():
         if did:
             print(did)
             return 0
+    if why and not a.refresh and came_with():
+        did = from_app(path, key) if not wanted(os.path.join(came_with(), cardpool.CACHE_NAME), a.format) else None
+        if did:
+            print(did)
+            return 0
     if not why:
         print(f"The card file is from {dated(path)}, and nothing has changed since.")
         os.utime(path)  # cardpool fetches the whole one over a file a week old
@@ -229,6 +250,9 @@ def main():
         if PHONE and os.path.exists(path):
             os.utime(path)
         print(f"  ! it didn't come: {e}." + (" The one on file stays." if os.path.exists(path) else ""))
+        did = from_app(path, key) if came_with() and not os.path.exists(path) else None
+        if did:  # older than it should be, and a lot better than no cards
+            print(f"  {did}")
         return 1
     print(f"{n:,} {f'{a.format} ' if key else ''}cards, {size(path)}")
     return 0

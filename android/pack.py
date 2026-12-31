@@ -3,15 +3,21 @@
     python android/pack.py                                          every format you track
     python android/pack.py --format Standard --format "Duel Commander"
     python android/pack.py --format "Standard=path/to/scrapes"      results from somewhere else
+    python android/pack.py --public                                 no results: an app for anybody
 
 It writes android/app/src/main/assets/lab.zip, which git ignores. Your notes, your games and your home folder's settings
 don't go in. The results do, with the names you've corrected, so think before you pass the finished app on.
+
+--public is the one to pass on. It has the tool, as git has it, and the cards of every format, and nothing of yours:
+whoever installs it picks their formats, and the phone gathers the results. Build it with ./gradlew assembleDebug
+-Ppublic, which gives it a name of its own, so it goes beside your app and not over it.
 """
 
 import argparse
 import gzip
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -53,6 +59,73 @@ def cards(folder, fmt):
             return n, made.read()
 
 
+def tracked():
+    """The tool's files, as git knows them. One that git doesn't know could be somebody's own, so it stays here."""
+
+    def git(*more):
+        argv = ["git", "-C", ROOT, "ls-files", "-z", *more, "--", *CODE]
+        done = subprocess.run(argv, capture_output=True, check=True)
+        return [n for n in done.stdout.decode("utf-8").split("\0") if n]
+
+    try:
+        names, new = git(), git("--others", "--exclude-standard")
+    except (OSError, subprocess.CalledProcessError) as e:
+        raise SystemExit("pack: --public packs what git has, so it needs git and a checkout. Nothing written.") from e
+    if new:
+        print(f"pack: left out, because git doesn't have them: {', '.join(new)}")
+    return [n for n in names if os.path.exists(os.path.join(ROOT, n)) and not SKIP & set(n.split("/"))]
+
+
+def every_card(tmp, folders):
+    """(the card file with every format's cards, Forge's scripts), from a folder that has them, or fetched."""
+    made, best = os.path.join(tmp, cardpool.CACHE_NAME), {}
+    for name in (cardpool.CACHE_NAME, forge.CACHE_NAME):
+        have = [p for p in (os.path.join(d, name) for d in folders) if os.path.exists(p)]
+        best[name] = max(have, key=os.path.getmtime, default=None)
+    whole, scripts = best.values()
+    if not whole:
+        whole = os.path.join(tmp, "whole", cardpool.CACHE_NAME)
+        os.makedirs(os.path.dirname(whole))
+        cardpool.load_atomic(os.path.dirname(whole))
+    if not scripts:
+        scripts = os.path.join(tmp, forge.CACHE_NAME)
+        forge.fetch_scripts(scripts)
+    try:
+        with gzip.open(whole, "rt", encoding="utf-8") as fh:
+            fetch_cards.write(fh, made, None)
+    except ValueError as e:
+        raise SystemExit(f"pack: {whole}: {e}. Nothing written.") from e
+    return made, scripts
+
+
+def public(folders):
+    """The app for anybody: see the top of this file."""
+    names = tracked()
+    with tempfile.TemporaryDirectory() as tmp:
+        cards_file, scripts = every_card(tmp, folders)
+        with gzip.open(cards_file, "rt", encoding="utf-8") as fh:
+            known = [{k for f in faces for k in f.get("legalities") or {}} for faces in json.load(fh)["data"].values()]
+        counts = {fmt: sum(formats.profile(fmt)["legality"] in k for k in known) for fmt in workspace.KNOWN_FORMATS}
+        short = [fmt for fmt, n in counts.items() if n < fetch_cards.FEWEST]
+        if short:  # a phone's file, or an earlier pack's, has one format's cards
+            raise SystemExit(f"pack: that card file hasn't got the cards of {', '.join(short)}. Nothing written.")
+        os.makedirs(os.path.dirname(OUT), exist_ok=True)
+        with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
+            for n in names:
+                z.write(os.path.join(ROOT, n), f"code/{n}")
+            for path in (cards_file, scripts):
+                z.write(path, f"{fetch_cards.CAME_WITH}/{os.path.basename(path)}")
+            for path in files(os.path.join(HERE, "forge")):  # Forge's licence, and where the scripts are from
+                z.write(path, f"{fetch_cards.CAME_WITH}/forge/{os.path.basename(path)}")
+            z.writestr("pack.json", json.dumps({"formats": {}}))
+        made = fetch_cards.dated(cards_file)
+    for fmt, n in counts.items():
+        print(f"pack: {fmt}, {n:,} cards")
+    print(f"pack: cards from {made}, and no results")
+    print(f"pack: {len(names)} of the tool's files, {os.path.getsize(OUT) / 1e6:.1f} MB: {shown(OUT)}")
+    return 0
+
+
 def read_at(folder):
     """When the format's sources were last read. A phone that has read them since keeps its own results."""
     return max((s.get("ran") or "" for s in event_index.load_status(folder).values()), default="")
@@ -69,7 +142,13 @@ def newest(folder, fmt):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--format", action="append", help="a format, or Format=folder. Give it once for each")
+    ap.add_argument("--public", action="store_true", help="an app for anybody: every format's cards, and no results")
+    ap.add_argument("--cards", help="with --public, a folder with the card files, in place of your formats' ones")
     a = ap.parse_args(argv)
+    if a.public:
+        if a.format:
+            raise SystemExit("pack: --public has no results in it, so there's no --format to give.")
+        return public([a.cards] if a.cards else [m.get("scrapes") or "" for m in workspace.formats().values()])
     asked = [f.partition("=")[::2] for f in a.format or workspace.formats()]
     if not asked:
         raise SystemExit("pack: no format to pack. Say which with --format.")

@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -103,6 +104,11 @@ class LabActivity : ComponentActivity() {
             val clipboard = getSystemService(ClipboardManager::class.java)
             when (if (top) ask.optString("do") else "") {
                 "paste" -> reply(page, id, null, clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString() ?: "")
+                "awake" -> { // phone.js: an update that hasn't read melee.gg yet needs the app on screen
+                    val on = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    if (ask.optBoolean("on")) window.addFlags(on) else window.clearFlags(on)
+                    reply(page, id, null)
+                }
                 "copy" -> { clipboard.setPrimaryClip(ClipData.newPlainText("Matchup Lab", ask.optString("text"))); reply(page, id, null) }
                 "save" -> {
                     saving = Saving(id, ask.optString("text"), page)

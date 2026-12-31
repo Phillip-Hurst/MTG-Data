@@ -32,6 +32,14 @@ class SearchChanged(RuntimeError):
     """The page answered but isn't the page this module knows."""
 
 
+class SearchStalled(RuntimeError):
+    """The list stopped partway, with more to show. seen: the cards it gave first, {id: card}."""
+
+    def __init__(self, why, seen):
+        super().__init__(why)
+        self.seen = seen
+
+
 def search_url(fmt, past=True):
     """The Find Events address for a format's Magic events."""
     q = {"context": 2, "game": "MagicTheGathering", "search": None, "filters": ["Past"] if past else [],
@@ -111,7 +119,9 @@ def _cards(page):
 
 def walk(page, fmt, cutoff, log=print, max_pages=MAX_PAGES, wait=30):
     """Every card from the first page back past the window start: {id: card}. Raises SearchChanged when the page has no
-    cards at all, which is a broken scrape and not a quiet week."""
+    cards at all, which is a broken scrape and not a quiet week, and SearchStalled when it stops giving them with its
+    link for more still up. On the last page the link goes. Any wait that ran out used to be taken for the last page: on
+    2026-12-31 a phone read 24 of 184 events, found none of the 5 it wanted, and said melee.gg was fine."""
     url = search_url(fmt)
     log(f"Loading: {SEARCH_URL} (past {fmt} events)")
     resp = page.goto(url, wait_until="domcontentloaded", timeout=45000)
@@ -137,10 +147,12 @@ def walk(page, fmt, cutoff, log=print, max_pages=MAX_PAGES, wait=30):
         more.click()
         try:
             page.wait_for_function(
-                "([s, n]) => document.querySelectorAll(s).length > n", arg=[CARD, have], timeout=wait * 1000
-            )
-        except Exception:
-            break  # the last page
+                "([s, n, m]) => document.querySelectorAll(s).length > n || !document.querySelector(m)",
+                arg=[CARD, have, MORE], timeout=wait * 1000,
+            )  # fmt: skip
+        except Exception as e:
+            why = f"melee.gg's event search stopped after {len(seen)} events, with more to come"
+            raise SearchStalled(why, seen) from e
         time.sleep(PAUSE)
     else:
         log(f"  Stopped after {max_pages} pages: older events in the window may be missing.")

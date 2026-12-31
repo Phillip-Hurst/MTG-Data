@@ -27,6 +27,23 @@ The app is `android/app/build/outputs/apk/debug/app-debug.apk`. With the phone p
 that has the app already won't take it. Installed over an older one, it keeps the notes, runs, formats, and deck names made on
 the phone, and the phone's own results where it has read them since the app was packed.
 
+### An app for anybody
+
+```bash
+python android/pack.py --public
+cd android
+./gradlew assembleDebug -Ppublic
+```
+
+This one has no results in it, and nothing of yours: the tool as git has it, and the cards of all nine formats. It opens on the
+list of formats, and the phone gathers the results for the ones you pick. A format takes its cards from the app, so the first
+fill doesn't download them, unless a set or a ban has come since the app was packed. `-Ppublic` calls it Matchup Lab and gives it
+an id of its own (`app.matchuplab`), so it goes beside your app.
+
+Forge's card scripts are in it, and they're GPL-3. Its licence and where they come from go along (`android/forge`). Sign every
+version you publish with the same key: a phone won't take an update signed with another one. The key is `debug.keystore` in
+`~/.android`, or in `ANDROID_USER_HOME` where that's set. Keep it out of git.
+
 That's a phone's app. The emulator on a PC needs `-Pemulator` on the end, which adds 15 MB.
 
 ## How it works
@@ -48,10 +65,10 @@ That's a phone's app. The emulator on a PC needs `-Pemulator` on the end, which 
   (`MeleeActivity.kt`, with `page.js` in the page). What's on screen is how far the reading has got, from `core/progress.py`:
   "Reading decklists, 37%, 152 of 412". The page is behind that, and comes out only if melee.gg asks whether you're a person, so
   you can answer it. The phone's browser goes by its own name. Android only opens that window while the app is on screen, so an
-  update waits 10 minutes for you to come back, then goes on without it.
+  update waits 10 minutes for you to come back, then goes on without it. The screen stays on until that's done (`stayOn` in `phone.js`).
 - Decklists are read from one open melee.gg page, four at a time (`build_refs_from_melee.py`), as on a PC. A list melee.gg didn't
   answer for is asked for again next update, and one it says isn't there is never asked for again.
-- mtgo.com gives out blank pages some days, so each go at it stops after 12 minutes (`--minutes` in `fetch-mtgo-json`). It reads
-  the newest first, and the next update takes up the rest.
+- mtgo.com gives out blank pages some days, so the step stops after 12 minutes (`--minutes` in `fetch-mtgo-json`), or once two
+  passes in a row over 20 pages or more have got next to nothing. It reads the newest first, and the next update takes up the rest.
 - `fetch-cards` keeps the card file down to one format's cards. The whole one is more than a phone can open. Forge's card scripts
   come with the app, because fetching them takes git. It holds one copy, and each format's folder gets its own from that.

@@ -10,11 +10,14 @@ android {
     namespace = "app.matchuplab"
     compileSdk = 36
     defaultConfig {
-        applicationId = "app.matchuplab.test"
+        // An app for anybody (pack.py --public) has a name of its own, so it goes beside yours and never over your results.
+        val forAnybody = hasProperty("public")
+        applicationId = if (forAnybody) "app.matchuplab" else "app.matchuplab.test"
+        resValue("string", "app_name", if (forAnybody) "Matchup Lab" else "Matchup Lab test")
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "test 4"
+        versionCode = 5
+        versionName = "test 5"
         ndk { abiFilters += if (hasProperty("emulator")) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a") }
     }
     compileOptions {

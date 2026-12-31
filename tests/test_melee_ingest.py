@@ -157,6 +157,29 @@ def test_the_walk_goes_past_an_old_event_because_the_list_isnt_in_order(monkeypa
     assert len(seen) == 3 + ms.PAGES_PAST, "and the walk stops once a run of pages holds nothing newer"
 
 
+def test_a_list_that_stops_partway_isnt_the_last_page(monkeypatch, tmp_path):
+    """On 2026-12-31 a phone read 24 of 184 events, found none, and said melee.gg was fine."""
+    from mtg_data.ingest import fetch_melee as fm
+
+    class Stuck(_SearchPage):
+        def wait_for_function(self, _js, arg=None, timeout=0):
+            if self.shown > 2:
+                self.shown = 2  # the link was pressed, nothing came, and it's still there
+                raise TimeoutError
+
+    monkeypatch.setattr(ms, "PAUSE", 0)
+    days = ["12/20/2026", "12/13/2026", "12/06/2026"]
+    with pytest.raises(ms.SearchStalled, match="stopped after 2 events") as stop:
+        ms.walk(Stuck(_pages(days)), "Standard", CUT, log=lambda m: None)
+    assert set(stop.value.seen) == {"1000", "1001"}
+    whole = ms.walk(_SearchPage(_pages(days)), "Standard", CUT, log=lambda m: None)
+    assert len(whole) == 3, "the link goes: that's all of it"
+    monkeypatch.setattr(fm, "resolve_data_dir", lambda *a: str(tmp_path))
+    with pytest.raises(ms.SearchStalled):
+        fm.find_tournaments(Stuck(_pages(days)), CUT)
+    assert set(events.load(str(tmp_path), "Standard")) == {"1000", "1001"}, "what it did give is kept"
+
+
 def test_a_page_with_no_cards_is_a_broken_scrape_and_says_so():
     """melee retired its old address in late November 2026: eight runs found 0 events before anyone looked."""
     with pytest.raises(ms.SearchChanged, match="400"):

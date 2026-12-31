@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **A melee.gg search that stops partway says so.** When the list stopped loading with more to come, that was taken for
+  its last page. On 2026-12-31 a phone read 24 of 184 events, found none of the 5 it wanted, and said melee.gg was fine.
+  Now the search is asked again, and if it still won't finish, the update reads the events it did list and says the rest
+  have to wait. The app's melee.gg window also keeps working when you leave the app while it's open, which is what
+  stopped it. And the screen stays on until an update has read melee.gg: a new format's window comes four minutes in,
+  when most phones have locked, and the paper results were missed.
+- **An update on the phone spends less time on mtgo.com.** The two goes at it took 35 of an update's 43 minutes. There's
+  one now, and it stops at 12 minutes with the event listings counted in, or sooner when mtgo.com is barely answering.
+  The next update takes up the rest. A Legacy update on the phone went from 43 minutes to 15. On a PC too, the months
+  are listed side by side, and one that listed today isn't asked for again until tomorrow.
+- **An Android app for anybody:** `python android/pack.py --public`. It has every format's cards and none of your
+  results. Whoever installs it picks their formats, and their phone gathers the results. It goes beside your own app and
+  not over it.
 - **Decklists come from melee.gg several times faster, on a PC and on the phone.** One melee.gg page is opened and the
   lists are asked for from inside it, four at a time. A PC loaded a whole page for each list, and the phone asked for one
   at a time. With 0.4 seconds of network delay a list, 48 lists took 59 seconds on a PC and take 8, and 32 took 23 seconds
