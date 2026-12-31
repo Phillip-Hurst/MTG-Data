@@ -604,7 +604,7 @@ def _warnings(v, data_dir, today):
     if t["lists_alike"]:
         sure = (f" Tried on the lists other people named, that gives the same name {t['alike_agrees']}% of the time, and none for "
                 f"{100 - t['alike_answers']}% of them.") if t["alike_agrees"] else ""  # fmt: skip
-        used = "MTGO records are filed under those names. Paper ones keep the name the event gave, unless the cards are another deck's." if t["mtgo"]["players"] else "Win rates don't use them."
+        used = "MTGO records are filed under those names. Paper ones keep the name the event gave, unless it only gave colors or the cards are another deck's." if t["mtgo"]["players"] else "Win rates don't use them."
         sound = t["alike_agrees"] is None or t["alike_agrees"] >= SURE
         out.append(dict(kind="info" if sound else "warn", text=f"{t['lists_alike']:,} of {t['lists']:,} published lists came with no deck name and took "
                                           f"the closest named list's from the same era.{sure} {used}"))  # fmt: skip

@@ -44,6 +44,7 @@ from mtg_data.classify import card_rules, deck_rule
 from mtg_data.core import bin as bin_
 from mtg_data.core import notes, workspace
 from mtg_data.core.paths import PHONE, resolve_data_dir, resolve_output_dir
+from mtg_data.core.stats import name_for
 from mtg_data.ingest import fetch_card_names
 from mtg_data.review import arena
 from mtg_data.sim import cardpool, formats, lab_arena, lab_data, lab_notes, runs, strategy
@@ -557,6 +558,7 @@ def handler_for(app):
             path = urllib.parse.urlparse(self.path).path
             try:
                 req = self._body()
+                name_for(req.get("format") if isinstance(req, dict) and isinstance(req.get("format"), str) else "")
                 if path == "/api/format":
                     fd = app.format_data(req["format"], _pool_path(req.get("pool")))
                     pools = [dict(name=k, share=p["share"], lists=p["count"],

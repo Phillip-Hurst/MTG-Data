@@ -16,6 +16,11 @@
 - **Premodern and Commander.** Both are in the format menu. Premodern has MTGO, mtgtop8 and melee.gg, and its results go back to
   its last ban, in January 2026, because new sets add nothing to it. Commander is cEDH tournaments from mtgtop8: what's played, the
   lists and the finishes. mtgtop8 doesn't say who beat whom, so it has no win rates.
+- **Other formats keep their own deck names.** Standard's list of nicknames was applied to every format, so a Modern deck
+  somebody had only called "Izzet" was counted as Izzet Spellementals.
+- **A paper deck with only colors for a name goes by its cards, and so does its record.** melee.gg calls Premodern's Goblins
+  "Mono-Red". 92% of the format's paper matches had a side like that, and 38% do now. The rest play a list that's like nothing
+  anybody has named.
 - **An update finds the mtgtop8 events it missed.** It read the newest 20 and stopped, so a week or two away lost the rest. It goes
   back page by page to the last one you have.
 

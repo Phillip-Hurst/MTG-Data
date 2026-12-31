@@ -21,6 +21,7 @@ import sys
 
 from mtg_data import __version__
 from mtg_data.core.paths import CONFIG_DIR
+from mtg_data.core.stats import naming
 
 # (command, module, summary), grouped by pipeline stage.
 STAGES = {
@@ -187,8 +188,8 @@ def main(argv=None) -> int:
     # Each command parses sys.argv itself, so hand it a clean one before import:
     # a few modules read their format from the command line at import time.
     sys.argv = [f"mtg {cmd}", *rest]
-    module = importlib.import_module(module_name)
-    result = module.main()
+    with naming(rest[rest.index("--format") + 1] if "--format" in rest[:-1] else ""):
+        result = importlib.import_module(module_name).main()
     return result if isinstance(result, int) else 0
 
 

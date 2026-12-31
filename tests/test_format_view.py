@@ -578,6 +578,36 @@ def test_the_cap_on_lists_counts_this_eras_only():
     cache["new0"] = dict(archetype="Deck A", mainboard={"Card": 4})
     urls = {f"new{i}": dict(archetype="Deck A", player=f"P{i}", tournament="T") for i in range(20)}
     assert len(br.prioritize_urls(urls, cache, 10)) == 9
+    colours = {f"c{i}": dict(archetype="Mono-Red", player="P", tournament="T") for i in range(30)}
+    assert len(br.prioritize_urls(colours, {}, 10)) == 30, "a name like that says nothing, so every list is read"
+
+
+def test_another_formats_decks_dont_get_standards_names():
+    from mtg_data.core import stats
+
+    with stats.naming("Standard"):
+        assert stats.normalize("Izzet") == "Izzet Spellementals"
+    with stats.naming("Modern"):
+        assert stats.normalize("Izzet") == "Izzet" and stats.normalize("Jund Aggro") == "Jund Aggro"
+        assert stats.normalize("Dimir  control") == "Dimir Control", "a spelling is a spelling anywhere"
+    assert stats.normalize("Izzet") == "Izzet Spellementals", "and it's over when it's over"
+
+
+def test_a_paper_deck_with_only_colours_for_a_name_is_what_its_cards_say(tmp_path):
+    """melee.gg calls Premodern's Goblins "Mono-Red", and its record went under that."""
+    goblins, other = ({f"{tag} {i}": 4 for i in range(15)} for tag in ("Goblin", "Wizard"))
+    lists = [dict(url=f"t{i}", d_id=f"t{i}", player=f"E{i}", label="Goblins", mainboard=goblins, sideboard={}, rank="1") for i in range(4)]
+    (tmp_path / "mtgtop8_standard_events.json").write_text(json.dumps([dict(url="x", e_id="1", name="Open", date="2026-11-20", decks=lists)]))
+    pairs = [("Ann", "Mono-Red", "Bob", "Wizard Deck", 1), ("Cat", "Mono-Red", "Dee", "Wizard Deck", 1), ("Eve", "Mono-Red", "Fay", "Wizard Deck", 2)]
+    _event(tmp_path, "7", "2026-11-20", pairs)
+    cache = {}
+    for a, _x, b, _y, _w in pairs:
+        cache[f"u/7/{a}"], cache[f"u/7/{b}"] = (dict(archetype=n, player=p, mainboard=m, sideboard={}) for n, p, m in (("Mono-Red", a, goblins), ("Wizard Deck", b, other)))
+    cache["u/7/Eve"]["mainboard"] = {}  # one nobody could read keeps the name it had
+    (tmp_path / "melee_deck_cache.json").write_text(json.dumps(cache))
+    v = _build(tmp_path, since="2026-11-10", every=True)
+    got = {d["name"]: (d["wins"], d["losses"]) for d in v["decks"]}
+    assert got["Goblins"] == (2, 0) and got["Mono-Red"] == (0, 1)
 
 
 def test_a_reference_from_this_era_replaces_one_resting_on_more_old_lists():

@@ -44,6 +44,7 @@ from mtg_data.core import cardnames, store
 from mtg_data.core import era as _era
 from mtg_data.core.paths import PHONE, default_data_dir, default_output_dir
 from mtg_data.core.stats import normalize as _alias
+from mtg_data.core.stats import only_colours
 from mtg_data.ingest import build_card_pool
 from mtg_data.quality import validate_events as ve
 
@@ -162,6 +163,9 @@ def prioritize_urls(url_map, cache, max_per_arch):
     Until 4.0.0 it counted every list ever cached, so a deck that had its ten from
     the last set never got one from this one: of 20 Selesnya Landfall lists in Star
     Trek's first events, none was fetched.
+
+    A name that's only colours says nothing about the deck, so those lists are all read. In Premodern that's most of
+    them.
     """
     arch_url_count = Counter(info["archetype"] for info in url_map.values())
 
@@ -176,7 +180,7 @@ def prioritize_urls(url_map, cache, max_per_arch):
     to_scrape = {}
     for arch in sorted(arch_uncached, key=lambda a: -arch_url_count[a]):
         slots = arch_uncached[arch]
-        if max_per_arch is not None:
+        if max_per_arch is not None and not only_colours(arch):
             # How many of this archetype's lists from these events are already in cache?
             cached_this_arch = sum(
                 1 for url, info in url_map.items()

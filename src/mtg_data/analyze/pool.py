@@ -33,7 +33,7 @@ from mtg_data.core import cardnames, left_out, store
 from mtg_data.core import era as mtg_era
 from mtg_data.core import events as event_index
 from mtg_data.core.paths import CONFIG_DIR
-from mtg_data.core.stats import classify_row, normalize, only_colours, spelling
+from mtg_data.core.stats import classify_row, naming, normalize, only_colours, spelling
 
 LIKE = 0.75  # share of a list's nonbasic cards another must have before the two can be the same deck
 LIKE_OF, LIKE_AGREE = 5, 0.6  # look at this many of the closest lists, and need this share of them on one name
@@ -129,7 +129,13 @@ def _named(data_dir, fmt, early, late, eras, commander):
     lists, agrees, working, merged = _one_name_a_card(published + paper, entries), None, {}, {}
     if not commander:
         more = _named_elsewhere(data_dir, early, late, notes, rules)
+        before = lists
         lists, _named, agrees = by_likeness(lists, eras, more, rules, attrs)
+        # A paper deck its organizer only gave colours is what its cards say, and so is its record. In Premodern melee.gg
+        # calls Goblins "Mono-Red" and Stiflenought "Mono-Blue": 92% of the matches on 2026-12-31 had a side like that.
+        vague = {x.url.lower(): x.name for was, x in zip(before, lists, strict=True)
+                 if x.site == "melee" and x.url and was.name and x.name != was.name}  # fmt: skip
+        matches = _renamed(vague, matches, entries)
         lists, working = _working_names(lists, eras, attrs)
         lists, apart, matches = _named_apart(lists, eras, attrs, rules, more, _ruled(data_dir), matches, entries)
         working = {**working, **apart}
@@ -151,7 +157,8 @@ def load(data_dir, fmt, since, until=None, source="all", memo=None):
     late = min((d for d in eras if until and d >= until), default=until)
     memo, key = {} if memo is None else memo, (data_dir, fmt, early, late)
     if key not in memo:
-        memo[key] = _named(data_dir, fmt, early, late, eras, commander)
+        with naming(fmt):
+            memo[key] = _named(data_dir, fmt, early, late, eras, commander)
     kept = memo[key]
     matches, events, notes = list(kept.matches), dict(kept.events), kept.notes.copy()
     entries, lists = {k: dict(e) for k, e in kept.entries.items()}, kept.lists

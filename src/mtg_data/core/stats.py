@@ -25,6 +25,8 @@ Data shapes this expects (from melee_scraper.py):
   bye          : result "Jane Doe was awarded a bye", opponent deck blank
 """
 
+import contextlib
+import contextvars
 import functools
 import json
 import math
@@ -49,6 +51,9 @@ from mtg_data.core.paths import CONFIG_DIR
 # resolved by dictionary order, which is to say arbitrarily. These are the
 # pairs confirmed to be one deck. The genuinely ambiguous ones are deliberately
 # absent; naming a deck is the user's call, not the tooling's.
+# They're Standard's decks. Through 4.3.2 every format's names went through them, so a Modern deck its organizer had
+# only called "Izzet" was Izzet Spellementals, and a Legacy "Jund Aggro" was Jund Sacrifice. naming() says which format
+# is meant.
 ARCHETYPE_ALIASES = {
     # Four-colour control: four names, one deck.
     "W-U-B-R Control": "Four-Color Control",
@@ -107,15 +112,39 @@ def spelling(name):
     return re.sub(r"[^a-z0-9]+", "", plain.lower()) or plain.lower()
 
 
-@functools.lru_cache(maxsize=1)
-def _spelled():
-    """spelling -> canonical name, for every name in the manifest and every alias."""
+_naming = contextvars.ContextVar("the format whose decks are being named", default="")
+
+
+def name_for(fmt):
+    """From here on in this thread, names are this format's."""
+    return _naming.set(fmt or "")
+
+
+@contextlib.contextmanager
+def naming(fmt):
+    """Inside this, names are this format's."""
+    was = name_for(fmt)
+    try:
+        yield
+    finally:
+        _naming.reset(was)
+
+
+def _aliases():
+    fmt = _naming.get() or os.environ.get("MTG_FORMAT") or "Standard"
+    return ARCHETYPE_ALIASES if fmt.strip().lower() == "standard" else {}
+
+
+@functools.lru_cache(maxsize=2)
+def _spelled(aliases):
+    """spelling -> canonical name, for every name in the manifest and, if they're wanted, every alias."""
     try:
         with open(os.path.join(CONFIG_DIR, "archetype_names.json"), encoding="utf-8") as fh:
             names = json.load(fh).get("names", [])
     except (OSError, ValueError):
         names = []
-    return {**{spelling(a): c for a, c in ARCHETYPE_ALIASES.items()}, **{spelling(n): n for n in names}}
+    known = ARCHETYPE_ALIASES if aliases else {}
+    return {**{spelling(a): c for a, c in known.items()}, **{spelling(n): n for n in names}}
 
 
 def normalize(name):
@@ -124,8 +153,8 @@ def normalize(name):
     Until 4.0.0 only exact aliases folded, so on 2026-11-23 the tier list carried Orzhov Lifegain on 853 matches and
     Orzhov Life Gain on 347, one deck at 52.4% and 46.9%.
     """
-    name = (name or "").strip()
-    return ARCHETYPE_ALIASES.get(name) or _spelled().get(spelling(name)) or name
+    name, aliases = (name or "").strip(), _aliases()
+    return aliases.get(name) or _spelled(bool(aliases)).get(spelling(name)) or name
 
 
 COLOURS = {
