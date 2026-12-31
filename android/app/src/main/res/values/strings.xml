@@ -3,4 +3,15 @@
     <string name="app_name">Matchup Lab test</string>
     <string name="waiting">Getting the results ready…</string>
     <string name="no_start">It didn\'t start. %1$s</string>
+    <string name="send">Send a report</string>
+    <string name="updates">Updates</string>
+    <string name="updating">Getting new results</string>
+    <string name="updating_more">Matchup Lab shows how far it\'s got.</string>
+    <string name="reading">Reading melee.gg. This closes by itself.</string>
+    <string name="stop">Stop</string>
+    <string name="stop_sure">Stop reading melee.gg? The rest of the update goes on without it.</string>
+    <string name="keep_reading">Keep reading</string>
+    <string name="stopped">Its window was closed before it was read. The next update reads it.</string>
+    <string name="away">Matchup Lab wasn\'t on screen, so its window couldn\'t open. Keep the app open while an update reads it.</string>
+    <string name="old_browser">This phone\'s Android System WebView is too old for it. Update that in the Play Store.</string>
 </resources>

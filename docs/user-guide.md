@@ -125,7 +125,9 @@ Press **Update data** in Matchup Lab. It brings every format you track up to dat
 
 Your pages keep the numbers they had until a format is done, then change once.
 
-**Don't leave it longer than a week.** mtgtop8 lists only its newest 20 events. For Standard that reached back 9 days on 2026-12-27, and an event that drops off before you update can't be read later. MTGO and melee.gg keep theirs, so those catch up. If you don't open the lab every week, keep the schedule below.
+**Don't leave it longer than two weeks.** That's how far back mtgtop8's list of events goes, and one that drops off before you update can't be read later. An update goes back page by page to the last event you have. MTGO and melee.gg keep theirs, so those catch up. If you don't open the lab that often, keep the schedule below.
+
+**What each format has.** Standard, Modern, Pioneer, Legacy, Pauper, Vintage, and Premodern have MTGO, mtgtop8 and melee.gg. Duel Commander has MTGO and mtgtop8. Commander means cEDH tournaments, from mtgtop8 alone. Four players share a table there and nobody publishes who beat whom, so its pages show what's played, the lists, and how high they finished, with no matchups or win rates, and the simulator can't play it. Premodern's cards never change, so its results go back to its last ban.
 
 The same thing in a terminal:
 
@@ -312,7 +314,7 @@ It counts, and stops there. [What rotation tells you](rotation.md) has the three
 - **Rename one list.** Same place: hold the pointer over a deck's name and press Rename. To rename a deck everywhere, open the deck.
 - **See what you've changed.** **Your data** lists it all, each with an Undo.
 
-Nothing here deletes a result. The next update would read it again, and mtgtop8 only lists its newest 20 events, so one you deleted might not come back.
+Nothing here deletes a result. The next update would read it again, and mtgtop8's list only goes back two weeks, so one you deleted might not come back.
 
 ## Read the format
 
@@ -369,6 +371,8 @@ Three things run automatically after a scrape. Each exists because the alternati
 That guard is not hypothetical. In August 2026, 1,316 of 1,708 pairing rows in a Standard pool didn't belong: a pre-ban paper event, an entirely Modern team-trios event, and an Artisan side event whose every card is Standard-legal. Card legality is necessary and not sufficient. Every script exited 0, and a published note reported a banned deck at 6.8% of a "post-ban" metagame 17 days after the ban.
 
 **`build-card-pool`** caches a format's legal cards from Scryfall, which is what the validator judges against.
+
+**`fetch-cards`** writes the simulator's card file with one format's cards in it, a card at a time. The Android app uses it, because MTGJSON's whole file takes 770 MB to open. A PC fetches the whole one by itself.
 
 **`fetch-card-names`** reads the other names cards are printed under, so a list with Paths of the Dead in it is a list with Cavern of Souls. `build-card-pool` runs it too. When you paste a list with a name that's newer than your copy, Prep and Simulate look it up on Scryfall and remember it.
 

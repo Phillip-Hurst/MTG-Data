@@ -13,8 +13,8 @@ android {
         applicationId = "app.matchuplab.test"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "test 2"
+        versionCode = 3
+        versionName = "test 3"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // phones, and the emulator
     }
     compileOptions {

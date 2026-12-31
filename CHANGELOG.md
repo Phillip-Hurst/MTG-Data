@@ -9,7 +9,15 @@
   legal.
 - **The Android test app is laid out for a phone.** It opens on Dive in and How to use the app. Inside there's a bar along
   the bottom, tables that fit the screen, a tap for a card's picture, a replay you can follow, and a Back button that closes
-  what's open. Duel Commander is in it beside Standard. The buttons that couldn't do anything are gone.
+  what's open.
+- **The app fetches its own results.** Update reads MTGO, mtgtop8 and melee.gg on the phone, with the same scripts a PC runs, and
+  carries on if you leave the app. melee.gg opens in a window of its own while it's read. The format menu adds, pauses and removes
+  formats, as on a PC.
+- **Premodern and Commander.** Both are in the format menu. Premodern has MTGO, mtgtop8 and melee.gg, and its results go back to
+  its last ban, in January 2026, because new sets add nothing to it. Commander is cEDH tournaments from mtgtop8: what's played, the
+  lists and the finishes. Nobody publishes who beat whom at a table of four, so it has no win rates.
+- **An update finds the mtgtop8 events it missed.** It read the newest 20 and stopped, so a week or two away lost the rest. It goes
+  back page by page to the last one you have.
 
 ## 4.3.2 - 2026-12-30
 

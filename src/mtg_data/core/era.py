@@ -45,6 +45,9 @@ DATA_DIR = default_data_dir()
 # fall between the two dates.
 MERGE_ANCHOR_DAYS = 14
 
+# Formats a new set adds nothing to: Premodern is Fourth Edition to Scourge, and only its ban list moves.
+CLOSED = {"premodern"}
+
 DATE_PATTERNS = [
     "%Y-%m-%d",
     "%Y-%m-%dT%H:%M:%SZ",
@@ -170,7 +173,7 @@ def resolve_era(fmt="Standard", since_override=None, today=None):
             }
 
     today = today or datetime.now()  # a set or a ban that's announced and not here yet hasn't changed anything
-    dated = [(parse_date(s.get("release_date", "")), s) for s in load_sets()]
+    dated = [] if fmt.lower() in CLOSED else [(parse_date(s.get("release_date", "")), s) for s in load_sets()]
     set_dt, set_meta = max(((d, s) for d, s in dated if d and d <= today), key=lambda x: x[0], default=(None, None))
     ban_dt, ban_meta = next(((d, a) for d, a in load_bans(fmt) if d <= today), (None, None))
 
@@ -203,7 +206,8 @@ def resolve_era(fmt="Standard", since_override=None, today=None):
         "slug": f"{slugify(fmt)}-last-12-weeks",
         "label": f"{fmt}, last 12 weeks (no set or ban dates on file)",
         "set_name": None, "ban": None,
-        "reason": "set_releases.json has no dates — run python mtg.py fetch-melee --fetch-sets",
+        "reason": f"bans.json has no {fmt} announcement, and new sets add nothing to it" if fmt.lower() in CLOSED
+                  else "set_releases.json has no dates — run python mtg.py fetch-melee --fetch-sets",
     }
 
 

@@ -12,7 +12,9 @@
 .phone .top .mark { display: none; }
 .phone .top .pick-open { min-height: 44px; font-size: 19px; }
 .phone #data-control { flex: 0 1 auto; padding: 0; min-width: 0; }
-.phone #data-control .state { min-height: 44px; padding: 0 4px; font-size: 13px; }
+.phone #data-control .state { min-height: 44px; padding: 0 4px; font-size: 13px; } .phone #data-control .ico { width: 17px; color: var(--gold2); }
+.phone #data-control .going { height: 44px; padding: 0 4px; background: none; border: 0; } .phone #data-control .doing { align-content: center; height: 44px; } .phone #data-control .doing b { display: none; } .phone #data-control .doing span { font-size: 13px; color: var(--text); }
+.phone .menu { max-height: calc(100vh - var(--head) - var(--nav) - 26px); max-height: calc(100dvh - var(--head) - var(--nav) - 26px); }
 .phone .top h1 { margin: 0 0 0 14px; font: 600 19px/1.2 var(--display); }
 .phone .menu .row { min-height: 52px; }
 

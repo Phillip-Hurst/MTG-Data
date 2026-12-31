@@ -36,6 +36,7 @@ from datetime import datetime, timedelta
 
 from playwright.sync_api import sync_playwright
 
+from mtg_data.core import commands
 from mtg_data.core import era as mtg_era
 from mtg_data.core import events as event_index
 from mtg_data.core.paths import (
@@ -318,6 +319,9 @@ def main():
             try:
                 results = find_tournaments(page, since_dt, fmt=fmt, debug=args.debug)
                 break
+            except SystemExit as e:  # in the app: somebody closed the window, or never came back to it
+                event_index.note_status(data_dir, "melee.gg", False, str(e))
+                raise
             except Exception as e:  # the page changed, or the connection went, which Playwright raises in its own words
                 trouble = (str(e).splitlines() or [type(e).__name__])[0].rstrip(".")
                 print(f"  ! {trouble}." + (f" Asking again in {wait} s." if wait else ""), flush=True)
@@ -363,9 +367,8 @@ def main():
     env = subprocess_env(env)
     if ids:
         print(f"Running python mtg.py melee-scraper with {len(ids)} tournament(s)...\n")
-        scrape = [sys.executable, "-m", "mtg_data", "melee-scraper", *ids]
         try:
-            code = subprocess.run(scrape, cwd=ROOT_DIR, env=env, timeout=SCRAPE_LIMIT).returncode
+            code = commands.run(["melee-scraper", *ids], env, SCRAPE_LIMIT)
         except subprocess.TimeoutExpired:
             code = f"nothing after {SCRAPE_LIMIT // 3600} hours"
         if code:  # what it did read still has to be judged
@@ -399,18 +402,14 @@ def judge(fmt, env):
     # means it removed something, which is a normal outcome, not a failure.
     print(f"\n{'─' * 50}")
     print("Validating scraped events...")
-    vres = subprocess.run(
-        [sys.executable, "-m", "mtg_data", "validate-events", "--format", fmt],
-        cwd=ROOT_DIR,
-        env=env,
-    )
-    if vres.returncode == 2:
+    code = commands.run(["validate-events", "--format", fmt], env)
+    if code == 2:
         print("\nSome events were quarantined. The combined CSVs have been "
               "rewritten without them; their files are kept as *.quarantined.csv.")
-    elif vres.returncode not in (0, 2):
+    elif code:
         print("\nValidation could not run. Treat the combined CSVs as unverified "
               "until it does.")
-        sys.exit(vres.returncode)
+        sys.exit(code)
 
     # ── Reapply human deck-label rulings ──────────────────────────────────────
     # A scrape refetches decklists and overwrites their archetype with whatever
@@ -418,16 +417,14 @@ def judge(fmt, env):
     # hand. The overrides file survives that; this puts it back.
     print(f"\n{'─' * 50}")
     print("Reapplying deck-label corrections...")
-    subprocess.run([sys.executable, "-m", "mtg_data", "apply-corrections",
-                    "--format", fmt, "--reapply"], cwd=ROOT_DIR, env=env)
+    commands.run(["apply-corrections", "--format", fmt, "--reapply"], env)
 
     # ── Audit the references ──────────────────────────────────────────────────
     # References are what every live deck gets matched against, so a bad one
     # renames real decks quietly. Reporting only: a finding here is for a human
     # to resolve, not something to fix mid-run.
     print(f"\n{'─' * 50}")
-    subprocess.run([sys.executable, "-m", "mtg_data", "audit-refs", "--format", fmt],
-                   cwd=ROOT_DIR, env=env)
+    commands.run(["audit-refs", "--format", fmt], env)
 
 
 if __name__ == "__main__":

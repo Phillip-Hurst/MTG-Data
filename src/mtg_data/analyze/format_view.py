@@ -390,7 +390,7 @@ def build(fmt, data_dir=None, since=None, until=None, level="all", today=None, p
     dates = [e["date"] for e in events.values()]
     sizes = collections.Counter("mtgo" if events[t]["level"] == "mtgo" else "paper" for t, _w in entries)
     out = dict(
-        format=fmt, built=dt.datetime.now().isoformat(timespec="seconds"), window=win, windows=ws, until=until, level=level,
+        format=fmt, players=(formats.profile(fmt) or {}).get("players", 2), built=dt.datetime.now().isoformat(timespec="seconds"), window=win, windows=ws, until=until, level=level,
         share_from=share_from, now={k: now[k] for k in ("since", "n", "before", "of")} if now else None,
         totals=dict(events=len(events), players=sum(field.values()) + unnamed, people=len({who.lower() for _t, who in entries}),
                     unnamed=unnamed, matches=decided, average=_average(totals),

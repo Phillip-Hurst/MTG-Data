@@ -22,6 +22,7 @@ pages and say it's JSON (which a foreign form can't).
 """
 
 import contextlib
+import glob
 import json
 import os
 import socket
@@ -87,7 +88,10 @@ class Lab:
 
     # ------------------------------------------------------------------ formats and lists
     def format_list(s):
-        return [name for name, _d in lab.available_formats()]  # asked each time: a format can be added while this is up
+        """The formats with something on file, asked each time: one can be added while this is up. Commander is four players,
+        which the simulator can't play, and every other page works for it."""
+        four = [f for f, m in workspace.formats().items() if _players(f) > 2 and glob.glob(os.path.join(m.get("scrapes") or "", "mtgtop8_*_events.json"))]
+        return [name for name, _d in lab.available_formats()] + four
 
     def stamp(s, fmt):
         """_stamp(), standing still while an update is changing this format's files."""
@@ -98,6 +102,8 @@ class Lab:
 
     def format_data(s, fmt, pool=None):
         """The format's cards and opponents, read again when a scrape has changed the files under them."""
+        if _players(fmt) > 2:
+            raise lab.LabError(f"{fmt} is played by four people at once, and the simulator plays two. The Format page has its decks, their lists and their finishes.")
         key = (fmt, pool)
         with s.load_lock:  # a paste during a load waits for that load instead of downloading again
             stamp, had = s.loaded.get(key, (None, None))
@@ -365,6 +371,10 @@ class Lab:
             if asked:
                 _write_json(CARD_CACHE, s.cards)
         return out
+
+
+def _players(fmt):
+    return (formats.profile(fmt) or {}).get("players", 2)
 
 
 def _stamp(fmt):

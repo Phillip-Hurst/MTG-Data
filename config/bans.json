@@ -3,6 +3,20 @@
   "next_announcement": "early 2027 (Wizards hasn't given a date)",
   "announcements": [
     {
+      "effective": "2026-12-14",
+      "format": "Commander",
+      "label": "unbans",
+      "banned": [],
+      "restricted": [],
+      "unbanned": [
+        "Griselbrand",
+        "Sylvan Primordial"
+      ],
+      "decks_hit": [],
+      "url": "https://magic.wizards.com/en/news/announcements/commander-banned-and-restricted-december-14-2026",
+      "note": "The Game Changers list moved too, which cEDH doesn't use."
+    },
+    {
       "effective": "2026-11-30",
       "format": "Modern",
       "label": "post-ban",
@@ -373,6 +387,19 @@
       "decks_hit": [],
       "url": "https://www.duelcommander.org/announcements/2026/05/25/",
       "note": "Experimental unbans: all three are legal again, in the 99 and as commander. The banlist page lists Najeela as 'Add to Deck Najeela, the Blade-Blossom'; the announcement itself says plainly that it is now legal."
+    },
+    {
+      "effective": "2026-01-18",
+      "format": "Premodern",
+      "label": "post-ban",
+      "banned": [
+        "Parallax Tide"
+      ],
+      "restricted": [],
+      "unbanned": [],
+      "decks_hit": [],
+      "url": "https://premodernmagic.com/blog/ban-list-update-2026/",
+      "note": "From 20 January on MTGO. The first change since Land Tax in July 2023, and new sets add nothing to this format, so its era is this long."
     }
   ]
 }

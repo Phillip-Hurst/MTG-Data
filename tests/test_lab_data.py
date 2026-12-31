@@ -143,8 +143,32 @@ def test_setup_and_the_page_know_the_same_formats():
     from mtg_data.sim import formats
 
     assert sw.KNOWN_FORMATS is workspace.KNOWN_FORMATS and set(FORMAT_CODES) == set(workspace.KNOWN_FORMATS)
-    assert all(formats.profile(f)["players"] == 2 for f in workspace.KNOWN_FORMATS)
-    assert set(workspace.CARDS_FROM) == set(workspace.KNOWN_FORMATS) - {"Standard"}
+    assert [f for f in workspace.KNOWN_FORMATS if formats.profile(f)["players"] > 2] == ["Commander"]
+    assert set(workspace.CARDS_FROM) == set(workspace.KNOWN_FORMATS) - {"Standard"} and set(workspace.CARDS_TO) <= set(workspace.CARDS_FROM)
+
+
+def test_commander_has_every_page_but_the_simulator(home):
+    """It's four players, and mtgtop8's cEDH tournaments are all anybody publishes of it."""
+    workspace.add("Commander")
+    steps = [s.cmd for s in refresh.steps("Commander", "x") if s]
+    assert steps == ["build-card-pool", "fetch-mtgtop8-events", "build-mtgtop8-baseline"]
+    assert not next(s for s in refresh.steps("Commander", "x") if s and s.cmd == "fetch-mtgtop8-events").soft, "it's the only source"
+    app = lab_server.Lab()
+    assert "Commander" not in app.format_list()
+    store.write(os.path.join(_entry("Commander")["scrapes"], "mtgtop8_commander_events.json"), [])
+    assert "Commander" in app.format_list()
+    with pytest.raises(lab_server.lab.LabError, match="four people at once"):
+        app.format_data("Commander")
+
+
+def test_premoderns_era_ends_on_a_ban_and_never_on_a_set():
+    from mtg_data.core import era
+
+    now = era.resolve_era("Premodern", today=dt.datetime(2026, 12, 31))
+    assert (now["start_str"], now["anchor"], now["set_name"]) == ("2026-01-18", "ban", None) and "Parallax Tide" in now["reason"]
+    assert era.resolve_era("Legacy", today=dt.datetime(2026, 12, 31))["set_name"], "a new set's cards are legal there"
+    before = era.resolve_era("Premodern", today=dt.datetime(2025, 6, 1))
+    assert before["anchor"] == "fallback" and "new sets add nothing" in before["reason"]
 
 
 # ------------------------------------------------------------------------------------------------- how a run is going

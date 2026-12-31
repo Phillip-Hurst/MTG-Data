@@ -120,7 +120,7 @@ def test_with_no_connection_nothing_is_asked_for_and_the_note_says_so(place, mon
     monkeypatch.setattr(refresh, "online", lambda tries, **k: asked.append(tries))
     monkeypatch.setenv("MTG_RUN_BY", "schedule")
     assert refresh.main([]) == 1 and not ran and asked == [30]
-    assert "this PC had none" in open(os.path.join(os.path.dirname(place[FMT]), "n", refresh.NOTE), encoding="utf-8").read()
+    assert "there was none" in open(os.path.join(os.path.dirname(place[FMT]), "n", refresh.NOTE), encoding="utf-8").read()
 
 
 def test_a_connection_is_waited_for_and_an_error_page_is_one(monkeypatch):
@@ -294,14 +294,14 @@ def melee(tmp_path, monkeypatch):
     monkeypatch.setattr(fm.build_card_pool, "build", lambda *a, **k: None)
     monkeypatch.setattr(fm.time, "sleep", lambda s: None)
 
-    def step(argv, **kw):
-        ran.append(argv[3:])
-        if argv[3] == "melee-scraper":
-            for tid in argv[4:]:
+    def step(argv, env, timeout=None):
+        ran.append(argv)
+        if argv[0] == "melee-scraper":
+            for tid in argv[1:]:
                 open(tmp_path / f"melee_standard_{tid}_pairings.csv", "w").close()
-        return types.SimpleNamespace(returncode=0)
+        return 0
 
-    monkeypatch.setattr(fm.subprocess, "run", step)
+    monkeypatch.setattr(fm.commands, "run", step)
     monkeypatch.setattr(sys, "argv", ["fetch-melee", "--since", "2026-11-10"])
     return fm, ran
 
@@ -318,6 +318,17 @@ def test_when_melees_search_is_down_the_events_it_had_listed_are_still_read(mele
     assert ran[0] == ["melee-scraper", "1"] and ran[1][0] == "validate-events"
     said = events.load_status(str(tmp_path))["melee.gg"]
     assert not said["ok"] and said["detail"] == "net::ERR_TIMED_OUT; 1 event(s) read all the same"
+
+
+def test_a_window_somebody_closed_isnt_asked_for_again(melee, tmp_path, monkeypatch):
+    """In the app, melee.gg's window has a Stop button."""
+    fm, ran = melee
+    asked = []
+    monkeypatch.setattr(fm, "find_tournaments", lambda *a, **k: asked.append(1) or (_ for _ in ()).throw(SystemExit("Its window was closed")))
+    with pytest.raises(SystemExit):
+        fm.main()
+    said = events.load_status(str(tmp_path))["melee.gg"]
+    assert len(asked) == 1 and not ran and not said["ok"] and said["detail"] == "Its window was closed"
 
 
 def test_a_search_that_answers_the_second_time_is_fine(melee, tmp_path, monkeypatch):

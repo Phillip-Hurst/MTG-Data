@@ -29,7 +29,7 @@ const fill = (el, ...kids) => { el.replaceChildren(); return addTo(el, kids); };
 
 // In the Android app (see phone.js), and what a sentence calls the thing the page is on.
 const PHONE = document.documentElement.classList.contains("phone"), DEVICE = PHONE ? "phone" : "PC";
-const WIDER = PHONE ? "Pick a wider one above." : "Pick a wider one above, or update your data.";
+const WIDER = "Pick a wider one above, or update your data.";
 // What the numbers under it are. On a phone that's half the screen, so it waits for a tap.
 const lead = (...kids) => (PHONE ? h("details", { class: "lead" }, h("summary", {}, "How to read this"), h("p", {}, kids)) : h("p", { class: "lead" }, kids));
 

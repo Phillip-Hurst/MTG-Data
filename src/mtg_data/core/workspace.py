@@ -20,9 +20,11 @@ from mtg_data.core import store
 from mtg_data.core.paths import ROOT_DIR, _relocate, find_workspace
 
 NAME = "mtg_workspace.json"
-KNOWN_FORMATS = ["Standard", "Modern", "Pioneer", "Legacy", "Pauper", "Vintage", "Duel Commander"]
+KNOWN_FORMATS = ["Standard", "Modern", "Pioneer", "Legacy", "Pauper", "Vintage", "Premodern", "Duel Commander", "Commander"]
 # The first year whose cards each one allows, for the menu. Standard's moves with every rotation, so it isn't here.
-CARDS_FROM = {"Pioneer": 2012, "Modern": 2003, "Legacy": 1993, "Pauper": 1993, "Vintage": 1993, "Duel Commander": 1993}
+CARDS_FROM = {"Pioneer": 2012, "Modern": 2003, "Legacy": 1993, "Pauper": 1993, "Vintage": 1993, "Premodern": 1995,
+              "Duel Commander": 1993, "Commander": 1993}  # fmt: skip
+CARDS_TO = {"Premodern": 2003}  # and the last, for one that's closed
 
 SCRAPE_SUBDIRS = ["baselines"]
 INSIGHT_SUBDIRS = ["Archetypes", "Snapshots", "transcripts"]
@@ -46,6 +48,12 @@ FORMAT_STEPS = {
         ("build-mtgtop8-baseline", ["--max-archetypes", "60", "--decks-per-archetype", "3"], False, False),
         ("fetch-mtgo-json", [], True, False),
         ("fetch-melee", [], False, False),
+    ],
+    # Four players to a table. mtgtop8 has its tournaments, as cEDH, and nobody publishes who beat whom.
+    "Commander": [
+        ("build-card-pool", [], False, False),
+        ("fetch-mtgtop8-events", [], False, False),
+        ("build-mtgtop8-baseline", ["--max-archetypes", "60", "--decks-per-archetype", "3"], False, False),
     ],
 }
 

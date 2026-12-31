@@ -1,14 +1,14 @@
 """What the app asks Python for. Every answer is JSON: {"ok": true, ...}, or {"ok": false, "said": "what went wrong"}.
 
 The tool runs as it does on a PC: lab.zip (see android/pack.py) is unpacked into the app's own folder, and Matchup
-Lab's server is started on 127.0.0.1 for the app's own browser. The rest is what this test app is here to find out:
-which sites answer a phone.
+Lab's server is started on 127.0.0.1 for the app's own browser. An update is refresh.py, in a second process of the
+app's (UpdateService.kt), so the pages keep working beside it and Android can take its memory back when it ends.
 """
 
 import contextlib
+import fcntl
 import functools
 import hashlib
-import io
 import json
 import os
 import re
@@ -21,9 +21,10 @@ import zipfile
 
 UP = {}  # the server once it's going: port, lab, format
 STARTING = threading.Lock()
-ONE = threading.Lock()  # one site at a time, because what the tool prints while it reads one says why it failed
 BY_HAND = ("archetype_overrides.json", "deck_rules.json", "left_out.json")  # what somebody has told a format's data
 STAMP = "stamp.txt"
+LOCK = "refresh.lock"  # held by the process an update runs in for as long as it's alive
+SLOW = 60  # seconds an update has to get going before it's taken for one that never started
 
 
 def answers(fn):
@@ -57,10 +58,31 @@ def _same(path, packed):
     return False
 
 
+def _read_at(data):
+    """When the results in a folder were last read from the sites, as pack.py says it for the ones in the app."""
+    with contextlib.suppress(OSError, ValueError, AttributeError), open(os.path.join(data, "scrape_status.json")) as fh:
+        return max((s.get("ran") or "" for s in json.load(fh).values()), default="")
+    return ""
+
+
+def _workspace(lab, roots):
+    """The list of formats, with the app's own added to it. One you've added stays, and so does taking one off."""
+    path, got = os.path.join(lab, "mtg_workspace.json"), {}
+    with contextlib.suppress(OSError, ValueError), open(path) as fh:
+        got = json.load(fh)
+    known, gone = got.get("formats") or {}, got.get("removed") or {}
+    for fmt, r in roots.items():
+        if fmt not in gone:
+            where = {"root": r, "scrapes": os.path.join(r, "scrapes"), "insights": os.path.join(r, "insights")}
+            known[fmt] = {**(known.get(fmt) or {}), **where}
+    with open(path, "w") as fh:
+        json.dump({**got, "default_format": next(iter(known)), "formats": known}, fh)
+
+
 def unpack(archive, home, stamp):
-    """The tool and the results it came with, new with every install. What you've made on the phone stays: your notes,
-    runs and games have folders of their own, and what you've told the data (BY_HAND) isn't written over. Returns
-    what's in pack.json."""
+    """The tool, new with every install, and the results it came with where they're newer than the phone's own. What
+    you've made on the phone stays: your notes, runs and games have folders of their own, and what you've told the data
+    (BY_HAND) isn't written over. Returns what's in pack.json."""
     lab = os.path.join(home, "lab")
     code, mark = os.path.join(lab, "code"), os.path.join(lab, STAMP)
     with zipfile.ZipFile(archive) as z:
@@ -72,12 +94,15 @@ def unpack(archive, home, stamp):
         had = had if isinstance(had, dict) else {}  # the first version wrote a bare number
         if had.get("stamp") != stamp:
             packed = had.get("by_hand") or {}
+            ahead = {fmt for fmt, r in roots.items() if _read_at(os.path.join(r, "scrapes")) > about["formats"][fmt]}
             mine = {f"{fmt}/{n}": os.path.join(root, "scrapes", n) for fmt, root in roots.items() for n in BY_HAND}
             keep = {n for n, path in mine.items() if os.path.exists(path) and not _same(path, packed.get(n))}
             shutil.rmtree(code, ignore_errors=True)
             for fmt, root in roots.items():
                 os.makedirs(os.path.join(root, "insights"), exist_ok=True)
                 os.makedirs(data := os.path.join(root, "scrapes"), exist_ok=True)
+                if fmt in ahead:
+                    continue
                 for old in os.scandir(data):
                     if old.is_file() and f"{fmt}/{old.name}" not in keep:
                         os.remove(old.path)
@@ -86,6 +111,8 @@ def unpack(archive, home, stamp):
                     z.extract(name, lab)
                 elif name.startswith("data/"):
                     _data, fmt, rest = name.split("/", 2)
+                    if fmt in ahead:
+                        continue
                     if rest in BY_HAND:
                         packed[f"{fmt}/{rest}"] = hashlib.sha256(z.read(name)).hexdigest()
                     if f"{fmt}/{rest}" in keep:
@@ -94,17 +121,25 @@ def unpack(archive, home, stamp):
                     os.makedirs(os.path.dirname(to), exist_ok=True)
                     with z.open(name) as src, open(to, "wb") as out:
                         shutil.copyfileobj(src, out)
-            with open(os.path.join(lab, "mtg_workspace.json"), "w") as fh:
-                json.dump({"default_format": next(iter(roots)), "formats": {
-                    fmt: {"root": r, "scrapes": os.path.join(r, "scrapes"), "insights": os.path.join(r, "insights")}
-                    for fmt, r in roots.items()}}, fh)  # fmt: skip
+            _workspace(lab, roots)
             with open(mark, "w") as fh:
                 json.dump({"stamp": stamp, "by_hand": packed}, fh)
-    # A card file a week old gets replaced with the whole thing, which a phone can't open. So it's never a week old.
-    for root in roots.values():
+    return dict(about, lab=lab, code=code)
+
+
+def _tool(lab, code, home):
+    """Make this process one the tool runs in."""
+    os.environ["HOME"] = os.path.join(home, "home")
+    os.makedirs(os.environ["HOME"], exist_ok=True)
+    os.chdir(lab)
+    sys.path.insert(0, os.path.join(code, "src"))
+    # A card file a week old would be replaced with the whole of MTGJSON's, which a phone can't open. An update has its
+    # own way of fetching it (fetch_cards.py), so here it's never a week old.
+    from mtg_data.core import workspace
+
+    for meta in workspace.formats().values():
         with contextlib.suppress(OSError):
-            os.utime(os.path.join(root, "scrapes", "mtgjson_AtomicCards.json.gz"))
-    return dict(about, format=next(iter(roots)), lab=lab, code=code)
+            os.utime(os.path.join(meta["scrapes"], "mtgjson_AtomicCards.json.gz"))
 
 
 @answers
@@ -116,118 +151,116 @@ def start(archive, home, stamp):
         if not UP:
             threading.stack_size(16 * 1024 * 1024)  # Android gives a thread 1 MB, and a PC gives it 8
             about = unpack(archive, home, stamp)
-            os.environ["HOME"] = os.path.join(home, "home")
-            os.makedirs(os.environ["HOME"], exist_ok=True)
-            os.chdir(about["lab"])
-            sys.path.insert(0, os.path.join(about["code"], "src"))
+            _tool(about["lab"], about["code"], home)
             from mtg_data import __version__
-            from mtg_data.sim import lab_server
+            from mtg_data.sim import lab_data, lab_server
 
+            lab_data.ELSEWHERE = functools.partial(_launch, home)
             lab = lab_server.Lab()
             httpd = lab_server.Server(("127.0.0.1", 0), lab_server.handler_for(lab))
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
-            UP.update(about, port=httpd.server_address[1], lab=lab, version=__version__)
-        t1 = time.time()
-        view, _pool = UP["lab"].view(UP["format"])
-        said = {k: UP[k] for k in ("port", "version", "format", "formats")}
-        read = round(time.time() - t1, 1)
-        return dict(said, decks=len(view["decks"]), unpacked=round(t1 - t0, 1), read=read, peak=peak_mb())
+            UP.update(home=home, port=httpd.server_address[1], lab=lab, version=__version__)
+        t1, decks, fmt = time.time(), 0, next(iter(UP["lab"].format_list()), None)
+        if fmt:
+            decks = len(UP["lab"].view(fmt)[0]["decks"])
+        about = dict(port=UP["port"], version=UP["version"], format=fmt, formats=_through())
+        return dict(about, decks=decks, unpacked=round(t1 - t0, 1), read=round(time.time() - t1, 1), peak=peak_mb())
 
 
-# ------------------------------------------------------------------------------------------------------- the sites
+def _through():
+    """{format: hours since its results were last read}, for the first screen. None: never, or it's being filled."""
+    return {f["name"]: f["hours"] for f in UP["lab"].desk.state()["formats"] if not f["paused"]}
 
 
-def _mtgo(fmt):
-    from datetime import datetime, timedelta
-
-    from mtg_data.ingest import fetch_mtgo_json as mtgo
-
-    now, slug = datetime.now(), re.sub(r"[^a-z0-9]+", "-", fmt.lower())
-    page = ""
-    for day in (now, now.replace(day=1) - timedelta(days=1)):  # last month's too, for the first days of this one
-        page = mtgo.listing(day.year, day.month, tries=2, today=now)
-        found = sorted(set(re.findall(rf'href="(/decklist/{slug}-[^"]+)"', page)), reverse=True)
-        if found:
-            break
-    else:
-        raise RuntimeError("the list of events came back empty" if page else "it didn't give its list of events")
-    for href in found[:3]:
-        ev = mtgo.read_event("https://www.mtgo.com" + href, False)
-        if ev:
-            read = f"Read {ev['name']}, {ev['date']}: {len(ev['decks'])} lists"
-            return f"{len(found)} {fmt} events listed. {read}"
-    raise RuntimeError(f"{len(found)} events listed, and none of the first 3 would open")
+# ----------------------------------------------------------------------------------------------------- an update
 
 
-def _mtgtop8(fmt):
-    from mtg_data.ingest import build_mtgtop8_baseline as top8
-    from mtg_data.ingest import fetch_mtgtop8_events as events
+class Away:
+    """An update in the app's other process. lab_data.Desk expects a program: poll() is None while it runs."""
 
-    _url, found = events.list_events(top8.FORMAT_CODES[fmt], None)
-    if not found:
-        raise RuntimeError("it didn't give its list of events")
-    new = found[0]
-    page = top8.fetch(f"{top8.BASE}/event?e={new['e_id']}&f={top8.FORMAT_CODES[fmt]}", waits=(2,))
-    _players, decks = events.parse_event(page or "")
-    if not decks:
-        raise RuntimeError(f"{len(found)} events listed, and the newest wouldn't open")
-    text = top8.fetch(f"{top8.BASE}/mtgo?d={decks[0]['d_id']}", waits=(2,)) or ""
-    cards = sum(top8.parse_decklist(text)["mainboard"].values())
-    read = f"Read {new['name']}, {new['date']}: {len(decks)} decks, with {cards} cards in the first"
-    return f"{len(found)} events listed. {read}"
+    def __init__(self, path):
+        self.path, self.asked, self.seen, self.code = path, time.time(), False, None
 
+    def poll(self):
+        if self.code is None:
+            going = _held(self.path)
+            self.seen = self.seen or going
+            if not going and (self.seen or time.time() - self.asked > SLOW):
+                self.code = 0 if self.seen else 1
+        return self.code
 
-def _scryfall(_fmt):
-    import urllib.request
-
-    from mtg_data.ingest.build_card_pool import SCRYFALL_SETS, USER_AGENT
-
-    req = urllib.request.Request(SCRYFALL_SETS, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return f"{len(json.load(r)['data']):,} sets listed"
+    def wait(self):
+        while self.poll() is None:
+            time.sleep(0.5)
+        return self.code
 
 
-def _mtgjson(fmt):
-    """The card file, a format at a time. The whole one is the file a phone can't open."""
-    import gzip
-    import urllib.request
-
-    url = f"https://mtgjson.com/api/v5/{fmt.replace(' ', '')}Atomic.json.gz"
-    req = urllib.request.Request(url, headers={"User-Agent": "mtg-data deck-sim"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        blob = r.read()
-    with gzip.open(io.BytesIO(blob), "rt", encoding="utf-8") as fh:
-        n = len(json.load(fh)["data"])
-    return f"{n:,} {fmt} cards, a {len(blob) / 1e6:.0f} MB download"
-
-
-SITES = {"mtgo.com": _mtgo, "mtgtop8.com": _mtgtop8, "scryfall.com": _scryfall, "mtgjson.com": _mtgjson}
-
-
-@answers
-def site(name):
-    log = io.StringIO()
+def _held(path):
     try:
-        with ONE:
-            t0 = time.time()
-            with contextlib.redirect_stdout(log):
-                said = SITES[name](UP["format"])
-    except Exception as e:
-        first = next((x.strip() for x in log.getvalue().splitlines() if "rror" in x or "failed" in x), "")
-        raise RuntimeError(f"{e}" + (f" ({first[:160]})" if first else "")) from e
-    return dict(said=said, took=round(time.time() - t0, 1), peak=peak_mb())
+        with open(path, "a") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except OSError:
+        return True
+
+
+def _launch(home, argv, env, log):
+    """Ask the app to run an update. Only what refresh is told goes along: the other process has its own of the rest."""
+    from java import jclass
+
+    lock = os.path.join(home, LOCK)
+    lab = os.path.join(home, "lab")
+    ask = dict(argv=argv, env={k: v for k, v in env.items() if k.startswith("MTG_RUN_")}, log=log, home=home, lab=lab)
+    app = jclass("com.chaquo.python.Python").getPlatform().getApplication()
+    jclass("app.matchuplab.UpdateService").start(app, json.dumps(ask))
+    return Away(lock)
 
 
 @answers
-def on_file(tid):
-    """How many matches a PC's copy of this melee.gg event has in round 1, to hold the phone's reading against."""
-    import csv
-    import glob
+def update(asked, glass):
+    """What the other process does: refresh, as on a PC, with the app's window in place of Playwright's browser."""
+    ask = json.loads(asked)
+    lock = os.path.join(ask["home"], LOCK)
+    with open(lock, "a") as held, open(ask["log"], "w", encoding="utf-8", buffering=1) as log:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        _tool(ask["lab"], os.path.join(ask["lab"], "code"), ask["home"])
+        os.environ.update(ask["env"])
+        import window
 
-    from mtg_data.core.paths import resolve_data_dir
+        window.install(glass)
+        from mtg_data.ingest import refresh
 
-    for path in glob.glob(os.path.join(resolve_data_dir(UP["format"]), f"melee_*_{tid}_pairings*.csv")):
-        with open(path, encoding="utf-8", newline="") as fh:
-            rows = list(csv.DictReader(fh))
-        return dict(name=rows[0]["tournament_name"], matches=sum(r["round"] in ("1", "Round 1") for r in rows))
-    return dict(name="", matches=None)
+        code = []
+        threading.stack_size(16 * 1024 * 1024)
+        with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+            work = threading.Thread(target=lambda: code.append(_ends(refresh.main, ask["argv"])))
+            work.start()
+            work.join()
+        return dict(code=code[0], peak=peak_mb())
+
+
+def _ends(main, argv):
+    try:
+        return main(argv)
+    except SystemExit as e:
+        return e.code
+    except Exception:
+        traceback.print_exc()
+        return 1
+
+
+@answers
+def report(lines=60):
+    """How the last update went, step by step, and the end of its log: what to send when something isn't working."""
+    from mtg_data.ingest import run_state
+    from mtg_data.sim import lab_data
+
+    r = run_state.read()
+    if not r:
+        return dict(text="No update has been run.")
+    out = [f"Update of {r['started']}, " + ("going now" if r["live"] else f"code {r.get('code')}")]
+    for s in r["steps"]:
+        took = f", {s['took']} s" if s.get("took") is not None else ""
+        out.append(f"  {s['state']:<9}{s['format']}: {s['cmd']}{took}. {s.get('text') or ''}".rstrip(". "))
+    said = [x.replace(UP["home"], "") for x in lab_data._tail(r.get("log"), lines)]
+    return dict(text="\n".join([*out, "", *said]))

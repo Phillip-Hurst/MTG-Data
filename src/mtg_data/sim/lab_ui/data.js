@@ -107,10 +107,10 @@ const Lab = (() => {
     if (running()) {
       const p = progress(run), who = run.here ? "" : ` on ${run.host}`;
       return keep(box, h("button", { ...toggle, class: "going" }, ring(p.part),
-        h("span", { class: "doing" }, h("b", {}, p.now ? `Updating ${p.now.format}` : "Starting the update"), h("span", {}, p.of ? `Step ${p.n} of ${p.of}${run.left ? `, about ${long(run.left)} left` : ""}${who}` : "Reading the list of formats"))));
+        h("span", { class: "doing" }, h("b", {}, p.now ? `Updating ${p.now.format}` : "Starting the update"), h("span", {}, !p.of ? PHONE ? "Starting" : "Reading the list of formats" : PHONE ? `Step ${p.n} of ${p.of}` : `Step ${p.n} of ${p.of}${run.left ? `, about ${long(run.left)} left` : ""}${who}`))));
     }
     const text = !f ? "No data yet" : f.new ? `${f.name} is empty` : f.hours === null ? "Never updated" : PHONE ? when(f.ran).replace(/^./, c => c.toUpperCase()) : `Updated ${when(f.ran)}`;
-    keep(box, h("button", { ...toggle, class: "state" }, h("i", { class: `dot ${health(f)}` }), h("span", {}, text)),
+    keep(box, h("button", { ...toggle, class: "state" }, PHONE ? icon(ICONS.again) : h("i", { class: `dot ${health(f)}` }), h("span", {}, text)),
       PHONE ? null : h("button", { type: "button", class: "update", id: "data-update", disabled: !D.data.formats.some(x => !x.paused), title: "Read every source again, for every format you track", onclick: () => { update(); openSheet(); } }, icon(ICONS.again), "Update data"));
   }
   function ring(part, size = 26) {
@@ -140,7 +140,7 @@ const Lab = (() => {
         h("span", { class: "tick" }, on ? icon(ICONS.check) : null), h("span", { class: "nm" }, f.name), h("span", { class: "nt" }, note, step || busy(f.name) ? h("i", { class: "dot busy" }) : h("i", { class: `dot ${health(f)}` })));
     });
     return h("div", { class: "menu", id: "menu", role: "group", "aria-label": "Formats" }, rows,
-      PHONE ? null : d.available.length ? [h("div", { class: "part" }, "Add a format"), adder("menu")] : h("p", { class: "all" }, "Every format there are results for is on your list."));
+      d.available.length ? [h("div", { class: "part" }, "Add a format"), adder("menu")] : h("p", { class: "all" }, "Every format there are results for is on your list."));
   }
   const YEARS = [1993, new Date().getFullYear() + 1];
   // Each format you could add, with the stretch of Magic's history it's played with.
@@ -148,17 +148,19 @@ const Lab = (() => {
     const d = D.data, w = 118, x = y => (y - YEARS[0]) / (YEARS[1] - YEARS[0]) * w;
     return h("div", { class: "adder" }, d.available.map((f, i) => {
       const from = f.since || YEARS[1] - 3, open = D.adding === f.name, id = `add-${where}-${i}`;
-      const bar = s("svg", { width: w, height: 8, viewBox: `0 0 ${w} 8`, "aria-hidden": "true" }, s("rect", { x: 0, y: 3, width: w, height: 2, rx: 1, class: "all" }), s("rect", { x: x(from), y: 1, width: w - x(from), height: 6, rx: 2, class: "has" }));
+      const to = f.to ? x(f.to + 1) : w, bar = s("svg", { width: w, height: 8, viewBox: `0 0 ${w} 8`, "aria-hidden": "true" }, s("rect", { x: 0, y: 3, width: w, height: 2, rx: 1, class: "all" }), s("rect", { x: x(from), y: 1, width: to - x(from), height: 6, rx: 2, class: "has" }));
       return h("div", { class: `can${open ? " open" : ""}` },
-        h("button", { type: "button", class: "row", id, "aria-expanded": String(open), onclick: () => { D.adding = open ? null : f.name; paint(); } }, h("span", { class: "tick" }, icon(ICONS.plus)), h("span", { class: "nm" }, f.name), bar,
-          h("span", { class: "nt" }, f.since ? `${f.since} on` : "Last 3 years")),
+        h("button", { type: "button", class: "row", id, "aria-expanded": String(open), onclick: () => { D.adding = open ? null : f.name; paint(); const go = $(`#${id}-go`); if (go) go.scrollIntoView({ block: "nearest" }); } }, h("span", { class: "tick" }, icon(ICONS.plus)), h("span", { class: "nm" }, f.name), bar,
+          h("span", { class: "nt" }, f.to ? `${f.since} to ${f.to}` : f.since ? `${f.since} on` : "Last 3 years")),
         open ? h("div", { class: "about" }, about(f).map(t => h("p", {}, t)), h("div", { class: "acts" }, h("button", { type: "button", class: "primary", id: `${id}-go`, onclick: () => add(f.name) }, f.back ? `Put ${f.name} back` : `Add ${f.name}`))) : null);
     }));
   }
   function about(f) {
     if (f.back) return ["It was on your list before. Its files are still here, and it picks up from them."];
-    const out = [`The first fill reads ${f.name === "Duel Commander" ? "duelcommander.org, Scryfall, mtgtop8 and mtgo.com" : "Scryfall, mtgtop8, mtgo.com and melee.gg"} and can take half an hour. You can open ${f.name} as soon as the first lists are in.`];
-    if (!["Standard", "Duel Commander"].includes(f.name)) out.push("The Format page works for every format, and says when a deck's name is a guess. The simulator plays 96% of Standard's cards as written and about 60% of Modern's, so hold its numbers here loosely.");
+    const where = { "Duel Commander": "duelcommander.org, Scryfall, mtgtop8 and mtgo.com", Commander: "Scryfall and mtgtop8" }[f.name] || "Scryfall, mtgtop8, mtgo.com and melee.gg";
+    const out = [`The first fill reads ${where} and can take half an hour. You can open ${f.name} as soon as the first lists are in.`];
+    if (f.name === "Commander") out.push("These are cEDH tournaments, the only Commander results anybody publishes: what's played, the lists, and how high they finished. Four players share a table, so there are no matchups or win rates, and the simulator can't play it.");
+    else if (!["Standard", "Duel Commander"].includes(f.name)) out.push("The Format page works for every format, and says when a deck's name is a guess. The simulator plays 96% of Standard's cards as written and about 60% of Modern's, so hold its numbers here loosely.");
     return out;
   }
   function add(name) {
@@ -190,14 +192,13 @@ const Lab = (() => {
 
   function verdict() {
     const d = D.data, fs = d.formats.filter(f => !f.paused && !f.new);
-    if (PHONE) return "These are the results the app came with. It can't fetch newer ones yet: they come with the next version.";
-    if (!d.formats.length) return "Pick a format to start with. Its results are read from the sites that publish them and kept on this computer.";
+    if (!d.formats.length) return `Pick a format to start with. Its results are read from the sites that publish them and kept on this ${PHONE ? "phone" : "computer"}.`;
     if (running()) return d.run.here ? "You can close this and keep working. Each page keeps the numbers it had, and changes once when its format is done." : `${d.run.host} is updating the files you share. This page changes when it's done.`;
     if (!fs.length) return "Nothing's on file yet.";
     const failed = fs.flatMap(f => f.sources.filter(x => !x.ok).map(x => `${x.name} for ${f.name}`)), gaps = fs.flatMap(f => f.sources.filter(x => x.gap).map(x => `${f.name}: ${x.gap}`));
     const old = fs.reduce((a, b) => (b.hours > a.hours ? b : a));
     if (failed.length) return `The last read of ${and(failed)} failed. Update to try again.`;
-    if (old.hours > 7 * 24) return `${old.name} was last read ${Math.round(old.hours / 24)} days ago. mtgtop8 only lists its newest 20 events, so some may have dropped off since.`;
+    if (old.hours > 14 * 24) return `${old.name} was last read ${Math.round(old.hours / 24)} days ago. mtgtop8's list goes back two weeks, so some of its events since then may be out of reach.`;
     if (gaps.length) return `Last read ${when(old.ran)}. ${gaps.map(g => `${g}.`).join(" ")} Pages like that often load an hour later.`;
     return `Everything came, ${fs.length > 1 ? "for every format, " : ""}${when(old.ran)}.`;
   }
@@ -210,17 +211,18 @@ const Lab = (() => {
       h("p", { class: "verdict-line", "aria-live": "polite" }, verdict()),
       d.trouble && !running() ? h("p", { class: "trouble" }, d.trouble) : null,
       d.run && (running() || recent(d.run)) ? runBlock(d.run) : null,
-      !PHONE && !running() && d.formats.length ? h("div", { class: "go" }, h("button", { type: "button", class: "primary", id: "all-update", disabled: !tracked, onclick: () => update() }, icon(ICONS.again), tracked > 1 ? `Update ${tracked === 2 ? "both" : `all ${tracked}`} formats` : "Update now"),
+      !running() && d.formats.length ? h("div", { class: "go" }, h("button", { type: "button", class: "primary", id: "all-update", disabled: !tracked, onclick: () => update() }, icon(ICONS.again), tracked > 1 ? `Update ${tracked === 2 ? "both" : `all ${tracked}`} formats` : "Update now"),
         h("span", { class: "muted" }, needs(d))) : null,
       d.formats.length ? h("section", { class: "shelf" }, h("div", { class: "title" }, h("h3", {}, "On file, day by day"), h("span", { class: "key" }, h("i", { class: "mtgo" }), "MTGO lists", h("i", { class: "paper" }), "Paper lists")), d.formats.map(shelf)) : null,
       madeBy(d),
-      !PHONE && d.available.length ? h("section", { class: "more-formats" }, !d.formats.length ? null : h("button", { type: "button", class: "opener", id: "list-open", "aria-expanded": String(D.list), onclick: () => { D.list = !D.list; D.adding = null; paint(); } }, icon(ICONS.plus), "Add a format"), D.list ? adder("sheet") : null) : null,
-      PHONE ? null : [d.formats.length ? auto(d) : null, h("p", { class: "where" }, "Kept in ", h("span", { class: "path" }, d.folder))]);
+      d.available.length ? h("section", { class: "more-formats" }, !d.formats.length ? null : h("button", { type: "button", class: "opener", id: "list-open", "aria-expanded": String(D.list), onclick: () => { D.list = !D.list; D.adding = null; paint(); } }, icon(ICONS.plus), "Add a format"), D.list ? adder("sheet") : null) : null,
+      d.formats.length ? auto(d) : null,
+      PHONE ? null : h("p", { class: "where" }, "Kept in ", h("span", { class: "path" }, d.folder)));
     box.scrollTop = top;
   }
   function needs(d) {
-    const last = d.run && d.run.code !== null && d.run.code !== undefined && !d.run.stopping ? `Last time it took ${long(d.run.elapsed)}. ` : "", melee = d.formats.some(f => !f.paused && f.name !== "Duel Commander");
-    return `${last}${!melee ? "" : d.browser === false ? "This PC can't read melee.gg yet, so paper results wait: it needs Playwright, which setup.bat installs." : "A Chrome window opens for melee.gg and closes by itself."}`;
+    const last = d.run && d.run.code !== null && d.run.code !== undefined && !d.run.stopping ? `Last time it took ${long(d.run.elapsed)}. ` : "", melee = d.formats.some(f => !f.paused && !["Duel Commander", "Commander"].includes(f.name));
+    return `${last}${!melee ? "" : d.browser === false ? "This PC can't read melee.gg yet, so paper results wait: it needs Playwright, which setup.bat installs." : PHONE ? "melee.gg opens in a window of its own and closes when it's read. Keep the app on screen until then." : "A Chrome window opens for melee.gg and closes by itself."}`;
   }
   const recent = run => run.finished ? Date.now() - new Date(run.finished) < 12 * 36e5 : run.cut;
 
@@ -259,7 +261,7 @@ const Lab = (() => {
       h("div", { class: "title" }, h("h4", {}, f.name), h("span", { class: "muted" }, facts)),
       k && k.days ? drawn(k, f.name) : h("div", { class: "strip-none" }),  // one drawing for as long as its numbers stand, so a pointer on it isn't lost every second
       h("div", { class: "feet" }, h("span", { class: "srcs" }, f.sources.map(x => h("span", { title: x.detail || "" }, h("i", { class: `dot ${!x.ok ? "bad" : x.gap ? "look" : f.hours > 96 ? "look" : "good"}` }), `${x.name} ${x.ok ? "" : "failed "}${when(x.ran).replace("today at ", "")}`))),
-        PHONE ? null : asked ? h("span", { class: "sure" }, "Its files stay on this PC. ", b("yes", `Take ${f.name} off`, () => act("/api/data/formats", { remove: f.name })), b("no", "Leave it", () => { D.asking = null; paint(); }))
+        asked ? h("span", { class: "sure" }, `Its files stay on this ${DEVICE}. `, b("yes", `Take ${f.name} off`, () => act("/api/data/formats", { remove: f.name })), b("no", "Leave it", () => { D.asking = null; paint(); }))
           : h("span", { class: "acts" }, f.paused ? b("resume", "Resume updates", () => act("/api/data/formats", { resume: f.name })) : [running() ? null : b("up", "Update", () => update([f.name]), { "aria-label": `Update ${f.name}` }), going ? null : b("pause", "Pause", () => act("/api/data/formats", { pause: f.name }), { title: "Keep its data and leave it out of updates", "aria-label": `Pause updates of ${f.name}` })],
             going || D.data.formats.length < 2 ? null : b("remove", "Remove", () => { D.asking = f.name; paint(); }, { "aria-label": `Remove ${f.name} from your list` }))));
   }
@@ -334,7 +336,7 @@ const Lab = (() => {
     const one = (on, title, text) => h("label", { class: d.auto === on ? "on" : "" }, h("input", { type: "radio", name: "auto", id: `auto-${on}`, checked: d.auto === on, onchange: () => act("/api/data/auto", { on }) }), h("span", {}, h("b", {}, title), h("span", {}, text)));
     return h("section", { class: "auto" }, h("h3", {}, "When to update"),
       h("div", { class: "either" }, one(false, "When I press the button", "Nothing runs unless you ask."), one(true, "When I open the lab", "If a format's more than a day old, it starts by itself.")),
-      h("p", { class: "muted" }, "Nothing updates while the lab is closed. Leave it no longer than a week: mtgtop8 lists only its newest 20 events, about 9 days of Standard, and the ones that drop off can't be read later."));
+      h("p", { class: "muted" }, "Nothing updates while the lab is closed. Leave it no longer than two weeks: that's how far back mtgtop8's list goes, and what drops off it can't be read later."));
   }
 
   // ---------------------------------------------------------------------------------------- start

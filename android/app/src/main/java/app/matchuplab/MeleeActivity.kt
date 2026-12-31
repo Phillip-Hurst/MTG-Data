@@ -1,11 +1,9 @@
 package app.matchuplab
 
-import android.content.Intent
+import android.app.AlertDialog
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.util.Base64
 import android.view.Gravity
 import android.view.WindowManager
 import android.webkit.RenderProcessGoneDetail
@@ -18,24 +16,23 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import org.json.JSONObject
-import org.json.JSONTokener
 
 /**
- * Read one event and the event search from melee.gg, in a window you can see. It's the phone's own browser under its own name:
- * if melee.gg turns that away, that's the answer this check is for. If it asks whether you're a person, you can answer it.
+ * melee.gg, in a window you can see, while an update reads it. window.py works it through Glass. It's the phone's own browser under
+ * its own name, and if melee.gg asks whether you're a person, you can answer it here.
  */
 class MeleeActivity : ComponentActivity() {
-    private lateinit var web: WebView
+    lateinit var web: WebView
     private lateinit var said: TextView
-    private val clock = Handler(Looper.getMainLooper())
-    private val got = JSONObject()
-    private var status = 0 // what melee.gg answered for the page itself, when that was an error
-    private var part = "event"
-    private var asked = false
-    private var ends = 0L
+    private var over = false
+
+    // What the page is doing, for Glass. status: what melee.gg answered for the page itself, when that was an error.
+    @Volatile var loading = false
+    @Volatile var status = 0
+    @Volatile var wrong = ""
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -44,11 +41,12 @@ class MeleeActivity : ComponentActivity() {
         said = TextView(this).apply {
             setTextColor(Color.parseColor("#E7E9EF"))
             textSize = 15f
+            text = getString(R.string.reading)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val stop = Button(this).apply {
-            text = getString(android.R.string.cancel)
-            setOnClickListener { finish() }
+            text = getString(R.string.stop)
+            setOnClickListener { sure() }
         }
         val bar = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -57,107 +55,72 @@ class MeleeActivity : ComponentActivity() {
             addView(stop)
         }
         web = webView()
+        web.settings.setGeolocationEnabled(false) // its event search asks where you are, and lists nothing until it's told no
         web.webViewClient = Client()
-        val script = assets.open("melee.js").bufferedReader().use { it.readText() }
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            return finishWith("This phone's Android System WebView is too old for this check. Update it in the Play Store.")
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(web, assets.open("page.js").bufferedReader().use { it.readText() }, setOf("https://melee.gg"))
+        } else {
+            wrong = getString(R.string.old_browser)
         }
-        WebViewCompat.addDocumentStartJavaScript(web, script, setOf("https://melee.gg"))
         show(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(bar)
             addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         })
-        load("event", "https://melee.gg/Tournament/View/${intent.getStringExtra("event")}")
-        clock.post(look)
+        onBackPressedDispatcher.addCallback(this) { sure() }
+        Glass.activity = this
     }
 
-    private fun load(name: String, url: String) {
-        part = name
-        asked = false
+    fun go(url: String) {
+        if (wrong == getString(R.string.old_browser)) return
         status = 0
-        ends = System.currentTimeMillis() + 90_000
-        say("Opening melee.gg")
+        wrong = ""
+        loading = true
         web.loadUrl(url)
     }
 
-    private fun say(text: String) {
-        said.text = text
+    fun say(text: String) { said.text = text.ifEmpty { getString(R.string.reading) } }
+
+    /** The update has what it came for. */
+    fun done() {
+        over = true
+        Glass.activity = null
+        finish()
+    }
+
+    private fun sure() {
+        AlertDialog.Builder(this).setMessage(R.string.stop_sure)
+            .setPositiveButton(R.string.stop) { _, _ -> Glass.stopped(); finish() }
+            .setNegativeButton(R.string.keep_reading, null).show()
     }
 
     private inner class Client : WebViewClient() {
-        override fun onPageFinished(view: WebView, url: String) {
-            if (status == 0 && !asked) {
-                asked = true
-                view.evaluateJavascript("window.__lab && document.title && void window.__lab.$part()", null)
-            }
+        override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
+            status = 0 // a check for people sends the page round again
+            loading = true
         }
 
-        override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) {
-            asked = false // a check for people sends the page round again
-            status = 0
-        }
+        override fun onPageFinished(view: WebView, url: String) { loading = false }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, answer: WebResourceResponse) {
             if (request.isForMainFrame) status = answer.statusCode
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (request.isForMainFrame) finishWith("It didn't load: ${error.description}")
+            if (request.isForMainFrame) wrong = "melee.gg didn't load: ${error.description}"
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            finishWith("Android closed the page to get memory back.")
+            over = true // Android wanted the memory. The next thing that needs the window opens another
+            finish()
             return true
         }
     }
 
-    /** Twice a second: how far the page's script has got. */
-    private val look = object : Runnable {
-        override fun run() {
-            if (isFinishing) return
-            web.evaluateJavascript("JSON.stringify((window.__lab || {}).out || {})") { raw ->
-                val out = try {
-                    JSONObject(JSONTokener(raw).nextValue() as? String ?: "{}")
-                } catch (e: org.json.JSONException) {
-                    JSONObject()
-                }
-                when {
-                    isFinishing -> Unit
-                    out.optBoolean("done") && out.optString("part") == part -> next(out) // and not the page before's
-                    System.currentTimeMillis() > ends ->
-                        finishWith(if (status > 0) "melee.gg turned it away (it answered $status)." else "melee.gg didn't finish loading in 90 seconds.")
-                    status > 0 -> say("melee.gg answered $status. If it's asking whether you're a person, you can answer it here.")
-                    else -> say(out.optString("step", "Opening melee.gg"))
-                }
-            }
-            clock.postDelayed(this, 500)
-        }
-    }
-
-    private fun next(out: JSONObject) {
-        got.put(part, out)
-        if (part == "event") {
-            // The page's own address for past Standard events, as melee_search.py makes it.
-            val q = """{"context":2,"game":"MagicTheGathering","search":null,"filters":["Past"],"formats":["Standard"]}"""
-            val coded = Base64.encodeToString(q.toByteArray(), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-            load("search", "https://melee.gg/Search?q=$coded")
-        } else {
-            finishWith(null)
-        }
-    }
-
-    private fun finishWith(wrong: String?) {
-        if (isFinishing) return
-        got.put("ok", wrong == null || got.has("event"))
-        if (wrong != null) got.put("said", wrong)
-        setResult(RESULT_OK, Intent().putExtra("result", got.toString()))
-        finish()
-    }
-
     override fun onDestroy() {
-        clock.removeCallbacksAndMessages(null)
-        if (::web.isInitialized) web.destroy()
+        if (Glass.activity === this) Glass.activity = null
+        if (!over) Glass.stopped()
+        web.destroy()
         super.onDestroy()
     }
 }

@@ -4,7 +4,6 @@ import android.app.ActivityManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -12,25 +11,16 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.webkit.WebViewCompat
 import org.json.JSONObject
 
-/** The first screen: into Matchup Lab, how to use it, and the checks of who answers a phone. The screen is assets/home.html,
- *  and this is what it can ask the phone for. */
+/** The first screen: into Matchup Lab, how to use it, and a report to send when something isn't working. The screen is
+ *  assets/home.html, and this is what it can ask the phone for. */
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
-    private var meleeAsk = 0
-
-    private val melee = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { got ->
-        val said = got.data?.getStringExtra("result")
-            ?: JSONObject().put("ok", false).put("said", "Closed before it finished.").toString()
-        answer(meleeAsk, said)
-    }
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // a check stops when Android puts the app to sleep
         web = webView()
         web.webChromeClient = WebChromeClient()
         web.webViewClient = object : WebViewClient() {
@@ -59,15 +49,11 @@ class MainActivity : ComponentActivity() {
             when (what) {
                 "phone" -> answer(id, about().toString())
                 "start" -> Py.ask(this@MainActivity, "start") { answer(id, it) }
-                "site", "on_file" -> Py.ask(this@MainActivity, what, arg) { answer(id, it) }
+                "report" -> Py.ask(this@MainActivity, what) { answer(id, it) }
                 "open" -> runOnUiThread { startActivity(Intent(this@MainActivity, LabActivity::class.java).putExtra("page", arg)) }
-                "melee" -> runOnUiThread {
-                    meleeAsk = id
-                    melee.launch(Intent(this@MainActivity, MeleeActivity::class.java).putExtra("event", arg))
-                }
                 "share" -> runOnUiThread {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, arg)
-                    startActivity(Intent.createChooser(send, "Send the results"))
+                    startActivity(Intent.createChooser(send, getString(R.string.send)))
                 }
             }
         }

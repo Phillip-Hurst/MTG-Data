@@ -138,7 +138,15 @@ function pickers(v) {
   $("#from").classList.toggle("hidden", !own);
 }
 
-function paint() { fresh(); asks(); prepTab(); decks(); matchups(); cards(); field(); plan(); events(); Rotation.fresh(); }
+// Commander is four to a table and nobody publishes who beat whom, so there are no win rates in it, and the simulator plays two.
+const duels = v => v.players < 3;
+function onlyDuels() {
+  const v = S.view, on = $(".tabs [role=tab].on");
+  for (const t of ["matchups", "field", "plan"]) $(`.tabs [data-tab="${t}"]`).classList.toggle("hidden", !duels(v));
+  if (on.classList.contains("hidden")) tab("prep");
+}
+
+function paint() { onlyDuels(); fresh(); asks(); prepTab(); decks(); matchups(); cards(); field(); plan(); events(); Rotation.fresh(); }
 
 function fresh() {
   const v = S.view, t = v.totals, bits = [];
@@ -162,7 +170,7 @@ function fresh() {
 // What's wrong is said outright. What's worth knowing about the numbers is a click away: it's the same four lines every day.
 function noteLine(w) {  // what a terminal would be told to type is a button here
   const [text, cmd] = inDays(w.text).split(/ Run: python mtg\.py refresh/);
-  return h("li", { class: w.kind }, text, cmd === undefined || PHONE ? null : [" ", h("button", { type: "button", class: "link", onclick: () => Lab.update(S.view.format) }, `Update ${S.view.format}`)]);
+  return h("li", { class: w.kind }, text, cmd === undefined ? null : [" ", h("button", { type: "button", class: "link", onclick: () => Lab.update(S.view.format) }, `Update ${S.view.format}`)]);
 }
 function notes(all) {
   const loud = all.filter(w => w.kind !== "info"), quiet = all.filter(w => w.kind === "info"), open = keep.get("fv-notes", false), line = noteLine;
@@ -592,7 +600,7 @@ async function openDeck(name) {
     h("div", { class: "muted" }, `${P(d.share)} of ${v.share_from}` + (d.rate !== null ? `, ${d.wins}–${d.losses}, estimate ${P(d.est)}` : ""))),
     h("button", { type: "button", onclick: closeDeck, "aria-label": "Close" }, "Close"));
   const body = h("div", {}, h("p", { class: "muted" }, "Reading its lists…"));
-  const lab = h("p", { class: "links" }, h("a", { href: `index.html?format=${encodeURIComponent(v.format)}&vs=${encodeURIComponent(name)}` }, "Simulate this matchup"),
+  const lab = h("p", { class: "links" }, duels(v) ? h("a", { href: `index.html?format=${encodeURIComponent(v.format)}&vs=${encodeURIComponent(name)}` }, "Simulate this matchup") : null,
     name === yourDeck() ? h("span", { class: "muted" }, "Your deck") : d.vague ? null : link("Make it your deck", () => { closeDeck(); setDeck(name); tab("prep"); }));
   if (box.classList.contains("hidden")) openDeck.from = document.activeElement;  // and the keyboard goes back there after
   const yours = h("div", { class: "your-note" });

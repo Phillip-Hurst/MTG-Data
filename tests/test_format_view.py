@@ -363,7 +363,7 @@ def test_events_on_file_arent_fetched_again(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("MTG_OUTPUT_DIR", str(tmp_path))
     monkeypatch.setattr(fe, "fetch", lambda url: asked.append(url) or "")
     monkeypatch.setattr(
-        fe, "list_events", lambda code, meta: ("x", [dict(e_id="1", name="A", date="2026-12-01", date_raw="")])
+        fe, "list_events", lambda code, meta, known: ("x", [dict(e_id="1", name="A", date="2026-12-01", date_raw="")])
     )
     (tmp_path / "mtgtop8_standard_events.json").write_text(
         json.dumps([dict(e_id="1", name="A", date="2026-12-01", decks=[dict(d_id="9", mainboard={"X": 4}, sideboard={})])])
@@ -383,6 +383,26 @@ def test_events_on_file_arent_fetched_again(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(fe, "fetch", lambda url: "4 X\nSideboard\n2 Y")
     fe.main()
     assert json.loads(path.read_text())[0]["decks"] == [dict(row, sideboard={"Y": 2})]
+
+
+def test_events_that_dropped_off_the_first_page_are_still_found(monkeypatch):
+    from mtg_data.ingest import fetch_mtgtop8_events as fe
+
+    def page(first, last, title):
+        row = "<tr><td><a href=event?e={0}&f=ST>Open {0}</a></td><td class=S12>29/12/26</td></tr>"
+        major = "LAST MAJOR EVENTS" + row.format(999)
+        return major + title + "".join(row.format(n) for n in range(first, last, -1))
+
+    pages = {"1": page(100, 80, "LAST 20 EVENTS"), "2": page(80, 60, "Events 21 to 40"), "3": page(60, 40, "Events 41 to 60")}
+    asked = []
+    monkeypatch.setattr(fe, "fetch", lambda url: asked.append(url) or pages.get(url.partition("&cp=")[2] or "1", ""))
+    ids = lambda **kw: [e["e_id"] for e in fe.list_events("ST", None, delay=0, **kw)[1]]  # noqa: E731
+    assert len(ids()) == 20 and len(asked) == 1, "a first fill reads the newest page"
+    assert ids(known={"95": {}}) == [str(n) for n in range(100, 80, -1)], "one that's on file is on the first page"
+    assert len(ids(known={"70": {}})) == 40 and len(ids(known={"3": {}})) == 60, "it goes back to what it has, or to the end"
+    assert "999" not in ids(known={"3": {}})
+    asked.clear()
+    assert len(fe.list_events("cEDH", "263", delay=0)[1]) == 60 and asked[1].endswith("f=cEDH&meta=263&cp=2")
 
 
 # ------------------------------------------------------------------------------------ the lab in a young era

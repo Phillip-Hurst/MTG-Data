@@ -1,10 +1,8 @@
 # The Android app
 
-A test app. It holds the whole tool and your formats' results, and runs them on the phone.
-
-It can't fetch new results yet. Help test the app, on its first screen, finds out whether it could: it asks MTGO, mtgtop8,
-Scryfall, MTGJSON and melee.gg for one event each, and says what they answered. Until then, new results come with a new version.
-Your games is there and hasn't been tried on a phone.
+A test app. It holds the whole tool and your formats' results, runs them on the phone, and fetches new ones: Update, and adding a
+format, do what they do on a PC. Send a report, on its first screen, says how the last update went. Your games is there and hasn't
+been tried on a phone.
 
 ## Build it
 
@@ -23,8 +21,8 @@ gradle -p android assembleDebug
 ```
 
 The app is `android/app/build/outputs/apk/debug/app-debug.apk`. Raise `versionCode` in `app/build.gradle.kts` first, or a phone
-that has the app already won't take it. Installed over an older one, it replaces the results and keeps the notes, runs, and deck
-names made on the phone.
+that has the app already won't take it. Installed over an older one, it keeps the notes, runs, formats, and deck names made on
+the phone, and the phone's own results where it has read them since the app was packed.
 
 ## How it works
 
@@ -32,6 +30,13 @@ names made on the phone.
   with `phone.css` and `phone.js` on top (`on_a_phone` in `sim/lab_server.py`). `guide.html` is How to use the app.
 - `home.html` is the first screen. `LabActivity` shows the pages, and does what a page can't in an app: copy, paste, save a file.
 - Python runs inside the app, through [Chaquopy](https://chaquo.com/chaquopy/).
-- An app can't start other programs, so the simulator plays on one core (`PHONE` in `core/paths.py`), and there's no Update data
-  button.
-- `melee.js` reads an event the way `melee_scraper.py` does, in a window you can see. The phone's browser goes by its own name.
+- An app can't start other programs (`PHONE` in `core/paths.py`), so the simulator plays on one core, and `core/commands.py` runs
+  each step of an update inside the app.
+- An update is `refresh.py` in a process of its own (`UpdateService.kt`, and `update` in `phone.py`). It goes on when you leave
+  the app, and Android gets its memory back when it's done. The pages follow it through `refresh_run.json`, as they do on a PC.
+- `melee_scraper.py` reads melee.gg, as on a PC. `window.py` stands in for Playwright, and works a window you can see
+  (`MeleeActivity.kt`, with `page.js` in the page). The phone's browser goes by its own name, and somebody can answer if melee.gg
+  asks whether they're a person. Android only opens that window while the app is on screen, so an update waits 10 minutes for you to
+  come back, then goes on without it.
+- `fetch-cards` keeps the card file down to one format's cards. The whole one is more than a phone can open. Forge's card scripts
+  come with the app, because fetching them takes git.

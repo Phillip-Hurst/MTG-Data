@@ -83,7 +83,9 @@ FORMAT_CODES = {
     "Legacy": "LE",
     "Pauper": "PAU",
     "Vintage": "VI",
+    "Premodern": "PREM",
     "Duel Commander": "EDH",
+    "Commander": "cEDH",
 }
 
 # mtgtop8 metagame window per format. Omitted = the site's default (last two
@@ -92,6 +94,7 @@ FORMAT_CODES = {
 # overrides it for one run.
 FORMAT_META = {
     "Duel Commander": "130",
+    "Commander": "263",  # Last 2 Months. Its default for shares is every deck since 2010
 }
 
 # Commander formats name a deck by its command zone, list it as 99 + 1 with the

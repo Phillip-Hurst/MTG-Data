@@ -150,8 +150,8 @@ something you can see.
 
 ![Your data: each format's lists by day](docs/img/your-data.png)
 
-Update at least once a week, because mtgtop8 only lists its newest 20 events. The page can do it by
-itself when you open it, if you turn that on.
+Update at least every two weeks, because that's as far back as mtgtop8's list of events goes. The page
+can do it by itself when you open it, if you turn that on.
 
 You can also leave an event out of the numbers, or fix the name on one list. Your data lists what
 you've changed, each with an undo.

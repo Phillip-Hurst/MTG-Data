@@ -48,6 +48,7 @@ except ImportError:  # only the browser fallbacks need it
 from mtg_data.core import cardnames
 from mtg_data.core import events as event_index
 from mtg_data.core.paths import (
+    PHONE,
     ROOT_DIR,
     default_data_dir,
     load_config,
@@ -617,6 +618,8 @@ def main():
             sys.exit(1)
         print("\nThe plain fetch came back with nothing. Trying the same site in a browser.")
 
+    if PHONE:  # these two pages are read by a browser made to look like another one, and the app's goes by its own name
+        sys.exit("mtgo.com isn't giving its events right now. It comes and goes: update again in an hour.")
     if sync_playwright is None:
         sys.exit("A browser needs Playwright, which this Python doesn't have: pip install playwright, then "
                  "playwright install chromium.")

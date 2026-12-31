@@ -39,6 +39,8 @@ STAGES = {
          "Pull an mtgtop8 window's events with standings and decklists"),
         ("fetch-named-lists", "mtg_data.ingest.fetch_named_lists",
          "Pull the lists mtgtop8's editors have named, to name everyone else's by"),
+        ("fetch-cards", "mtg_data.ingest.fetch_cards",
+         "The simulator's card file with one format's cards in it, small enough for a phone"),
         ("build-card-pool", "mtg_data.ingest.build_card_pool",
          "Cache the format's legal card pool from Scryfall"),
         ("fetch-card-names", "mtg_data.ingest.fetch_card_names",

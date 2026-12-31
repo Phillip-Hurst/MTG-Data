@@ -34,7 +34,7 @@ def _playwright():
 @pytest.mark.parametrize("phone", [False, True], ids=["pc", "phone"])
 def test_every_page_holds_up_in_a_browser(monkeypatch, phone):
     from mtg_data.ingest import refresh
-    from mtg_data.sim import cardpool, lab_data, lab_server
+    from mtg_data.sim import cardpool, lab_server
 
     def offline(*_a, **_k):
         raise RuntimeError("Card data wouldn't download from mtgjson.com (offline), and there's no earlier copy to use.")
@@ -44,7 +44,6 @@ def test_every_page_holds_up_in_a_browser(monkeypatch, phone):
     monkeypatch.setattr(cardpool, "load_atomic", offline)
     monkeypatch.setattr(refresh, "can_browse", lambda: False)
     monkeypatch.setattr(lab_server, "PHONE", phone)
-    monkeypatch.setattr(lab_data, "PHONE", phone)
     httpd = lab_server.Server(("127.0.0.1", 0), lab_server.handler_for(lab_server.Lab()))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     node, playwright = _playwright()

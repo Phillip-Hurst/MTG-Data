@@ -88,13 +88,12 @@ function own(p) {
   const l = p.list;
   if (p.deck || !l || !l.main) return null;
   const cmd = l.commanders || [], name = cmd.length ? cmd.map(short).join(" + ") : "Your own list";
-  const why = cmd.length ? `No one has played ${name} in these results, so there's nothing to set it beside. Simulate plays it against the decks that are here.`
-    : `${unread(l)} Simulate plays it against the decks that are here.`;
+  const why = `${cmd.length ? `No one has played ${name} in these results, so there's nothing to set it beside.` : unread(l)}${duels(S.view) ? " Simulate plays it against the decks that are here." : ""}`;
   return h("section", { class: "you own" }, h("div", { class: "art", id: "prep-art" }), h("div", { class: "deckline" }, h("div", { class: "eyebrow" }, "Your deck"),
     h("h2", { class: "owndeck" }, name),
     h("div", { class: "line" }, deckPicker(null),
       PREP.editing ? null : h("button", { type: "button", onclick: () => { PREP.editing = true; prepTab(); $("#prep-list").focus(); } }, "Edit your list"),
-      h("button", { type: "button", class: "primary", onclick: () => toLab(l.text) }, "Simulate it")),
+      duels(S.view) ? h("button", { type: "button", class: "primary", onclick: () => toLab(l.text) }, "Simulate it") : null),
     h("p", { class: "have" }, `Your list: ${count(l.main, "cards")}${l.side ? ` and ${l.side} in the sideboard` : ""}. It's kept on this ${DEVICE}.`),
     h("p", { class: "note" }, why), l.problems.map(x => h("p", { class: "note" }, `${x}.`))), PREP.editing ? editor(p) : null);
 }
@@ -186,7 +185,8 @@ function fieldPanel(d, p) {
     : [` These ${names.length} decks are ${P(tot, 0)} of ${v.now ? "the last two weeks'" : "the window's"} ${(v.now ? v.now.of : v.share_from) === "players" ? "players" : "published lists, mostly winners"}.${known ? " The rest aren't in the sum." : ""}`];
   const mine = n => { const g = games[n]; return g ? `${g[0]}–${g[1]}` : ""; };
   return panel("The field you'll meet",
-    [known ? "What each matchup adds to or takes from 50%, by how often you'll meet it."
+    [!duels(v) ? "How often you'll meet each deck. Four players share a table here and nobody publishes who beat whom, so there are no win rates."
+      : known ? "What each matchup adds to or takes from 50%, by how often you'll meet it."
       : d ? `There are no match results for ${short(d.name)} in this window, so there's no telling how it does against these.`
       : p.list && p.list.main ? h("span", {}, "Your deck has no results here. ", link("Simulate", () => toLab(p.list.text)), " plays it against these.") : "Pick your deck and this shows how it does against each.", ...covers],
     h("table", { class: "fmt-t fieldt" }, h("thead", {}, h("tr", {}, h("th", {}, "Deck"), th("share"), known ? [th("p"), h("th", { class: "num" }, "Record"), yours ? h("th", { class: "num", title: "From your play ledger" }, "Your games") : null, th("worth")] : null)),

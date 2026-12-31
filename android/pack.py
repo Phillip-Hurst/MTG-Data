@@ -10,10 +10,10 @@ don't go in. The results do, with the names you've corrected, so think before yo
 
 import argparse
 import gzip
-import io
 import json
 import os
 import sys
+import tempfile
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -21,16 +21,15 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from mtg_data.analyze import pool as pools  # noqa: E402
+from mtg_data.core import events as event_index  # noqa: E402
 from mtg_data.core import workspace  # noqa: E402
 from mtg_data.core.paths import resolve_data_dir  # noqa: E402
-from mtg_data.sim import cardpool  # noqa: E402
+from mtg_data.ingest import fetch_cards  # noqa: E402
+from mtg_data.sim import cardpool, formats  # noqa: E402
 
 OUT = os.path.join(HERE, "app", "src", "main", "assets", "lab.zip")
 CODE = ("src/mtg_data", "config")
 SKIP = {"__pycache__", "archive", "arena", "simulations", "untapped_logs"}
-# Nothing in the tool reads these, and they're most of the file.
-UNREAD = {"foreignData", "rulings", "purchaseUrls", "identifiers", "leadershipSkills", "relatedCards", "edhrecRank",
-          "edhrecSaltiness", "convertedManaCost", "faceConvertedManaCost"}  # fmt: skip
 
 
 def files(folder):
@@ -40,24 +39,23 @@ def files(folder):
 
 
 def cards(folder, fmt):
-    """The card file, with only this format's cards, banned ones included, and only what the tool reads of them.
+    """(how many, the card file with only this format's in it), as fetch-cards makes one on the phone."""
+    whole = os.path.join(folder, cardpool.CACHE_NAME)
+    if not os.path.exists(whole):
+        cardpool.load_atomic(folder)
+    with tempfile.TemporaryDirectory() as tmp, gzip.open(whole, "rt", encoding="utf-8") as fh:
+        small = os.path.join(tmp, cardpool.CACHE_NAME)
+        try:
+            n = fetch_cards.write(fh, small, formats.profile(fmt)["legality"])
+        except ValueError as e:
+            raise SystemExit(f"pack: {fmt}: {e}. Nothing written.") from e
+        with open(small, "rb") as made:
+            return n, made.read()
 
-    The whole one takes 770 MB to open, and Android closes an app for less.
-    """
-    key = fmt.lower().replace(" ", "")
-    key = {"duelcommander": "duel"}.get(key, key)
-    kept = {}
-    for name, faces in cardpool.load_atomic(folder).items():
-        if any(key in (face.get("legalities") or {}) for face in faces):
-            kept[name] = [{k: v for k, v in face.items() if k not in UNREAD} for face in faces]
-            for face in kept[name]:
-                face["legalities"] = {k: v for k, v in (face.get("legalities") or {}).items() if k == key}
-    if len(kept) < 500:
-        raise SystemExit(f"pack: the card file has {len(kept)} {fmt} cards, so something's wrong. Nothing written.")
-    out = io.BytesIO()
-    with gzip.GzipFile(fileobj=out, mode="wb", mtime=0) as fh:
-        fh.write(json.dumps({"data": kept}, ensure_ascii=False).encode())
-    return len(kept), out.getvalue()
+
+def read_at(folder):
+    """When the format's sources were last read. A phone that has read them since keeps its own results."""
+    return max((s.get("ran") or "" for s in event_index.load_status(folder).values()), default="")
 
 
 def newest(folder, fmt):
@@ -92,7 +90,7 @@ def main(argv=None):
                 else:
                     z.write(path, f"data/{fmt}/{name}")
                 count += 1
-        z.writestr("pack.json", json.dumps({"formats": {fmt: day for fmt, (_folder, day, *_) in ready.items()}}))
+        z.writestr("pack.json", json.dumps({"formats": {fmt: read_at(folder) for fmt, (folder, *_) in ready.items()}}))
     for fmt, (_folder, day, n, _small) in ready.items():
         print(f"pack: {fmt}, {n:,} cards, results to {day}")
     print(f"pack: {count} files, {os.path.getsize(OUT) / 1e6:.1f} MB: {os.path.relpath(OUT)}")

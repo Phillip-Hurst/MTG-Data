@@ -19,7 +19,7 @@ import time
 
 from mtg_data.core import events as event_index
 from mtg_data.core import store, workspace
-from mtg_data.core.paths import PHONE, ROOT_DIR, resolve_data_dir, subprocess_env
+from mtg_data.core.paths import ROOT_DIR, resolve_data_dir, subprocess_env
 from mtg_data.ingest import refresh, run_state
 
 HOME = os.path.dirname(run_state.STOP)
@@ -29,10 +29,12 @@ STALE = 24  # hours before opening the page brings the data up to date by itself
 WEEKS = 8  # how far back the strip of days goes
 KEEP_LOGS = 20
 SOURCES = ("mtgo.com", "melee.gg", "mtgtop8")
+ELSEWHERE = None  # in the Android app, which can't start a program: how it runs refresh instead. Takes (argv, env, log)
 
 # What each step is, for somebody who has never seen the command: (where it reads, what it does).
 WORDS = {
     "check-dc-banlist": ("duelcommander.org", "The ban list"),
+    "fetch-cards": ("mtgjson.com", "Every card's text"),
     "build-card-pool": ("Scryfall", "Legal cards"),
     "build-mtgtop8-baseline": ("mtgtop8", "What each deck is called"),
     "fetch-mtgtop8-events": ("mtgtop8", "Top finishes and their lists"),
@@ -95,7 +97,7 @@ class Desk:
         rows = [s._format(name, meta, now) for name, meta in known.items()]
         return dict(
             formats=rows,
-            available=[dict(name=f, since=workspace.CARDS_FROM.get(f), back=f in (got.get("removed") or {})) for f in workspace.KNOWN_FORMATS if f not in known],
+            available=[dict(name=f, since=workspace.CARDS_FROM.get(f), to=workspace.CARDS_TO.get(f), back=f in (got.get("removed") or {})) for f in workspace.KNOWN_FORMATS if f not in known],
             run=run,
             next=list(s.next),
             trouble=s.trouble,
@@ -163,8 +165,6 @@ class Desk:
 
     def start(s, formats=None, by="page", only_due=False):
         """Run refresh on these formats, or on every one that isn't paused."""
-        if PHONE:  # each step of an update is a program of its own
-            raise workspace.NotDone("Updating doesn't work in the test app yet. It shows the results it came with.")
         with s.lock:
             r = s.run()
             if r and r["live"]:
@@ -189,10 +189,11 @@ class Desk:
         stamp = dt.datetime.now().strftime("%Y-%m-%d_%H%M%S")
         s.run_id, log, s.trouble = f"page-{stamp}-{os.getpid()}", os.path.join(LOGS, f"refresh_{stamp}.log"), None
         env = subprocess_env(dict(os.environ, MTG_RUN_ID=s.run_id, MTG_RUN_BY=by, MTG_RUN_LOG=log, PYTHONUTF8="1"))
-        argv = [workspace.console_python(), "-u", "-m", "mtg_data", "refresh", *(x for f in formats for x in ("--format", f))]
-        own = dict(creationflags=subprocess.CREATE_NO_WINDOW) if os.name == "nt" else dict(start_new_session=True)
-        with open(log, "w", encoding="utf-8") as out:
-            s.proc = subprocess.Popen(argv, cwd=ROOT_DIR, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **own)
+        asked = [x for f in formats for x in ("--format", f)]
+        if ELSEWHERE:
+            s.proc = ELSEWHERE(asked, env, log)
+        else:
+            s.proc = _program(asked, env, log)
         threading.Thread(target=s._wait, args=(s.proc, s.run_id, log), daemon=True).start()
 
     def _wait(s, proc, run_id, log):
@@ -248,6 +249,13 @@ class Desk:
     def log(s, lines=400):
         r = s._file()
         return _tail(r["log"], lines) if r and r["here"] and r.get("log") else []
+
+
+def _program(asked, env, log):
+    argv = [workspace.console_python(), "-u", "-m", "mtg_data", "refresh", *asked]
+    own = dict(creationflags=subprocess.CREATE_NO_WINDOW) if os.name == "nt" else dict(start_new_session=True)
+    with open(log, "w", encoding="utf-8") as out:
+        return subprocess.Popen(argv, cwd=ROOT_DIR, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, **own)
 
 
 def _why(step):

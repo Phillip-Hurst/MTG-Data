@@ -44,9 +44,10 @@ import urllib.error
 import urllib.request
 from typing import NamedTuple
 
+from mtg_data.core import commands, workspace
 from mtg_data.core import events as event_index
-from mtg_data.core import workspace
 from mtg_data.core.paths import (
+    PHONE,
     ROOT_DIR,
     find_workspace,
     format_configured,
@@ -63,7 +64,7 @@ STEP_LIMIT = 3 * 3600  # seconds. Above fetch-melee's own limit on its scraper, 
 LATE_WAIT = 30 * 60  # seconds before a scheduled run's second go at what failed
 STANDS = 3  # days a source can be down before the numbers resting on it are called failed and not just older
 SOURCE = {"fetch-melee": "melee.gg", "fetch-mtgo": "mtgo.com", "fetch-mtgo-json": "mtgo.com", "fetch-mtgtop8-events": "mtgtop8",
-          "fetch-named-lists": "mtgtop8 names", "build-card-pool": "", "build-mtgtop8-baseline": "", "check-dc-banlist": ""}  # fmt: skip
+          "fetch-named-lists": "mtgtop8 names", "fetch-cards": "", "build-card-pool": "", "build-mtgtop8-baseline": "", "check-dc-banlist": ""}  # fmt: skip
 
 
 class Step(NamedTuple):
@@ -77,8 +78,8 @@ class Step(NamedTuple):
 
 
 def can_browse():
-    """melee.gg only answers a real browser window, which takes Playwright. Nothing else here does."""
-    return browser_python() is not None
+    """melee.gg only answers a real browser window, which takes Playwright. Nothing else here does. The Android app has one."""
+    return PHONE or browser_python() is not None
 
 
 @functools.lru_cache(1)
@@ -106,16 +107,22 @@ def browser_python():
 
 def steps(fmt, notes_dir, today=None):
     """What one format needs, in order."""
+    return ([Step("fetch-cards", soft=True)] if PHONE else []) + _steps(fmt, notes_dir, today)  # a PC's fetches itself
+
+
+def _steps(fmt, notes_dir, today):
     from mtg_data.analyze.pool import is_commander
 
     if is_commander(fmt):
         # Paper results come from mtgtop8 here. melee.gg has next to none, and its search wants a browser window.
+        # Commander itself is four players: nothing on mtgo.com, and cEDH's tournaments on mtgtop8 are all there is.
+        duel = fmt.lower() == "duel commander"
         return [
-            Step("check-dc-banlist", ("--audit",), soft=True, look=(2,)) if fmt.lower() == "duel commander" else None,
+            Step("check-dc-banlist", ("--audit",), soft=True, look=(2,)) if duel else None,
             Step("build-card-pool", soft=True),
-            Step("fetch-mtgtop8-events", soft=True),
+            Step("fetch-mtgtop8-events", soft=duel),
             Step("build-mtgtop8-baseline", ("--max-archetypes", "60", "--decks-per-archetype", "3"), soft=True),
-            Step("fetch-mtgo-json"),
+            Step("fetch-mtgo-json") if duel else None,
         ]
     label = f"Auto {today or dt.date.today().isoformat()}"
     return [
@@ -152,7 +159,7 @@ def todo(fmt, notes_dir, first=False, today=None):
     have = {s.cmd for s in usual}
     fortnight = ((today and dt.date.fromisoformat(today)) or dt.date.today()) - dt.timedelta(days=14)
     fill = [Step("build-card-pool"), Step("build-mtgtop8-baseline", soft=True), Step("fetch-mtgo-json", ("--since", fortnight.isoformat()), soft=True)]
-    early = [s for s in usual if s.cmd == "fetch-mtgtop8-events"]
+    early = [s for s in usual if s.cmd in ("fetch-cards", "fetch-mtgtop8-events")]
     fill = [s for s in fill if s.cmd not in have]
     return fill[:2] + early + fill[2:] + [s for s in usual if s not in early] if "fetch-mtgo" in have else usual
 
@@ -184,9 +191,9 @@ def tracked():
 
 
 def run(argv, env):
-    exe = browser_python() if argv[0] in ("fetch-melee", "fetch-mtgo") else None  # mtgo.com's a browser only when it's stuck
+    exe = browser_python() if argv[0] in ("fetch-melee", "fetch-mtgo") and not PHONE else None  # mtgo.com's a browser only when it's stuck
     try:
-        return subprocess.run([exe or workspace.console_python(), "-u", "-m", "mtg_data", *argv], cwd=ROOT_DIR, env=env, timeout=STEP_LIMIT).returncode
+        return commands.run(argv, env, STEP_LIMIT, exe or workspace.console_python())
     except subprocess.TimeoutExpired:
         print(f"{argv[0]} was still going after {STEP_LIMIT // 3600} hours, so it was stopped.", flush=True)
         return 124
@@ -214,6 +221,8 @@ def _carries_on(cmd, fmt, data, env, runner, began):
     began: a new set or a ban changes which ones count, and fetch-melee does that itself unless it broke."""
     if cmd == "fetch-mtgo":
         return any(map(os.path.exists, mtgo_files(data, fmt)[:2]))
+    if cmd == "fetch-mtgtop8-events":
+        return bool(glob.glob(os.path.join(data, "mtgtop8_*_events.json")))
     if cmd != "fetch-melee" or not glob.glob(os.path.join(data, f"melee_{fmt.lower()}_*_pairings*.csv")):
         return False
     report = os.path.join(data, f"event_quarantine_{fmt.lower()}.json")
@@ -416,7 +425,7 @@ def main(argv=None):
             if scheduled:
                 results = second_go(results, watch, first)
         else:
-            results = {f: [("connection", "failed", "this PC had none, so nothing was asked for. What's on file is as it was")] for f in fmts}
+            results = {f: [("connection", "failed", "there was none, so nothing was asked for. What's on file is as it was")] for f in fmts}
     except BaseException as e:  # somebody stopped it
         watch.finish(1, [f"It stopped on an error: {type(e).__name__}: {e}"])
         raise

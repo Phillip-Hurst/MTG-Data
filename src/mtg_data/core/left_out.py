@@ -2,7 +2,7 @@
 The events somebody has left out of a format's numbers, in left_out.json with its data.
 
 Deleting an event's files wouldn't do it: the next refresh reads the event again. And it would do too much. mtgtop8
-lists only its newest 20 events, so one that's deleted and wanted back can't be read a second time. So the files stay,
+lists only two weeks of events, so one that's deleted and wanted back can't be read a second time. So the files stay,
 analyze/pool.py skips the event, and every page, report and simulated opponent that reads the pool goes without it until
 it's put back.
 

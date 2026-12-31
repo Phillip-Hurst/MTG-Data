@@ -2,7 +2,11 @@
 
 No test here reaches a network, builds the app or needs a phone."""
 
+import csv
+import datetime as dt
 import gzip
+import importlib
+import io
 import json
 import os
 import subprocess
@@ -13,13 +17,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from mtg_data.core import workspace
-from mtg_data.ingest import build_mtgtop8_baseline as top8
-from mtg_data.ingest import fetch_mtgo_json as mtgo
 from mtg_data.sim import lab_data, lab_server
 
 ANDROID = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "android")
-sys.path[:0] = [ANDROID, os.path.join(ANDROID, "app", "src", "main", "python")]
+IN_APP = os.path.join(ANDROID, "app", "src", "main", "python")
+sys.path[:0] = [ANDROID, IN_APP]
 
 import pack  # noqa: E402
 import phone  # noqa: E402
@@ -38,6 +40,7 @@ def _scrapes(tmp_path, n=600, folder="scrapes", fmt="standard"):
     (d / "arena" / "game.json").write_text("{}")
     (d / "mtgo_challenge_latest.json").write_text("[]")
     (d / "deck_rules.json").write_text('{"packed": 1}')
+    (d / "scrape_status.json").write_text(json.dumps({"mtgo.com": {"ran": "2026-12-27T09:21:04"}}))
     cards = {f"Card {i}": _card(fmt) for i in range(n)}
     cards |= {"Old Card": _card("vintage"), "Banned Card": _card(fmt, side="a")}
     with gzip.open(d / CARDS, "wt") as fh:
@@ -66,7 +69,8 @@ def test_the_pack_has_the_tool_and_the_results_and_no_games_of_yours(tmp_path, m
         about = json.loads(z.read("pack.json"))
     assert {"code/src/mtg_data/sim/lab_server.py", "code/config/archetype_names.json"} <= names
     assert {f"data/{f}/mtgo_challenge_latest.json" for f in ("Standard", "Duel Commander")} <= names
-    assert about == {"formats": dict.fromkeys(("Standard", "Duel Commander"), "2026-12-27")}, "the newest day"
+    read = dict.fromkeys(("Standard", "Duel Commander"), "2026-12-27T09:21:04")
+    assert about == {"formats": read}, "when they were read"
     assert not [n for n in names if "arena/" in n and n.startswith("data/") or "__pycache__" in n]
     assert len(cards) == 601 and "Old Card" not in cards, "only this format's cards"
     assert set(cards["Card 1"][0]) == {"name", "text", "legalities"}, "the parts nothing reads are most of the file"
@@ -88,15 +92,13 @@ def test_a_new_install_brings_new_results_and_leaves_what_you_told_it(tmp_path, 
     archive, home = _pack(tmp_path, monkeypatch, _scrapes(tmp_path)), tmp_path / "phone"
     about = phone.unpack(archive, str(home), "1")
     data, code = home / "lab" / "Standard" / "scrapes", home / "lab" / "code"
-    assert about["format"] == "Standard" and about["formats"] == {"Standard": "2026-12-27"}
+    assert about["formats"] == {"Standard": "2026-12-27T09:21:04"}
     assert json.loads((home / "lab" / "mtg_workspace.json").read_text())["formats"]["Standard"]["scrapes"] == str(data)
 
     (data / "mtgo_challenge_latest.json").write_text('["newer"]')
     (code / "gone.py").write_text("")
-    os.utime(data / CARDS, (1, 1))
     phone.unpack(archive, str(home), "1")
     assert (code / "gone.py").exists(), "the same install is left as it is"
-    assert time.time() - os.path.getmtime(data / CARDS) < 60, "a week old, it's swapped for one a phone can't open"
 
     note = home / "lab" / "Standard" / "insights" / "note.md"
     note.parent.mkdir(parents=True, exist_ok=True)
@@ -112,54 +114,272 @@ def test_a_new_install_brings_new_results_and_leaves_what_you_told_it(tmp_path, 
     assert json.loads((data / "deck_rules.json").read_text()) == {"on the phone": 1}, "a deck you've named stays named"
 
 
+def test_the_app_never_has_a_card_file_a_week_old(tmp_path, monkeypatch):
+    """The tool would swap it for the whole of MTGJSON's, which a phone can't open."""
+    archive, home = _pack(tmp_path, monkeypatch, _scrapes(tmp_path)), tmp_path / "phone"
+    about = phone.unpack(archive, str(home), "1")
+    cards = home / "lab" / "Standard" / "scrapes" / CARDS
+    os.utime(cards, (1, 1))
+    _program(tmp_path, f"import phone; phone._tool({about['lab']!r}, {about['code']!r}, {str(home)!r})")
+    assert time.time() - os.path.getmtime(cards) < 60
+
+
 def test_an_install_over_the_first_version_works(tmp_path, monkeypatch):
     """It kept one format, and a bare number for a stamp."""
     archive, home = _pack(tmp_path, monkeypatch, _scrapes(tmp_path)), tmp_path / "phone"
     (home / "lab" / "Standard" / "scrapes").mkdir(parents=True)
     (home / "lab" / "stamp.txt").write_text("1")
-    assert phone.unpack(archive, str(home), "2")["format"] == "Standard"
+    assert list(phone.unpack(archive, str(home), "2")["formats"]) == ["Standard"]
     assert (home / "lab" / "Standard" / "scrapes" / "mtgo_challenge_latest.json").exists()
 
 
+def test_a_phone_thats_read_the_sites_since_keeps_its_own_results(tmp_path, monkeypatch):
+    archive, home = _pack(tmp_path, monkeypatch, _scrapes(tmp_path)), tmp_path / "phone"
+    phone.unpack(archive, str(home), "1")
+    data = home / "lab" / "Standard" / "scrapes"
+    (data / "mtgo_challenge_latest.json").write_text('["newer"]')
+    (data / "scrape_status.json").write_text(json.dumps({"mtgo.com": {"ran": "2026-12-30T10:00:00"}}))
+    phone.unpack(archive, str(home), "2")
+    assert (data / "mtgo_challenge_latest.json").read_text() == '["newer"]'
+    (data / "scrape_status.json").write_text(json.dumps({"mtgo.com": {"ran": "2026-12-20T10:00:00"}}))
+    phone.unpack(archive, str(home), "3")
+    assert (data / "mtgo_challenge_latest.json").read_text() == "[]", "and older ones are replaced"
+
+
+def test_a_new_install_keeps_the_formats_you_added_and_took_off(tmp_path, monkeypatch):
+    duel = _scrapes(tmp_path, folder="dc", fmt="duel")
+    archive, home = _pack(tmp_path, monkeypatch, _scrapes(tmp_path), Duel_Commander=duel), tmp_path / "phone"
+    phone.unpack(archive, str(home), "1")
+    path = home / "lab" / "mtg_workspace.json"
+    got = json.loads(path.read_text())
+    got["removed"] = {"Duel Commander": got["formats"].pop("Duel Commander")}
+    got["formats"]["Premodern"] = dict(root="r", scrapes="s", insights="i", paused=True)
+    path.write_text(json.dumps(got))
+    phone.unpack(archive, str(home), "2")
+    after = json.loads(path.read_text())
+    assert set(after["formats"]) == {"Standard", "Premodern"} and after["formats"]["Premodern"]["paused"]
+    assert set(after["removed"]) == {"Duel Commander"}
+
+
 def test_whatever_goes_wrong_is_said_rather_than_thrown(monkeypatch):
-    monkeypatch.setitem(phone.UP, "format", "Standard")
-    monkeypatch.setitem(phone.SITES, "down.example", lambda fmt: print("  fetch failed: timed out") or 1 / 0)
-    said = json.loads(phone.site("down.example"))
-    assert said["ok"] is False and "division by zero" in said["said"] and "timed out" in said["said"]
+    @phone.answers
+    def breaks(what):
+        raise what
+
+    assert json.loads(breaks(ValueError("no"))) == {"ok": False, "said": "ValueError: no"}
+    assert json.loads(breaks(RuntimeError("Plain words.")))["said"] == "Plain words."
+    assert json.loads(breaks(SystemExit("stopped")))["ok"] is False
 
 
-def _event(url):
-    main = [{"qty": "60", "sideboard": "false", "card_attributes": {"card_name": "Island"}}]
-    deck = {"loginid": "1", "player": "Ann", "main_deck": main}
-    event = dict(name="Standard Challenge 32", publish_date="2026-12-20", decklists=[deck])
-    return "window.MTGO.decklists.data = " + json.dumps(event) + ";"
+# ------------------------------------------------------------------------------------------------------- an update
 
 
-def test_reading_mtgo_from_a_phone(monkeypatch):
-    href = "/decklist/standard-challenge-32-2026-12-2012345678"
-    monkeypatch.setitem(phone.UP, "format", "Standard")
-    monkeypatch.setattr(mtgo.time, "sleep", lambda s: None)
-    listing = f'<a href="{href}">x</a><a href="/decklist/modern-challenge-{time.strftime("%Y-%m")}-01">y</a>'
-    monkeypatch.setattr(mtgo, "get", lambda url, **kw: _event(url) if "/decklist/" in url else listing)
-    got = json.loads(phone.site("mtgo.com"))
-    assert got["ok"] and "1 Standard events listed. Read Standard Challenge 32, 2026-12-20: 1 lists" in got["said"]
-    monkeypatch.setattr(mtgo, "get", lambda url, **kw: "")
-    assert json.loads(phone.site("mtgo.com"))["ok"] is False
+def _program(tmp_path, body):
+    """A Python that thinks it's on a phone, with the app's folders on its path."""
+    src = os.path.join(os.path.dirname(ANDROID), "src")
+    code = f"import sys; sys.getandroidapilevel = lambda: 36; sys.path[:0] = [{src!r}, {IN_APP!r}]\n{body}"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("MTG_")}
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, cwd=tmp_path)
+    assert done.returncode == 0, done.stderr[-1500:]
+    return done.stdout
 
 
-def test_reading_mtgtop8_from_a_phone(monkeypatch):
-    from test_duel_commander import EVENT_PAGE
+def test_a_step_runs_inside_the_app_as_if_it_were_a_program(tmp_path):
+    """Some modules read their format as they load, so a second format has to load them again."""
+    said = _program(tmp_path, """
+import os
+from mtg_data.core import commands
+from mtg_data.analyze import matchup_matrix as mine
+before = dict(os.environ)
+for fmt in ("Modern", "Premodern"):
+    env = dict(os.environ, MTG_FORMAT=fmt, MTG_DATA_DIR=os.getcwd(), MTG_OUTPUT_DIR=os.getcwd())
+    print("code", commands.run(["era", "--format", fmt], env))
+wrong = [commands.run(argv, dict(os.environ)) for argv in (["no-such-command"], ["era", "--no-such-option"])]
+print("code", *wrong)
+from mtg_data.analyze import matchup_matrix
+print("same", matchup_matrix is mine, dict(os.environ) == before, sys.argv == ["-c"])
+""")
+    assert "Format: Modern" in said and "Format: Premodern" in said and said.count("code 0") == 2
+    assert "code 2 2" in said and "same True True True" in said
 
-    row = "<tr><td><a href=event?e=1&f=ST>Placeholder Open</a></td><td class=S12>31/10/26</td></tr>"
-    deck = "60 Island\nSideboard\n15 Plains\n"
-    pages = {"format?": "LAST 20 EVENTS" + row, "event?": EVENT_PAGE.replace("f=EDH", "f=ST"), "mtgo?": deck}
-    monkeypatch.setitem(phone.UP, "format", "Standard")
-    monkeypatch.setattr(top8, "fetch", lambda url, **kw: next(p for k, p in pages.items() if k in url))
-    from mtg_data.ingest import fetch_mtgtop8_events as events
 
-    monkeypatch.setattr(events, "fetch", top8.fetch)
-    got = json.loads(phone.site("mtgtop8.com"))
-    assert got["ok"] and "Read Placeholder Open, 2026-10-31: 1 decks, with 60 cards in the first" in got["said"]
+def test_the_app_starts_an_update_in_its_other_process(tmp_path, monkeypatch):
+    """lab_data asks for it as it would for a program, and phone.Away stands in for the program."""
+    asked = []
+    done = SimpleNamespace(poll=lambda: 0, wait=lambda: 0)
+    monkeypatch.setattr(lab_data, "ELSEWHERE", lambda *given: asked.append(given) or done)
+    monkeypatch.setattr(lab_data, "LOGS", str(tmp_path / "logs"))
+    monkeypatch.setattr(lab_data.subprocess, "Popen", lambda *a, **k: pytest.fail("an app can't start one"))
+    desk = lab_data.Desk()
+    monkeypatch.setattr(desk, "_wait", lambda *a: None)
+    desk._launch(["Standard", "Modern"], "page")
+    ((argv, env, log),) = asked
+    assert argv == ["--format", "Standard", "--format", "Modern"]
+    assert env["MTG_RUN_BY"] == "page" and log.endswith(".log")
+
+
+def test_an_update_is_going_for_as_long_as_its_process_holds_the_lock(tmp_path, monkeypatch):
+    lock = tmp_path / phone.LOCK
+    code = f"import fcntl, sys; f = open({str(lock)!r}, 'a'); fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True)"
+    code += "; sys.stdin.read()"
+    away = phone.Away(str(lock))
+    assert away.poll() is None, "it has a minute to get going"
+    proc = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    assert proc.stdout.readline().strip() == "held" and away.poll() is None
+    proc.kill()
+    proc.wait()
+    assert away.poll() == 0, "however it ended, it isn't going any more"
+    late = phone.Away(str(lock))
+    late.asked -= phone.SLOW + 1
+    assert late.poll() == 1, "it never started"
+
+
+def test_the_card_file_is_read_a_card_at_a_time(tmp_path):
+    from mtg_data.ingest import fetch_cards
+
+    cards = {f"Card {i} \\ \"é\"": _card() for i in range(700)} | {"Old Card": _card("vintage")}
+    whole = {"meta": {"date": "2026-12-30"}, "data": cards}
+    text = json.dumps(whole)
+    for size in (7, 1000, 10**6):
+        rows = fetch_cards.entries(io.StringIO(text), size)
+        assert next(rows) == whole["meta"] and dict(rows) == whole["data"], size
+    path = str(tmp_path / CARDS)
+    assert fetch_cards.write(io.StringIO(text), path, "standard") == 700 and fetch_cards.dated(path) == "2026-12-30"
+    had = open(path, "rb").read()
+    for wrong in (text[:-5000], json.dumps({"meta": {}, "data": {}}), "<html>busy</html>"):
+        with pytest.raises(ValueError):
+            fetch_cards.write(io.StringIO(wrong), path, "standard")
+    assert open(path, "rb").read() == had and os.listdir(tmp_path) == [CARDS], "half a file never replaces a whole one"
+
+
+def test_the_card_file_is_only_fetched_when_something_has_changed(tmp_path):
+    from mtg_data.ingest import fetch_cards
+
+    path = str(tmp_path / CARDS)
+    day = dt.date(2026, 12, 31)
+    assert "none on file" in fetch_cards.wanted(path, "Standard", day)
+    for made, fmt, why in (("2026-12-10", "Standard", ""), ("2026-11-01", "Standard", "it's from 2026-11-01"),
+                           ("2026-12-10", "Commander", "the format changed on 2026-12-14")):  # fmt: skip
+        with gzip.open(path, "wt") as fh:
+            json.dump({"meta": {"date": made}, "data": {}}, fh)
+        assert fetch_cards.wanted(path, fmt, day) == why
+
+
+# ------------------------------------------------------------------------------------------------------- melee.gg
+
+
+class Glass:
+    """The window an update reads melee.gg through, as one Chromium page (glass.js) in place of the phone's."""
+
+    def __init__(self, site):
+        from test_pages import _playwright
+
+        node, playwright = _playwright()
+        script = os.path.join(ANDROID, "app", "src", "main", "assets", "page.js")
+        argv = [node or "node", os.path.join(os.path.dirname(__file__), "glass.js"), playwright, script, str(site)]
+        pipe = subprocess.PIPE
+        self.program = subprocess.Popen(argv, stdin=pipe, stdout=pipe, stderr=pipe, text=True, encoding="utf-8")
+        said = self.program.stdout.readline()
+        if "ready" not in said:
+            why = said or self.program.stderr.read()
+            assert not os.environ.get("CI"), why
+            pytest.skip(f"no browser: {why[-200:]}")
+
+    def _ask(self, what, arg=None):
+        self.program.stdin.write(json.dumps(dict(what=what, arg=arg)) + "\n")
+        self.program.stdin.flush()
+        got = json.loads(self.program.stdout.readline())
+        assert "wrong" not in got, got
+        return got["got"]
+
+    open = lambda self: self._ask("open")  # noqa: E731
+    go = lambda self, url: self._ask("go", url)  # noqa: E731
+    js = lambda self, code: self._ask("js", code)  # noqa: E731
+    state = lambda self: self._ask("state")  # noqa: E731
+    say = lambda self, text: None  # noqa: E731
+    close = lambda self: None  # noqa: E731
+
+
+EVENT = """<title>Placeholder Open | Melee</title><body>12/20/2026 10:00 AM | 60 Enrolled Players
+<button id="necessaryOnlyButton" onclick="this.remove()">Necessary cookies only</button>
+<button onclick="round(11)">Round 1</button> <button onclick="round(12)"><span>Round 2</span></button>
+<button>Round 10 notes</button>
+<script>function round(id) {
+  const x = new XMLHttpRequest(), page = "draw=1&start=0&length=25";
+  x.open("POST", "/Standing/GetRoundStandings"); x.send(page + "&roundId=" + id);
+  fetch("/Match/GetRoundMatches/" + id, { method: "POST", body: page });
+}</script>"""
+
+
+def _seat(name):
+    deck = {"DecklistName": "Red Deck", "DecklistId": f"id-{name}"}
+    return {"Team": {"Players": [{"DisplayName": name}]}, "Decklists": [deck]}
+
+
+def _site(tmp_path, n=30):
+    """An event with two rounds of n matches, as melee.gg's own page asks for them."""
+    pages = {"/Tournament/View/7": EVENT}
+    for r, rid in ((1, 11), (2, 12)):
+        name = f"Round {r}"
+        pages[f"/Match/GetRoundMatches/{rid}"] = [
+            {
+                "Competitors": [_seat(f"A{i}"), _seat(f"B{i}")],
+                "ResultString": f"A{i} won 2-0-0",
+                "TableNumber": i,
+                "RoundName": name,
+            }
+            for i in range(n)
+        ]
+        pages[f"/Standing/GetRoundStandings#{rid}"] = [
+            {**_seat(f"A{i}"), "Rank": i, "Points": 3, "Round": name, "RoundId": rid} for i in range(n)
+        ]
+    path = tmp_path / "site.json"
+    path.write_text(json.dumps(pages))
+    return path
+
+
+def test_the_pcs_scraper_reads_melee_through_the_phones_window(tmp_path, monkeypatch):
+    import window
+
+    for name in ("playwright", "playwright.sync_api", "mtg_data.ingest.melee_scraper"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    for k in ("MTG_DATA_DIR", "MTG_OUTPUT_DIR"):
+        monkeypatch.setenv(k, str(tmp_path))
+    glass = Glass(_site(tmp_path))
+    try:
+        window.install(glass)
+        monkeypatch.setattr(window.time, "sleep", lambda s, wait=time.sleep: wait(min(s, 0.1)))
+        monkeypatch.setattr(sys, "argv", ["melee-scraper", "7"])
+        importlib.import_module("mtg_data.ingest.melee_scraper").main()
+    finally:
+        glass.program.kill()
+        for name in ("playwright", "playwright.sync_api", "mtg_data.ingest.melee_scraper"):
+            sys.modules.pop(name, None)
+    rows, table = [
+        list(csv.DictReader(open(tmp_path / f"melee_standard_7_{what}.csv", encoding="utf-8")))
+        for what in ("pairings", "standings")
+    ]
+    assert len(rows) == 60 and {r["round"] for r in rows} == {"Round 1", "Round 2"}
+    assert (rows[0]["tournament_name"], rows[0]["winner"]) == ("Placeholder Open", "A0")
+    assert rows[0]["player2_deck_url"].endswith("/Decklist/View/id-B0")
+    assert len(table) == 60, "both rounds, a page of 25 at a time"
+    from mtg_data.core import events
+
+    assert events.load(str(tmp_path), "Standard")["7"]["date"] == "2026-12-20"
+
+
+def test_closing_the_window_ends_the_reading_and_not_the_update(monkeypatch):
+    import window
+
+    class Shut:
+        open = state = staticmethod(lambda: json.dumps(dict(closed="Its window was closed")))
+        close = staticmethod(lambda: None)
+
+    monkeypatch.setattr(window, "glass", Shut)
+    with pytest.raises(SystemExit, match="Its window was closed"), window.sync_playwright() as pw:
+        pw.chromium.launch(channel="chrome", headless=False)
+    with pytest.raises(window.Error, match="its own name"):
+        window.Browser().new_context(user_agent="Somebody else's browser")
 
 
 # --------------------------------------------------------------------------------------------- how the pages differ
@@ -192,13 +412,19 @@ def test_a_phone_holds_one_formats_cards_at_a_time(monkeypatch):
 # ------------------------------------------------------------------------------------------ what the tool leaves out
 
 
-def test_a_phone_plays_on_one_core_and_wont_start_an_update(monkeypatch):
-    monkeypatch.setattr(lab_data, "PHONE", True)
-    monkeypatch.setattr(lab_data.subprocess, "Popen", lambda *a, **k: pytest.fail("it started one"))
-    with pytest.raises(workspace.NotDone, match="test app"):
-        lab_data.Desk().start()
-    monkeypatch.undo()
+def test_a_phone_plays_on_one_core(tmp_path):
     assert lab_server.CORES > 1 or os.cpu_count() == 1, "a PC still plays on all of them"
-    cores = "import sys; sys.getandroidapilevel = lambda: 36; from mtg_data.sim import lab_server as s; print(s.CORES)"
-    env = dict(os.environ, PYTHONPATH=os.path.join(os.path.dirname(ANDROID), "src"))
-    assert subprocess.run([sys.executable, "-c", cores], capture_output=True, text=True, env=env).stdout.strip() == "1"
+    assert _program(tmp_path, "from mtg_data.sim import lab_server as s; print(s.CORES)").strip() == "1"
+
+
+def test_a_phone_fetches_its_own_cards_before_anything_that_reads_them(tmp_path):
+    said = _program(tmp_path, """
+from mtg_data.ingest import refresh
+for fmt in ("Standard", "Premodern", "Commander", "Duel Commander"):
+    for first in (False, True):
+        print(fmt, first, *[s.cmd for s in refresh.todo(fmt, "x", first)])
+""")
+    for line in said.strip().splitlines():
+        steps = line.replace("Duel Commander", "Duel").split()[2:]
+        assert steps.count("fetch-cards") == 1 and "fetch-cards" in steps[:3], line
+        assert ("fetch-melee" in steps) == (line.split()[0] in ("Standard", "Premodern")), "it has a browser of its own"

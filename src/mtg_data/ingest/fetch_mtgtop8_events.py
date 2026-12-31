@@ -69,20 +69,34 @@ def parse_date(d):
     return None
 
 
-def list_events(code, meta):
+TABLE_RE = re.compile(r"LAST 20 EVENTS|Events \d+ to \d+")
+FIRST_PAGES = {"cEDH": 3}  # how many pages a first fill reads. Commander has no other source; the rest have MTGO too
+MOST_PAGES = 5
+
+
+def list_events(code, meta, known=(), delay=0.7):
+    """(the page's address, its events, newest first). Twenty to a page, and it goes back page by page to the ones in
+    known (ids on file). Through 4.3.2 it read the first alone, and a week without an update lost whatever had dropped
+    off it."""
     url = f"{BASE}/format?f={code}" + (f"&meta={meta}" if meta else "")
-    page = fetch(url) or ""
-    # The "LAST 20 EVENTS" table holds everything in the window; the
-    # "LAST MAJOR EVENTS" table above it repeats the top few.
-    i = page.find("LAST 20 EVENTS")
-    seg = page[i:] if i >= 0 else page
     out, seen = [], set()
-    for e_id, _f, name, d in EVENT_ROW_RE.findall(seg):
-        if e_id in seen:
-            continue
-        seen.add(e_id)
-        out.append({"e_id": e_id, "name": _html.unescape(name).strip(),
-                    "date_raw": d, "date": (parse_date(d) or datetime.min).strftime("%Y-%m-%d")})
+    for n in range(1, (MOST_PAGES if known else FIRST_PAGES.get(code, 1)) + 1):
+        if n > 1:
+            time.sleep(delay)
+        page = fetch(url + (f"&cp={n}" if n > 1 else "")) or ""
+        # The table of everything in the window. The "LAST MAJOR EVENTS" table above it repeats the top few.
+        at = TABLE_RE.search(page)
+        rows = [r for r in EVENT_ROW_RE.findall(page[at.start():] if at else page) if r[0] not in seen]
+        if n > 1 and not at:
+            break
+        for e_id, _f, name, d in rows:
+            if e_id in seen:
+                continue
+            seen.add(e_id)
+            out.append({"e_id": e_id, "name": _html.unescape(name).strip(),
+                        "date_raw": d, "date": (parse_date(d) or datetime.min).strftime("%Y-%m-%d")})
+        if not rows or any(r[0] in known for r in rows):
+            break
     return url, out
 
 
@@ -126,7 +140,9 @@ def main():
     slug = slugify(args.format)
 
     data_dir = resolve_data_dir(args.format)
-    src, events = list_events(code, meta)
+    store_path = os.path.join(data_dir, f"mtgtop8_{slug}_events.json")
+    known = {e["e_id"]: e for e in store.read(store_path, [])}
+    src, events = list_events(code, meta, known)
     print(f"{args.format}: {len(events)} event(s) listed at {src}")
     if not events:
         event_index.note_status(data_dir, SOURCE, False, "it listed no events: it's down, or its layout has changed", 0)
@@ -138,9 +154,6 @@ def main():
         print(f"  {len(events)} on or before {args.until}")
     if not events:
         sys.exit("mtgtop8 listed nothing. It's down, or its layout has changed. Nothing written.")
-
-    store_path = os.path.join(data_dir, f"mtgtop8_{slug}_events.json")
-    known = {e["e_id"]: e for e in store.read(store_path, [])}
 
     if not args.refresh:  # an event's lists don't change once they're up: only fetch what's missing
         have = {
