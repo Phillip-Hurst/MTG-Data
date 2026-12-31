@@ -185,7 +185,7 @@ function fieldPanel(d, p) {
     : [` These ${names.length} decks are ${P(tot, 0)} of ${v.now ? "the last two weeks'" : "the window's"} ${(v.now ? v.now.of : v.share_from) === "players" ? "players" : "published lists, mostly winners"}.${known ? " The rest aren't in the sum." : ""}`];
   const mine = n => { const g = games[n]; return g ? `${g[0]}–${g[1]}` : ""; };
   return panel("The field you'll meet",
-    [!duels(v) ? "How often you'll meet each deck. Four players share a table here and nobody publishes who beat whom, so there are no win rates."
+    [!duels(v) ? "How often you'll meet each deck. mtgtop8 has the finishes and not who beat whom, so there are no win rates."
       : known ? "What each matchup adds to or takes from 50%, by how often you'll meet it."
       : d ? `There are no match results for ${short(d.name)} in this window, so there's no telling how it does against these.`
       : p.list && p.list.main ? h("span", {}, "Your deck has no results here. ", link("Simulate", () => toLab(p.list.text)), " plays it against these.") : "Pick your deck and this shows how it does against each.", ...covers],

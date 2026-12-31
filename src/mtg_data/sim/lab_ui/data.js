@@ -159,7 +159,7 @@ const Lab = (() => {
     if (f.back) return ["It was on your list before. Its files are still here, and it picks up from them."];
     const where = { "Duel Commander": "duelcommander.org, Scryfall, mtgtop8 and mtgo.com", Commander: "Scryfall and mtgtop8" }[f.name] || "Scryfall, mtgtop8, mtgo.com and melee.gg";
     const out = [`The first fill reads ${where} and can take half an hour. You can open ${f.name} as soon as the first lists are in.`];
-    if (f.name === "Commander") out.push("These are cEDH tournaments, the only Commander results anybody publishes: what's played, the lists, and how high they finished. Four players share a table, so there are no matchups or win rates, and the simulator can't play it.");
+    if (f.name === "Commander") out.push("These are mtgtop8's cEDH tournaments: what's played, the lists, and how high they finished. It doesn't say who beat whom, so there are no matchups or win rates, and the simulator can't play a table of four.");
     else if (!["Standard", "Duel Commander"].includes(f.name)) out.push("The Format page works for every format, and says when a deck's name is a guess. The simulator plays 96% of Standard's cards as written and about 60% of Modern's, so hold its numbers here loosely.");
     return out;
   }

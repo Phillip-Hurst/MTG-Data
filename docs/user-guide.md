@@ -127,7 +127,7 @@ Your pages keep the numbers they had until a format is done, then change once.
 
 **Don't leave it longer than two weeks.** That's how far back mtgtop8's list of events goes, and one that drops off before you update can't be read later. An update goes back page by page to the last event you have. MTGO and melee.gg keep theirs, so those catch up. If you don't open the lab that often, keep the schedule below.
 
-**What each format has.** Standard, Modern, Pioneer, Legacy, Pauper, Vintage, and Premodern have MTGO, mtgtop8 and melee.gg. Duel Commander has MTGO and mtgtop8. Commander means cEDH tournaments, from mtgtop8 alone. Four players share a table there and nobody publishes who beat whom, so its pages show what's played, the lists, and how high they finished, with no matchups or win rates, and the simulator can't play it. Premodern's cards never change, so its results go back to its last ban.
+**What each format has.** Standard, Modern, Pioneer, Legacy, Pauper, Vintage, and Premodern have MTGO, mtgtop8 and melee.gg. Duel Commander has MTGO and mtgtop8. Commander means cEDH tournaments, from mtgtop8 alone, which has the finishes and not who beat whom. So its pages show what's played, the lists, and how high they finished, with no matchups or win rates, and the simulator can't play it. Premodern's cards never change, so its results go back to its last ban.
 
 The same thing in a terminal:
 

@@ -15,7 +15,7 @@
   formats, as on a PC.
 - **Premodern and Commander.** Both are in the format menu. Premodern has MTGO, mtgtop8 and melee.gg, and its results go back to
   its last ban, in January 2026, because new sets add nothing to it. Commander is cEDH tournaments from mtgtop8: what's played, the
-  lists and the finishes. Nobody publishes who beat whom at a table of four, so it has no win rates.
+  lists and the finishes. mtgtop8 doesn't say who beat whom, so it has no win rates.
 - **An update finds the mtgtop8 events it missed.** It read the newest 20 and stopped, so a week or two away lost the rest. It goes
   back page by page to the last one you have.
 

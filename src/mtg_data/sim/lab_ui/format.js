@@ -138,7 +138,7 @@ function pickers(v) {
   $("#from").classList.toggle("hidden", !own);
 }
 
-// Commander is four to a table and nobody publishes who beat whom, so there are no win rates in it, and the simulator plays two.
+// Commander is four to a table. mtgtop8 doesn't say who beat whom, so there are no win rates in it, and the simulator plays two.
 const duels = v => v.players < 3;
 function onlyDuels() {
   const v = S.view, on = $(".tabs [role=tab].on");

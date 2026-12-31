@@ -123,7 +123,7 @@ def _steps(fmt, notes_dir, today):
 
     if is_commander(fmt):
         # Paper results come from mtgtop8 here. melee.gg has next to none, and its search wants a browser window.
-        # Commander itself is four players: nothing on mtgo.com, and cEDH's tournaments on mtgtop8 are all there is.
+        # Commander itself is four players: nothing on mtgo.com, and mtgtop8 has its tournaments, as cEDH.
         duel = fmt.lower() == "duel commander"
         return [
             Step("check-dc-banlist", ("--audit",), soft=True, look=(2,)) if duel else None,

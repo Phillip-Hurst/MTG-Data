@@ -49,7 +49,7 @@ FORMAT_STEPS = {
         ("fetch-mtgo-json", [], True, False),
         ("fetch-melee", [], False, False),
     ],
-    # Four players to a table. mtgtop8 has its tournaments, as cEDH, and nobody publishes who beat whom.
+    # Four players to a table. mtgtop8 has its tournaments, as cEDH: the lists and the finishes, and not who beat whom.
     "Commander": [
         ("build-card-pool", [], False, False),
         ("fetch-mtgtop8-events", [], False, False),

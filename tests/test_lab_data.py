@@ -148,7 +148,7 @@ def test_setup_and_the_page_know_the_same_formats():
 
 
 def test_commander_has_every_page_but_the_simulator(home):
-    """It's four players, and mtgtop8's cEDH tournaments are all anybody publishes of it."""
+    """It's four players, and its results are mtgtop8's cEDH tournaments."""
     workspace.add("Commander")
     steps = [s.cmd for s in refresh.steps("Commander", "x") if s]
     assert steps == ["build-card-pool", "fetch-mtgtop8-events", "build-mtgtop8-baseline"]
