@@ -179,7 +179,8 @@ def _program(tmp_path, body):
     src = os.path.join(os.path.dirname(ANDROID), "src")
     code = f"import sys; sys.getandroidapilevel = lambda: 36; sys.path[:0] = [{src!r}, {IN_APP!r}]\n{body}"
     env = {k: v for k, v in os.environ.items() if not k.startswith("MTG_")}
-    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, cwd=tmp_path)
+    how = dict(capture_output=True, encoding="utf-8", errors="replace")
+    done = subprocess.run([sys.executable, "-c", code], env=env, cwd=tmp_path, **how)
     assert done.returncode == 0, done.stderr[-1500:]
     return done.stdout
 
@@ -218,7 +219,8 @@ def test_the_app_starts_an_update_in_its_other_process(tmp_path, monkeypatch):
     assert env["MTG_RUN_BY"] == "page" and log.endswith(".log")
 
 
-def test_an_update_is_going_for_as_long_as_its_process_holds_the_lock(tmp_path, monkeypatch):
+@pytest.mark.skipif(os.name == "nt", reason="Android's kind of lock, and the app only runs there")
+def test_an_update_is_going_for_as_long_as_its_process_holds_the_lock(tmp_path):
     lock = tmp_path / phone.LOCK
     code = f"import fcntl, sys; f = open({str(lock)!r}, 'a'); fcntl.flock(f, fcntl.LOCK_EX); print('held', flush=True)"
     code += "; sys.stdin.read()"

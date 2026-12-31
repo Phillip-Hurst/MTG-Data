@@ -6,7 +6,6 @@ app's (UpdateService.kt), so the pages keep working beside it and Android can ta
 """
 
 import contextlib
-import fcntl
 import functools
 import hashlib
 import json
@@ -196,6 +195,8 @@ class Away:
 
 
 def _held(path):
+    import fcntl  # not at the top: the tests of the rest of this file run on Windows too
+
     try:
         with open(path, "a") as fh:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -219,6 +220,8 @@ def _launch(home, argv, env, log):
 @answers
 def update(asked, glass):
     """What the other process does: refresh, as on a PC, with the app's window in place of Playwright's browser."""
+    import fcntl
+
     ask = json.loads(asked)
     UP["held"] = held = open(os.path.join(ask["home"], LOCK), "a")  # noqa: SIM115
     fcntl.flock(held, fcntl.LOCK_EX)  # until the process ends, so the next one never finds this one on its way out
