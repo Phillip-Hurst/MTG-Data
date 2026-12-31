@@ -40,6 +40,7 @@ from mtg_data.core import commands
 from mtg_data.core import era as mtg_era
 from mtg_data.core import events as event_index
 from mtg_data.core.paths import (
+    PHONE,
     ROOT_DIR,
     config_path,
     default_data_dir,
@@ -70,6 +71,7 @@ MIN_PLAYERS        = 30    # 30+ players only
 SEARCH_WAITS       = (20, 90)  # seconds before each further go at the event search
 SCRAPE_LIMIT       = 2 * 3600  # seconds. A browser that hangs would otherwise hold the whole refresh
 SETTLED_DAYS       = 3     # after its start, an event's results are final
+MOST_AT_ONCE       = 25 if PHONE else None  # events, newest first: about 10 minutes of somebody's screen. The rest wait
 
 DATE_PATTERNS = [
     "%B %d, %Y",   # January 15, 2026
@@ -349,8 +351,11 @@ def main():
         print("  python mtg.py fetch-melee --since YYYY-MM-DD")
     have = set() if args.refresh else on_file(data_dir, fmt, results)
     ids = [tid for tid, _, __ in results if tid not in have]
+    ids, later = ids[:MOST_AT_ONCE], ids[MOST_AT_ONCE:] if MOST_AT_ONCE else []
     if have:
         print(f"{len(have)} of them are on file already (--refresh reads them again).")
+    if later:
+        print(f"Reading the {len(ids)} newest. The next update goes on with the other {len(later)}.")
 
     if args.dry_run:
         print("--dry-run." + (f" To scrape manually:\n  python mtg.py melee-scraper {' '.join(ids)}" if ids else ""))
@@ -379,6 +384,8 @@ def main():
     came = sum(bool(glob.glob(os.path.join(data_dir, f"melee_{fmt.lower()}_{tid}_pairings*.csv"))) for tid in ids)
     empty = f", {len(ids) - came} with no rounds on melee.gg" if came < len(ids) else ""
     detail = f"{len(results)} event(s) listed, {came} new{empty}"
+    if later:
+        detail += f", {len(later)} left for next time"
     if trouble:
         detail = f"{trouble}; {came} event(s) read all the same"
     event_index.note_status(data_dir, "melee.gg", not trouble, detail, came)

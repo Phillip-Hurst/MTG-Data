@@ -320,6 +320,19 @@ def test_when_melees_search_is_down_the_events_it_had_listed_are_still_read(mele
     assert not said["ok"] and said["detail"] == "net::ERR_TIMED_OUT; 1 event(s) read all the same"
 
 
+def test_the_app_reads_the_newest_events_and_leaves_the_rest_for_next_time(melee, tmp_path, monkeypatch):
+    fm, ran = melee
+    monkeypatch.setattr(fm, "MOST_AT_ONCE", 2)
+    today = dt.date.today()
+    monkeypatch.setattr(fm, "find_tournaments", lambda *a, **k: [(str(n), "Open", str(today - dt.timedelta(days=n))) for n in (10, 11, 12)])
+    fm.main()
+    assert ran[0] == ["melee-scraper", "10", "11"]
+    assert events.load_status(str(tmp_path))["melee.gg"]["detail"] == "3 event(s) listed, 2 new, 1 left for next time"
+    ran.clear()
+    fm.main()
+    assert ran[0] == ["melee-scraper", "12"]
+
+
 def test_a_window_somebody_closed_isnt_asked_for_again(melee, tmp_path, monkeypatch):
     """In the app, melee.gg's window has a Stop button."""
     fm, ran = melee
