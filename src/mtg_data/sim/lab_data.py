@@ -18,7 +18,7 @@ import threading
 import time
 
 from mtg_data.core import events as event_index
-from mtg_data.core import store, workspace
+from mtg_data.core import progress, store, workspace
 from mtg_data.core.paths import ROOT_DIR, resolve_data_dir, subprocess_env
 from mtg_data.ingest import refresh, run_state
 
@@ -43,7 +43,7 @@ WORDS = {
     "fetch-mtgo-json": ("mtgo.com", "Challenges and leagues"),
     "fetch-melee": ("melee.gg", "Paper rounds"),
     "validate-events": ("", "Checking the events on file"),
-    "build-refs-from-melee": ("", "Learning the decks"),
+    "build-refs-from-melee": ("melee.gg", "Learning the decks"),
     "classify-decks": ("", "Naming every list"),
     "build-baseline": ("", "This week's snapshot"),
     "update-archetypes": ("", "Writing the reports"),
@@ -135,6 +135,7 @@ class Desk:
         if r is None:
             return None
         took, steps = r.get("took") or {}, []
+        told = _progress(r) if r["live"] and r["here"] else None
         for x in r["steps"]:
             if x["state"] == "unneeded":
                 continue
@@ -144,6 +145,8 @@ class Desk:
             again = any(y["format"] == x["format"] and y["cmd"] == x["cmd"] for y in steps)
             steps.append(dict(format=x["format"], cmd=x["cmd"], where=where, what="What didn't load before" if again else what, state=x["state"], text=_why(x),
                               took=x.get("took"), started=x.get("started"), usual=_usual(took, x["format"], x["cmd"]), maybe=again and x["state"] == "waiting"))  # fmt: skip
+            if told and x["state"] == "running":
+                steps[-1].update(done=told[0], of=told[1], doing=told[2])
         live = r["live"]
         end = now if live else dt.datetime.fromisoformat(r.get("finished") or r["beat"])
         return dict(id=r["id"], live=live, here=r["here"], host=r.get("host"), by=r.get("by"), started=r["started"], finished=r.get("finished"), code=r.get("code"),
@@ -262,6 +265,8 @@ def _program(asked, env, log):
 def _why(step):
     """What went wrong with a step, without the names of commands and their exit codes: those are in the log."""
     text = step.get("text") or ""
+    if step.get("cmd") == "build-refs-from-melee" and step["state"] == "look" and text.startswith("exit code 2"):
+        return "melee.gg stopped answering partway. The decklists it didn't give come with the next update."
     if text.startswith("exit code"):
         return "It stopped on an error. The log has it." if step["state"] == "failed" else "It didn't finish. The other steps don't need it." if step["state"] == "look" and ":" not in text else "It found something to read: see the log."
     for cmd, (_where, what) in WORDS.items():
@@ -285,7 +290,10 @@ def _left(steps, now):
         if x["usual"] is None:
             return None
         spent = (now - dt.datetime.fromisoformat(x["started"])).total_seconds() if x["state"] == "running" else 0
-        left += max(x["usual"] - spent, 5 if x["state"] == "running" else 0)
+        if x.get("done") and x.get("of"):  # it says how far it's got: that beats last time's clock
+            left += max(spent * (x["of"] - x["done"]) / x["done"], 5)
+        else:
+            left += max(x["usual"] - spent, 5 if x["state"] == "running" else 0)
     return round(left)
 
 
@@ -301,11 +309,24 @@ def _tail(path, lines):
     return [x.rstrip() for x in text.splitlines() if x.strip()][-lines:]
 
 
+def _progress(r):
+    """(done, total, what) from the newest progress line of the step that's going now (core/progress.py), or None."""
+    for line in reversed(_tail(r.get("log"), 40)):
+        if line.startswith("--- "):  # what's above this is the step before's
+            return None
+        got = progress.read(line)
+        if got and got[1] > 0:
+            return got
+    return None
+
+
 def _last_line(r):
     """The last thing the step that's going now said, without the paths and addresses."""
     for line in reversed(_tail(r.get("log"), 12)):
         if line.startswith("--- "):  # what's above this is the step before's
             return None
+        if progress.read(line):  # the bar says that
+            continue
         text = " ".join(line.strip(" -=!>\u2500").split())
         if text and not re.search(r"[A-Za-z]:\\|://|(^|\s)/\w+/", text):
             return text[:160]

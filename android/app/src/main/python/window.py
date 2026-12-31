@@ -17,7 +17,7 @@ import types
 
 PIECE = 200_000  # characters of an answer read at a time: some are megabytes
 PERSON = 120  # seconds somebody gets to answer "are you a person"
-WORDS = {"/Search": "Looking for events", "/Tournament/": "Reading an event", "/Decklist/": "Reading the decklists"}
+WORDS = {"/Search": "Looking for events", "/Tournament/": "Reading events", "/Decklist/": "Reading decklists"}
 glass = None  # the window itself: Window.kt in the app, and something else in the tests
 
 
@@ -109,7 +109,7 @@ class Page:
     # ----------------------------------------------------------------------------------------- going somewhere
     def goto(self, url, wait_until="load", timeout=30000):
         what = next((words for part, words in WORDS.items() if part in url), "Reading")
-        self._doing = f"{what} on melee.gg. This closes by itself."
+        self._doing = f"{what} on melee.gg"
         _tell(glass.go(url))
         return self._arrive(wait_until, timeout)
 
@@ -123,15 +123,20 @@ class Page:
             if state.get("error"):
                 raise Error(state["error"])
             if state["status"] >= 400:  # turned away, or asked if you're a person, which sends the page round again
-                person = person or time.time() + PERSON
-                glass.say(f"melee.gg answered {state['status']}. If it's asking if you're a person, answer it here.")
+                if person is None:
+                    person = time.time() + PERSON
+                    glass.reveal(True)  # the page itself, so somebody can answer it
+                    glass.say(f"melee.gg answered {state['status']}. If it asks if you're a person, answer it below.")
                 if time.time() > person:
+                    glass.reveal(False)
                     return Response(url="", status=state["status"])
             elif not state["loading"] and self._js("!!window.__lab"):
                 break
             elif person is None and time.time() > end:
                 raise TimeoutError(f"melee.gg didn't open in {timeout // 1000} s")
             time.sleep(0.25)
+        if person is not None:
+            glass.reveal(False)
         glass.say(self._doing)
         if wait_until == "networkidle":
             self.wait_for_load_state("networkidle", timeout)
@@ -167,6 +172,10 @@ class Page:
 
     def is_closed(self):
         return bool(json.loads(glass.state()).get("closed"))
+
+    def show_progress(self, done, total, what):
+        """Not Playwright's: the window's bar (core/progress.py tells it)."""
+        glass.progress(int(done), int(total), str(what))
 
 
 class Locator:

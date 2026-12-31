@@ -45,6 +45,7 @@ playwright install chromium
 | Write down what you've learned | [Notes](#keep-notes) |
 | Know what rotation takes from your deck | [Format, on the Rotation tab](#get-ahead-of-rotation) |
 | Add a format, or bring it all up to date | [The format menu and Update data](#keep-it-up-to-date) |
+| Take it with you | [The Android app](#on-your-phone) |
 
 ### Prep for an event
 
@@ -155,6 +156,14 @@ can do it by itself when you open it, if you turn that on.
 
 You can also leave an event out of the numbers, or fix the name on one list. Your data lists what
 you've changed, each with an undo.
+
+### On your phone
+
+There's an Android app in [android/](android/README.md), still a test app that you build yourself. It carries
+the whole tool and the results you pack into it on your PC, and it updates on the phone the way the PC does.
+A run's games go on when you leave the app, on three cores, with a notification while they play and when
+they're done. While it reads melee.gg it shows how far it's got, and the page itself only if melee.gg asks
+whether you're a person.
 
 ## New in 4.3
 
@@ -314,6 +323,7 @@ More in [architecture](docs/architecture.md).
 | [Scope and limitations](docs/limitations.md) | What the numbers hold for, how to read them, and where they stop |
 | [User guide](docs/user-guide.md) | Every page and command: install, updating, prep, testing a list, eras, the play profile |
 | [The play profile](skills/vod-review/reference/play-profile.md) | The ledger's schema, the pattern registry, and the trend bar |
+| [The Android app](android/README.md) | Building it, putting it on a phone, and how it differs from a PC |
 | [Changelog](CHANGELOG.md) | Every release, and the defect behind most of them |
 
 ## Limitations, briefly

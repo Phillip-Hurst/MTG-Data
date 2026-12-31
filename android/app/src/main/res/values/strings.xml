@@ -12,7 +12,9 @@
     <string name="playing_more">You can leave the app. Matchup Lab has the results when it\'s done.</string>
     <string name="played">The games are played</string>
     <string name="played_more">Open Matchup Lab for the results.</string>
-    <string name="reading">Reading melee.gg. This closes by itself.</string>
+    <string name="reading">Reading melee.gg</string>
+    <string name="closes">This closes by itself when it\'s done.</string>
+    <string name="read_count">%1$d%%  ·  %2$,d of %3$,d</string>
     <string name="stop">Stop</string>
     <string name="stop_sure">Stop reading melee.gg? The rest of the update goes on without it.</string>
     <string name="keep_reading">Keep reading</string>

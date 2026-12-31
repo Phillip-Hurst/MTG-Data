@@ -443,6 +443,26 @@ def test_the_time_left_comes_from_the_last_run(desk):
     assert desk.run(now + dt.timedelta(seconds=140))["left"] == 25  # it's taking longer than last time
 
 
+def test_a_step_that_says_how_far_it_has_got_is_shown_and_timed_by_that(desk, tmp_path):
+    log = tmp_path / "run.log"
+    log.write_text("--- Standard: fetch-melee ---\n[progress] 3/3 Reading events\n--- Standard: build-refs-from-melee ---\n"
+                   "Reading 400 decklists from melee.gg, 4 at a time...\n[progress] 100/400 Reading decklists\n")  # fmt: skip
+    now = dt.datetime.now()
+    run = run_state.Run([("Standard", "fetch-melee"), ("Standard", "build-refs-from-melee")], log=str(log), beat=None)
+    run.data["took"] = {"Standard": {"fetch-melee": 50, "build-refs-from-melee": 3000}}
+    run.begin("Standard", "fetch-melee")
+    run.end("Standard", "fetch-melee", "ok")
+    run.begin("Standard", "build-refs-from-melee")
+    got = desk.run(now + dt.timedelta(seconds=60))
+    first, step = got["steps"]
+    assert (step["done"], step["of"], step["doing"]) == (100, 400, "Reading decklists")
+    assert "done" not in first, "only the step that's going"
+    assert 170 <= got["left"] <= 190, "60 s for 100 of them: 3 minutes for the rest, not last time's 50 minutes"
+    assert got["says"] == "Reading 400 decklists from melee.gg, 4 at a time...", "the bar says the rest"
+    run.end("Standard", "build-refs-from-melee", "look", "exit code 2: it found something to read above")
+    assert "come with the next update" in desk.run()["steps"][1]["text"], "melee.gg stopped answering, in words"
+
+
 def test_a_format_being_updated_isnt_paused_or_taken_off(desk):
     run_state.Run([("Standard", "fetch-mtgo")], beat=None)
     for what in ("pause", "remove"):

@@ -19,12 +19,16 @@ ruff check .
 GitHub runs the tests on Linux and Windows, on Python 3.10 and 3.13. None of them go online or
 need scraped data. A few read your own data if it's there, and skip if it isn't.
 
+GitHub also builds the Android app when anything it carries changes. To build it yourself, see
+[android/README.md](android/README.md): `cd android && ./gradlew assembleDebug`.
+
 ## Where things are
 
 | | |
 |---|---|
 | `src/mtg_data/` | One folder per stage: `ingest`, `quality`, `classify`, `analyze`, `sim`, `review`. `core` is what they share |
 | `src/mtg_data/sim/lab_ui/` | The pages. Plain HTML, CSS and JavaScript, with no build step |
+| `android/` | The Android app: Kotlin around the same Python and pages, run inside it by Chaquopy |
 | `config/` | Archetype names, bans, set dates, and the rules that ship |
 | `skills/` | What Claude reads. Each one is a folder with a `SKILL.md` |
 | `docs/architecture.md` | How the stages fit together, and why |

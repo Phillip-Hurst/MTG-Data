@@ -139,7 +139,7 @@ def _steps(fmt, notes_dir, today):
         Step("fetch-melee") if can_browse() else Step("validate-events", fine=(0, 2)),
         # After melee.gg, whose fetch rebuilds the pool these read. Without a browser it's still worth doing: it reads the lists
         # on file, and skipping it left the PC without one calling the Izzet Mission deck Izzet Control.
-        Step("build-refs-from-melee", ("--max-per-arch", "10"), needs=("fetch-melee",) if can_browse() else (), soft=True),
+        Step("build-refs-from-melee", ("--max-per-arch", "10"), needs=("fetch-melee",) if can_browse() else (), soft=True, look=(2,)),
         # mtgo.com's pages come and go by the minute. On 2026-12-26 two of the five that wouldn't load at 22:50 did by 23:10.
         Step("fetch-mtgo", soft=True, gap="mtgo.com"),
         Step("classify-decks", needs=("fetch-mtgo",)),

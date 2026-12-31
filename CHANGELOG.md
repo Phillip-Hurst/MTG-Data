@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **Decklists come from melee.gg several times faster, on a PC and on the phone.** One melee.gg page is opened and the
+  lists are asked for from inside it, four at a time. A PC loaded a whole page for each list, and the phone asked for one
+  at a time. With 0.4 seconds of network delay a list, 48 lists took 59 seconds on a PC and take 8, and 32 took 23 seconds
+  through the phone's window and take 5.
+- **The phone's melee.gg window shows how far it's got, not the page.** "Reading decklists, 37%, 152 of 412", with a bar.
+  It sat on the first decklist for the whole of a new format's few hundred, which looked stuck. The page comes out only
+  when melee.gg asks whether you're a person, so you can answer it.
+- **The Data page shows how far a long step has got,** on a PC and the phone: the step's percentage and count, and the
+  time left from how fast it's going, not from how long it took last time.
+- **A decklist melee.gg didn't answer for isn't written off.** One it turned away, for asking too fast or for looking like
+  a robot, was put down as private and never asked for again. Now only a list melee.gg says isn't there is put down, and
+  the ones written off before are asked for once more. When melee.gg stops answering, the step slows down, then leaves the
+  rest for the next update and says so, instead of finishing as if it had read them. On a PC the decklists are read in the
+  same visible browser as the events: melee.gg turns away one nobody can see.
+- **Stop on a PC stops every core before its next game.** Each one played out the chunk it was on, up to 200 games, after
+  the run said it had stopped, and those games were thrown away. The games are played in processes started fresh, as
+  Windows always did, where Linux copied the server and its threads.
+- **Simulate says how long a run will take on a PC too, and counts the cores.** The estimate was the phone's alone, and
+  it took the last run's speed without asking how many cores that run had. The tab's title shows how far a run has got,
+  and the page says you can close the tab: the games go on.
+- **The Android app builds with the Gradle that comes with it** (`android/gradlew`), and GitHub builds it on every change
+  to it.
 - **The Android app's games go on when you leave it, on 3 cores.** They were played on one core, in the app's own process,
   which Android freezes when you switch apps and closes when it wants the memory. Now 3 processes of their own play them, and a
   notification says they're going. A 40,000-game run was 2 hours and 45 minutes of somebody keeping the app open. If Android

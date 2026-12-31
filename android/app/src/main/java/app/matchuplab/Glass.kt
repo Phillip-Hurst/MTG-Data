@@ -60,6 +60,12 @@ object Glass {
 
     fun say(text: String) = on { it.say(text) }
 
+    /** core/progress.py, through window.py: done of total, and what it's doing. */
+    fun progress(done: Int, total: Int, what: String) = on { it.progress(done, total, what) }
+
+    /** The page, for somebody to answer melee.gg's check for people (true), or the progress over it again (false). */
+    fun reveal(page: Boolean) = on { it.reveal(page) }
+
     /** The scraper opens and closes it a few times in one update, so it goes a little after it's told to. */
     fun close() { main.postDelayed(shut, 6000) }
 

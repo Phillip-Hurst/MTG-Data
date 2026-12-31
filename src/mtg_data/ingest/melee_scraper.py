@@ -32,6 +32,7 @@ from playwright.sync_api import TimeoutError as PWTimeout
 from playwright.sync_api import sync_playwright
 
 from mtg_data.core import events as event_index
+from mtg_data.core import progress
 from mtg_data.core.paths import ROOT_DIR, resolve_data_dir, resolve_output_dir
 from mtg_data.core.stats import settle_decks
 from mtg_data.ingest.browser import launch as launch_browser
@@ -843,7 +844,8 @@ def main():
             browser.close()
             return
 
-        for tid in args.ids:
+        for n, tid in enumerate(args.ids):
+            progress.tell(n, len(args.ids), "Reading events", page)
             # One failed tournament must never abort the whole run. Catch
             # everything (including BaseException-derived errors like
             # CancelledError), log it, try to recover the page, and move on.
@@ -875,6 +877,7 @@ def main():
                         break
                 continue
 
+        progress.tell(len(args.ids), len(args.ids), "Reading events", page)
         try:
             browser.close()
         except BaseException:

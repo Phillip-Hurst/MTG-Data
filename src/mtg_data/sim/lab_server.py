@@ -241,7 +241,7 @@ class Lab:
         state = fd.state(
             deck, variants, opps, policy, turns, policies=styles, realistic=req.get("realistic", True) is not False
         )
-        run = dict(status="running", done=0, total=len(variants) * len(opps) * games, resumed=None,
+        run = dict(status="running", done=0, total=len(variants) * len(opps) * games, resumed=None, workers=workers,
                    started=time.time(), finished=None, error=None, state=state, results=None, kept=None, unkept=None,
                    stop=threading.Event(), id=int(time.time() * 1000))  # fmt: skip
         setup = dict(req, games=games, turns=turns, opponents=opps, styles=styles, policy=policy, deck_name=req.get("deck_name") or _deck_name(deck))
@@ -299,7 +299,7 @@ class Lab:
             return dict(status="idle")
         took = round((r["finished"] or time.time()) - r["started"], 1)
         out = dict(status=r["status"], done=r["done"], total=r["total"], resumed=r["resumed"] or 0,
-                   elapsed=took, error=r["error"], id=r["id"])  # fmt: skip
+                   elapsed=took, error=r["error"], id=r["id"], workers=r.get("workers", 1))  # fmt: skip
         if r["status"] in ("done", "stopped") and r["results"] is not None:
             out["results"] = dict(r["results"], run=r["kept"], unkept=r["unkept"], replays=True)
         return out

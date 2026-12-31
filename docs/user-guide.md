@@ -117,7 +117,7 @@ Press **Update data** in Matchup Lab. It brings every format you track up to dat
 
 | On the sheet | What it tells you |
 |---|---|
-| The run | Each step, where it reads, how long it took last time and about how long is left. You can close the page: the update carries on. "Stop after this step" keeps what's been read. |
+| The run | Each step, where it reads, how long it took last time and about how long is left. A step that reads hundreds of pages, the decklists or the events on melee.gg, shows its percentage and count, and the time left comes from how fast it's going. You can close the page: the update carries on. "Stop after this step" keeps what's been read. |
 | On file, day by day | The lists on file for each of the last eight weeks' days, MTGO and paper apart. A dot is a day with nothing. The shaded part is before this era started. |
 | Update, Pause, Remove | One format at a time. A paused format keeps its pages and is left out of updates. Removing one leaves its files on your computer. |
 | Add a format | Makes its folders and fills it from nothing. It opens once the first lists are in, about 10 minutes, and the rest can take another half hour. mtgo.com turns a lot of pages away, so expect to update it again an hour later. |
@@ -222,7 +222,7 @@ The **Simulate** page plays your 60 against real lists from your data, and shows
 | Your list | Paste or open a Moxfield, MTGO or Arena export. It checks the list is legal. It plays game 1, so the sideboard sits out. |
 | Matchups | The top of the field by share, or tick the decks you want. Set your playstyle for one matchup here if it's different there. |
 | Variants | Each one swaps cards into the same places in the library, so every version sees the same shuffles. `+ swap` puts 2 changes in one variant. |
-| Run | More games make a smaller margin: about 3 points either way on a matchup at 1,000. With one swap against 10 decks that took 6 minutes on 4 cores. You can close the tab and come back. |
+| Run | More games make a smaller margin: about 3 points either way on a matchup at 1,000. With one swap against 10 decks that took 6 minutes on 4 cores. Before you press it, the page says how many games that is and about how long they'll take, from the last run's pace on each core. You can close the tab and come back. Stop stops every core before its next game. |
 | How you play | Position is who's the beatdown: Aggro, Midrange or Control. Pacing is Tapout (spend it all every turn), Cautious (keep an answer up) or Adaptive (choose each turn). |
 
 ### Read the results

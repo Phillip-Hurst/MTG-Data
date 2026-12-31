@@ -40,12 +40,13 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
 
 
 from mtg_data.classify import classifier, refs_store
-from mtg_data.core import cardnames, store
+from mtg_data.core import cardnames, progress, store
 from mtg_data.core import era as _era
-from mtg_data.core.paths import PHONE, default_data_dir, default_output_dir
+from mtg_data.core.paths import default_data_dir, default_output_dir
 from mtg_data.core.stats import normalize as _alias
 from mtg_data.core.stats import only_colours
 from mtg_data.ingest import build_card_pool
+from mtg_data.ingest.browser import launch as launch_browser
 from mtg_data.quality import validate_events as ve
 
 # Data is read from MTG_DATA_DIR (defaults to the checkout root, the flat
@@ -153,6 +154,22 @@ def collect_deck_urls():
     return url_map
 
 
+RETRY_DAYS = 14  # a list that failed before 2026-12-31 is asked for once more after this long
+
+
+def retry(entry, today=None):
+    """Is a cached list worth asking for again? Only one that failed before 2026-12-31, and long enough ago. Until then
+    a list melee.gg turned away, as it does a browser it takes for a robot, was put down as private for good. Since then
+    a list it says isn't there is marked gone, and one it didn't answer for isn't put down at all."""
+    if not entry.get("failed") or entry.get("gone"):
+        return False
+    try:
+        age = ((today or date.today()) - date.fromisoformat(entry.get("scraped_at") or "")).days
+    except ValueError:
+        return True
+    return age >= RETRY_DAYS
+
+
 def prioritize_urls(url_map, cache, max_per_arch):
     """
     From url_map, pick URLs not yet in cache, capped at max_per_arch per archetype.
@@ -172,7 +189,7 @@ def prioritize_urls(url_map, cache, max_per_arch):
     # Group uncached URLs by archetype (most-played arch first)
     arch_uncached = {}
     for url, info in url_map.items():
-        if url in cache:
+        if url in cache and not retry(cache[url]):
             continue
         arch = info["archetype"]
         arch_uncached.setdefault(arch, []).append((url, info))
@@ -194,7 +211,18 @@ def prioritize_urls(url_map, cache, max_per_arch):
     return to_scrape
 
 
-# ─── Playwright scraper ────────────────────────────────────────────────────────
+# ─── Reading decklists ─────────────────────────────────────────────────────────
+# One melee.gg page is opened, and every list is asked for from inside it, a few at a time, as the page's own scripts
+# would ask for anything. That's the browser melee.gg lets in, with its cookies, without loading a page and its pictures
+# for every list. Until 2026-12-31 a PC loaded each list's page in turn and the phone asked for one at a time: a new
+# format's few hundred lists took most of an hour on a phone, with its window on the first list the whole time.
+
+AT_ONCE = 4  # lists asked for at once. A browser opening one page asks for more than this
+BATCH = 16  # lists a turn: the progress line, the cache saved, and a look at how melee.gg is answering
+GAP = 150  # milliseconds each of those waits between its lists: melee.gg is somebody else's server
+EACH = 12000  # milliseconds a list gets before it's given up on, which keeps a turn inside window.py's minute
+PATIENCE = (10, 30, 90)  # seconds to wait after a turn melee.gg mostly didn't answer, before it's left for next time
+GONE = {404, 410}  # a list melee.gg says isn't there: private or deleted, and not asked for again
 
 # Verified against melee.gg DOM 2026-06-13:
 #   .decklist-category        -- one per card type section (Creature, Sorcery, ..., Sideboard)
@@ -219,41 +247,41 @@ _PARSE_JS = r"""page => {
     return { mainboard: main, sideboard: side };
 }"""
 
+# Each answer: {cards}, {status} for a page melee.gg wouldn't give, or {error} when nothing came back in time.
+_READ_JS = r"""async ({ urls, atOnce, gap, each }) => {
+    const parse = (""" + _PARSE_JS + r""");
+    const out = new Array(urls.length).fill(null), pause = ms => new Promise(r => setTimeout(r, ms));
+    let next = 0;
+    async function one(url) {
+        const quit = new AbortController(), timer = setTimeout(() => quit.abort(), each);
+        try {
+            const got = await fetch(url, { signal: quit.signal, credentials: "same-origin" });
+            if (!got.ok) return { status: got.status };
+            return { cards: parse(new DOMParser().parseFromString(await got.text(), "text/html")) };
+        } catch (e) {
+            return { error: String(e && e.name === "AbortError" ? "no answer" : e && e.message || e) };
+        } finally { clearTimeout(timer); }
+    }
+    async function asker() {
+        while (next < urls.length) { const i = next++; out[i] = await one(urls[i]); await pause(gap); }
+    }
+    await Promise.all(Array.from({ length: Math.min(atOnce, urls.length) }, asker));
+    return out;
+}"""
 
-def scrape_decklist(page, url):
-    """
-    Load a melee.gg decklist page and extract card counts.
-    Returns {mainboard: dict, sideboard: dict} or None on failure.
-    """
+
+def read_decklists(page, urls, at_once=AT_ONCE):
+    """[answer] for urls, in order, from a melee.gg page that's open: {cards}, {status} or {error}. All of them {error}
+    when the page itself didn't answer in time."""
+    # The page went, or took too long: nothing from this turn is known. window.py's Closed, for a window somebody shut,
+    # isn't an Exception, and goes on up: there's nothing to try again.
     try:
-        page.goto(url, wait_until="domcontentloaded", timeout=30000)
-    except PWTimeout:
-        print("      Timeout loading page")
-        return None
-
-    try:
-        page.wait_for_selector(".decklist-record", timeout=15000, state="attached")
-    except PWTimeout:
-        # Page loaded but no card records — deck may be private or deleted
-        print("      No .decklist-record found — deck may be private/deleted")
-        return None
-
-    return _whole(page.evaluate(f"() => ({_PARSE_JS})(document)"))
-
-
-def ask_for_decklist(page, url):
-    """The same from a melee.gg page that's open already, without going anywhere: the Android app has one window, on
-    somebody's screen, and hundreds of pages to read when a format is new."""
-    ask = f"""async url => {{
-        const got = await fetch(url);
-        return got.ok ? ({_PARSE_JS})(new DOMParser().parseFromString(await got.text(), "text/html")) : null;
-    }}"""
-    time.sleep(0.3)
-    got = page.evaluate(ask, url)
-    if got is None:
-        print("      melee.gg didn't give that one: it may be private or deleted")
-        return None
-    return _whole(got)
+        got = page.evaluate(_READ_JS, dict(urls=list(urls), atOnce=at_once, gap=GAP, each=EACH))
+    except Exception as e:
+        return [{"error": f"{type(e).__name__}: {e}"} for _ in urls]
+    if isinstance(got, list) and len(got) == len(urls):
+        return got
+    return [{"error": "an answer that wasn't a list"} for _ in urls]
 
 
 def _whole(got):
@@ -261,79 +289,112 @@ def _whole(got):
     cards = cardnames.deck(got)
     main_total = sum(cards["mainboard"].values()) if cards["mainboard"] else 0
     if main_total < 50:
-        print(f"      Only {main_total} mainboard cards — skipping (too short to be legal)")
         return None
-
     return cards
 
 
-def scrape_new_urls(to_scrape, cache):
+def _open(page, urls):
+    """Put the page on melee.gg: the first list that opens. True when one did."""
+    for url in list(urls)[:3]:
+        try:
+            got = page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        except Exception as e:  # Playwright's timeouts and window.py's aren't the same class
+            print(f"  melee.gg didn't open {url[-36:]}: {type(e).__name__}")
+            continue
+        status = getattr(got, "status", 200) if got is not None else 200
+        if status < 400:
+            return True
+        print(f"  melee.gg answered {status} for {url[-36:]}")
+    return False
+
+
+def scrape_new_urls(to_scrape, cache, page=None):
     """
-    Scrape the given {url: info} dict using Playwright.
-    Updates cache in place. Saves a checkpoint every 20 decks.
-    Returns count of successfully scraped decks.
+    Read the lists in to_scrape ({url: info}) into cache. Returns (read, private, unread): unread are left for the
+    next update, because melee.gg stopped answering. A list melee.gg says it hasn't got is noted as failed and not
+    asked for again; one it didn't answer for is noted nowhere, so it's asked for next time.
     """
     if not to_scrape:
-        print("Nothing new to scrape.")
-        return 0
+        print("Nothing new to read.")
+        return 0, 0, 0
+    if page is None:
+        return _with_a_browser(to_scrape, cache)
 
+    queue, total = list(to_scrape), len(to_scrape)
+    read = private = 0
+    at_once, troubled, missed = AT_ONCE, 0, Counter()
+    print(f"\nReading {total} decklists from melee.gg, {AT_ONCE} at a time...")
+    progress.tell(0, total, "Reading decklists", page)
+    if not _open(page, queue):
+        print("melee.gg wouldn't open a decklist page. They're left for the next update.")
+        return 0, 0, total
+    i = 0
+    while i < len(queue):
+        turn = queue[i : i + BATCH]
+        unanswered = []
+        for url, got in zip(turn, read_decklists(page, turn, at_once), strict=True):
+            got, info = got or {}, to_scrape[url]
+            if got.get("cards") is None and got.get("status") not in GONE:
+                unanswered.append((url, got.get("status") or got.get("error") or "nothing"))
+                continue
+            # a page that came and holds no full list is a private or deleted one, as much as a 404 is
+            cards = _whole(got["cards"]) if got.get("cards") else None
+            kept = cards or {"mainboard": {}, "sideboard": {}}
+            cache[url] = dict(archetype=info["archetype"], player=info["player"], tournament=info["tournament"],
+                              mainboard=kept["mainboard"], sideboard=kept["sideboard"],
+                              scraped_at=date.today().isoformat(), failed=cards is None)  # fmt: skip
+            if cards is None:
+                cache[url]["gone"] = True  # melee.gg said so: never asked for again
+            read, private = read + bool(cards), private + (cards is None)
+        if len(unanswered) * 2 > len(turn):  # mostly not answering: a rate limit, or a check for people
+            troubled += 1
+            left = total - read - private
+            if troubled > len(PATIENCE):
+                why = Counter(str(w) for _u, w in unanswered).most_common(1)[0][0]
+                print(f"  melee.gg stopped answering ({why}). {left} lists are left for the next update.")
+                save_cache(cache)
+                return read, private, left
+            print(f"  melee.gg answered {len(turn) - len(unanswered)} of {len(turn)}: one at a time from here, in "
+                  f"{PATIENCE[troubled - 1]} s")  # fmt: skip
+            at_once = 1
+            time.sleep(PATIENCE[troubled - 1])
+            queue[i : i + len(turn)] = [u for u, _w in unanswered]  # what did come is kept: the rest, again
+            continue
+        troubled = 0
+        for url, _why in unanswered:  # a few that didn't come get one more go, at the end
+            missed[url] += 1
+            if missed[url] < 2:
+                queue.append(url)
+        i += len(turn)
+        save_cache(cache)
+        progress.tell(read + private, total, "Reading decklists", page)
+    left = total - read - private
+    tail = f", {left} not answered: next time" if left else ""
+    print(f"Read {read} decklists. {private} private or deleted{tail}.")
+    return read, private, left
+
+
+def _with_a_browser(to_scrape, cache):
+    """scrape_new_urls in a browser of its own: Playwright's on a PC, the app's window on a phone (window.py)."""
     # Lazy import so --rebuild-only and --help work without Playwright installed.
-    global sync_playwright, PWTimeout
     try:
-        from playwright.sync_api import TimeoutError as PWTimeout
         from playwright.sync_api import sync_playwright
     except ImportError:
-        sys.exit("Playwright is required to scrape melee.gg. Install it with:\n"
+        sys.exit("Playwright is required to read melee.gg. Install it with:\n"
                  "    pip install playwright\n"
                  "    playwright install chromium\n"
                  "Or run setup_workspace.py, which offers to install it for you.")
-
-    print(f"\nScraping {len(to_scrape)} new deck URLs from melee.gg...")
-    UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-          "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
-
-    succeeded = failed = 0
+    # The same browser the events are read with (melee_scraper.py): a window you can see, as melee.gg turns away one
+    # nobody can (ingest/browser.py), going by its own name. On a phone, the app's own window.
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(headless=True)
-        ctx = browser.new_context() if PHONE else browser.new_context(user_agent=UA)
+        browser = launch_browser(pw, headless=False)
+        ctx = browser.new_context()
         page = ctx.new_page()
-        if PHONE:  # its browser goes by its own name, and stays on one page
-            page.goto(next(iter(to_scrape)), wait_until="domcontentloaded", timeout=30000)
-        else:
-            page.add_init_script(
-                "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
-            )
-
-        for i, (url, info) in enumerate(to_scrape.items(), 1):
-            arch = info["archetype"]
-            print(f"  [{i}/{len(to_scrape)}] {arch:35s} | {info['player'][:20]}")
-            cards = (ask_for_decklist if PHONE else scrape_decklist)(page, url)
-
-            cache[url] = {
-                "archetype":   arch,
-                "player":      info["player"],
-                "tournament":  info["tournament"],
-                "mainboard":   cards["mainboard"] if cards else {},
-                "sideboard":   cards["sideboard"] if cards else {},
-                "scraped_at":  date.today().isoformat(),
-                "failed":      cards is None,
-            }
-
-            if cards:
-                succeeded += 1
-            else:
-                failed += 1
-
-            # Checkpoint so a crash doesn't lose everything
-            if i % 20 == 0:
-                save_cache(cache)
-                print(f"  [checkpoint {i}] Cache saved")
-
-        ctx.close()
-        browser.close()
-
-    print(f"Scraping complete: {succeeded} succeeded, {failed} failed/skipped")
-    return succeeded
+        try:
+            return scrape_new_urls(to_scrape, cache, page)
+        finally:
+            ctx.close()
+            browser.close()
 
 
 # ─── Ref building ─────────────────────────────────────────────────────────────
@@ -701,10 +762,11 @@ def main():
         return
 
     # ── 4. Scrape new URLs ────────────────────────────────────────────────────
+    unread = 0
     if not args.rebuild_only:
         to_scrape = prioritize_urls(url_map, cache, args.max_per_arch)
         if to_scrape:
-            scrape_new_urls(to_scrape, cache)
+            _read, _private, unread = scrape_new_urls(to_scrape, cache)
             save_cache(cache)
             print(f"Cache saved: {len(cache)} total entries")
         else:
@@ -722,7 +784,7 @@ def main():
 
     if not refs:
         print("No refs built — run without --rebuild-only or check cache.")
-        return
+        return 2 if unread else 0
 
     # ── 6. Merge this run's refs into the file ────────────────────────────────
     save_refs(refs, replace=args.replace_refs)
@@ -741,7 +803,8 @@ def main():
         mislabels = detect_mislabels(cache, merged)
         print(f"  {len(mislabels)} potential mislabel(s) found")
         write_mislabel_report(mislabels, run_date_str)
+    return 2 if unread else 0  # it ran, and some lists are still to come: refresh calls that "look", and goes on
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

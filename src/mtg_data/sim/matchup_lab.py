@@ -30,6 +30,7 @@ import glob
 import gzip
 import hashlib
 import json
+import multiprocessing as mp
 import os
 import random
 import re
@@ -305,17 +306,21 @@ def using(db, scripts, types=None):
         yield
 
 
-def _load(state):
+def _load(state, halt=None):
+    """A worker's start: the run's cards and lists. halt, an Event shared with the run, is set when Stop is pressed."""
     engine.set_db(state["db"])
     engine.set_forge(state["forge"], state.get("types"))
     _W.clear()
     _W.update(state)
+    _W["halt"] = halt
 
 
 def _job(job, halt=None):
     """Play one chunk: (variant, opponent, first seed, games) -> (job, rows). The seeds are deck-sim's. halt() is
     asked before each game, and a chunk it stops is None: a chunk is saved whole or not at all."""
     vname, opp, start, n = job
+    if halt is None and _W.get("halt") is not None:  # a PC's worker: the run's Stop, shared between processes
+        halt = _W["halt"].is_set
     us = {"cards": _W["variants"][vname], "commander": _W["cmd"], "ident": _W["ident"]}
     lists = _W["pools"][opp]["lists"]
     rows = []
@@ -444,18 +449,30 @@ def run(state, games, workers=None, on_progress=None, stop=None, checkpoints=CHE
             with _ENGINE:  # let go between chunks, for a list checked or a game replayed meanwhile
                 if _W.get("variants") is not state["variants"] or engine.LOADED[0] is not state["db"]:
                     _load(state)
-                got = _job(job)
+                got = _job(job, halt=None if stop is None else stop.is_set)
+            if got is None:  # Stop, partway through a chunk
+                break
             finished(*got)
     elif todo:
-        ex = cf.ProcessPoolExecutor(max_workers=workers, initializer=_load, initargs=(state,))
+        # Stop reaches every worker before its next game. Until 2026-12-31 they each played out the chunk they were on,
+        # up to CHUNK games, after the run had said it was stopped, and what they played was thrown away.
+        ctx = mp.get_context("spawn")  # as on Windows, everywhere: the server's threads make fork() unsafe on Linux
+        halt = ctx.Event()
+        ex = cf.ProcessPoolExecutor(max_workers=workers, mp_context=ctx, initializer=_load, initargs=(state, halt))
+        pending = {ex.submit(_job, j) for j in todo}
         try:
-            futs = [ex.submit(_job, j) for j in todo]
-            for f in cf.as_completed(futs):
-                finished(*f.result())
-                if stop is not None and stop.is_set():
-                    break
+            while pending and not (stop is not None and stop.is_set()):
+                over, pending = cf.wait(pending, timeout=0.5, return_when=cf.FIRST_COMPLETED)
+                for f in over:
+                    got = f.result()
+                    if got is not None:
+                        finished(*got)
         finally:
-            ex.shutdown(wait=stop is None or not stop.is_set(), cancel_futures=True)
+            halt.set()  # done, stopped or broken: nobody starts another game
+            ex.shutdown(wait=True, cancel_futures=True)
+        for f in pending:  # a chunk that ended as Stop was pressed is kept like any other
+            if f.done() and not f.cancelled() and f.exception() is None and f.result() is not None:
+                finished(*f.result())
     complete = all(j in rows for j in jobs)
     results, outcomes = {}, {}
     for v in state["order"]:

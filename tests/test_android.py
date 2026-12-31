@@ -350,6 +350,7 @@ class Glass:
     def __init__(self, site):
         from test_pages import _playwright
 
+        self.revealed, self.told = [], []
         node, playwright = _playwright()
         script = os.path.join(ANDROID, "app", "src", "main", "assets", "page.js")
         argv = [node or "node", os.path.join(os.path.dirname(__file__), "glass.js"), playwright, script, str(site)]
@@ -374,6 +375,9 @@ class Glass:
     state = lambda self: self._ask("state")  # noqa: E731
     say = lambda self, text: None  # noqa: E731
     close = lambda self: None  # noqa: E731
+    reveal = lambda self, on: self.revealed.append(on)  # noqa: E731
+    progress = lambda self, done, total, what: self.told.append((done, total, what))  # noqa: E731
+    revealed, told = [], []  # what the window was asked to show: every Glass has its own, see __init__
 
 
 EVENT = """<title>Placeholder Open | Melee</title><body>12/20/2026 10:00 AM | 60 Enrolled Players
@@ -440,11 +444,17 @@ def test_the_pcs_scraper_reads_melee_through_the_phones_window(tmp_path, monkeyp
         importlib.import_module("mtg_data.ingest.melee_scraper").main()
         from mtg_data.classify import build_refs_from_melee as lists
 
-        page = window.Page()  # still on the event, and it stays there
-        got = lists.ask_for_decklist(page, "https://melee.gg/Decklist/View/id-A0")
-        assert got["mainboard"] == {"Island": 60} and got["sideboard"] == {"Negate": 15}
-        assert lists.ask_for_decklist(page, "https://melee.gg/Decklist/View/gone") is None
-        assert page.title().startswith("Placeholder Open")
+        page, cache = window.Page(), {}
+        asked = {f"https://melee.gg/Decklist/View/{d}": dict(archetype="Red Deck", player=d, tournament="7")
+                 for d in ("id-A0", "gone", "id-A0?again")}  # fmt: skip
+        monkeypatch.setattr(lists, "save_cache", lambda cache: None)
+        assert lists.scrape_new_urls(asked, cache, page) == (2, 1, 0), "in a real browser, from inside the page"
+        got = cache["https://melee.gg/Decklist/View/id-A0"]
+        assert (got["mainboard"], got["sideboard"]) == ({"Island": 60}, {"Negate": 15})
+        assert cache["https://melee.gg/Decklist/View/gone"]["gone"]
+        assert glass.told == [(0, 1, "Reading events"), (1, 1, "Reading events"), (0, 3, "Reading decklists"),
+                              (3, 3, "Reading decklists")], "the window's bar: events, then decklists"
+        assert glass.revealed == [], "the page stays behind the bar: nobody needed to answer it"
     finally:
         glass.program.kill()
         for name in ("playwright", "playwright.sync_api", "mtg_data.ingest.melee_scraper"):

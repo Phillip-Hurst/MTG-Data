@@ -40,9 +40,12 @@ const Lab = (() => {
   const progress = run => {
     const all = run.steps.filter(x => !x.maybe), over = all.filter(x => !["waiting", "running"].includes(x.state)), now = all.find(x => x.state === "running");
     const timed = all.every(x => x.usual), w = x => (timed ? x.usual : 1), tot = all.reduce((a, x) => a + w(x), 0) || 1;  // by the clock when every step's been timed before, else by the step
-    const spent = now && timed ? Math.min(0.9, (Date.now() - new Date(now.started)) / 1000 / w(now)) * w(now) : 0;
-    return { of: all.length, n: Math.min(all.length, over.length + 1), done: over.length, part: Math.min(1, (over.reduce((a, x) => a + w(x), 0) + spent) / tot), now };
+    // how far into the step that's going: what it says it's done (core/progress.py), else the clock against last time
+    const inside = !now ? 0 : now.of ? Math.min(1, now.done / now.of) : timed ? Math.min(0.9, (Date.now() - new Date(now.started)) / 1000 / w(now)) : 0;
+    return { of: all.length, n: Math.min(all.length, over.length + 1), done: over.length, part: Math.min(1, (over.reduce((a, x) => a + w(x), 0) + inside * (now ? w(now) : 0)) / tot), now };
   };
+  // "37%", for the step that's going, when it says how far it's got
+  const stepPart = x => (x && x.of ? `${Math.floor((100 * x.done) / x.of)}%` : "");
 
   // ---------------------------------------------------------------------------------------- asking
   async function look() {
@@ -107,7 +110,7 @@ const Lab = (() => {
     if (running()) {
       const p = progress(run), who = run.here ? "" : ` on ${run.host}`;
       return keep(box, h("button", { ...toggle, class: "going" }, ring(p.part),
-        h("span", { class: "doing" }, h("b", {}, p.now ? `Updating ${p.now.format}` : "Starting the update"), h("span", {}, !p.of ? PHONE ? "Starting" : "Reading the list of formats" : PHONE ? `Step ${p.n} of ${p.of}` : `Step ${p.n} of ${p.of}${run.left ? `, about ${long(run.left)} left` : ""}${who}`))));
+        h("span", { class: "doing" }, h("b", {}, p.now ? `Updating ${p.now.format}` : "Starting the update"), h("span", {}, !p.of ? PHONE ? "Starting" : "Reading the list of formats" : `Step ${p.n} of ${p.of}${stepPart(p.now) ? ` · ${stepPart(p.now)}` : ""}${PHONE ? "" : `${run.left ? `, about ${long(run.left)} left` : ""}${who}`}`))));
     }
     const text = !f ? "No data yet" : f.new ? `${f.name} is empty` : f.hours === null ? "Never updated" : PHONE ? when(f.ran).replace(/^./, c => c.toUpperCase()) : `Updated ${when(f.ran)}`;
     keep(box, h("button", { ...toggle, class: "state" }, PHONE ? icon(ICONS.again) : h("i", { class: `dot ${health(f)}` }), h("span", {}, text)),
@@ -248,7 +251,13 @@ const Lab = (() => {
     const took = x.state === "running" ? long((Date.now() - new Date(x.started)) / 1000) : x.took ? long(x.took) : x.state === "waiting" && x.usual && !x.maybe ? `about ${long(x.usual)}` : x.maybe ? "if needed" : "";
     const word = { ok: "Done", look: "Worked, with something missing", failed: "Failed", skipped: "Skipped", running: "Going now", waiting: "Waiting" }[x.state];
     return h("li", { class: x.state }, h("span", { class: "mark", title: word, role: "img", "aria-label": word }, mark), h("span", { class: "what" }, x.what, x.where ? h("span", { class: "from" }, x.where) : null,
-      x.state === "running" && run.says ? h("span", { class: "says" }, run.says) : ["failed", "skipped", "look"].includes(x.state) && x.text ? h("span", { class: "says" }, x.text) : null), h("span", { class: "took" }, took));
+      x.state === "running" && x.of ? stepMeter(x) : x.state === "running" && run.says ? h("span", { class: "says" }, run.says) : ["failed", "skipped", "look"].includes(x.state) && x.text ? h("span", { class: "says" }, x.text) : null), h("span", { class: "took" }, took));
+  }
+  // A step that says how far it's got: what it's doing, a bar, and the count
+  function stepMeter(x) {
+    const pct = Math.floor((100 * x.done) / x.of);
+    return h("span", { class: "says meter" }, h("span", {}, `${x.doing} · ${pct}%`, h("small", {}, ` ${N(x.done)} of ${N(x.of)}`)),
+      h("span", { class: "track", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": pct, "aria-label": x.doing }, h("i", { style: { width: `${pct}%` } })));
   }
 
   // ---------------------------------------------------------------------------------------- one format, day by day

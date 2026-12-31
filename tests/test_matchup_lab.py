@@ -111,6 +111,27 @@ def test_a_stop_keeps_what_was_played_and_variants_stay_even(small):
     assert rest["complete"] and (rest["resumed"], rest["games_played"]) == (10, 50)
 
 
+def test_stop_reaches_a_pcs_worker_processes_before_their_next_game(small, monkeypatch):
+    """Until 2026-12-31 each one played out its chunk after Stop, and the games were thrown away: up to 200 a core."""
+    import multiprocessing
+    import time
+
+    fd, deck, ck = small
+    monkeypatch.setattr(lab, "CHUNK", 1200)  # about 13 s a chunk here
+    state = fd.state(deck, fd.variants(deck), ["Bears", "Burn"])
+    stop, t0 = threading.Event(), time.time()
+    threading.Timer(2.5, stop.set).start()  # both workers are well into their chunks by then
+    out = lab.run(state, 1200, workers=2, stop=stop, checkpoints=ck)
+    assert time.time() - t0 < 8, "back within a game of Stop, not a chunk"
+    assert not out["complete"] and out["games_played"] == 0, "a chunk is kept whole or not at all"
+    assert multiprocessing.active_children() == [], "no worker is left playing"
+    stop.clear()
+    threading.Timer(0.5, stop.set).start()
+    t0 = time.time()
+    out = lab.run(state, 1200, workers=1, stop=stop, checkpoints=ck)
+    assert time.time() - t0 < 3 and out["games_played"] == 0, "on one core too"
+
+
 def test_another_engine_version_doesnt_reuse_games(small, monkeypatch):
     fd, deck, ck = small
     state = fd.state(deck, fd.variants(deck), ["Bears"])
@@ -171,10 +192,12 @@ def test_the_report_compares_variants_game_for_game(small, tmp_path):
     state = fd.state(deck, fd.variants(deck, ["Fatal Push -> Tarfire"]), ["Bears", "Burn"])
     out = lab.run(state, 10, workers=1, checkpoints=ck)
     mpath, jpath = lab.write_report(fd, state, "Izzet test", 10, out, str(tmp_path / "out"))
-    text = open(mpath, encoding="utf-8").read()
+    with open(mpath, encoding="utf-8") as fh:
+        text = fh.read()
     assert os.path.basename(mpath) == f"[C] matchup-lab izzet-test {lab.datetime.date.today().isoformat()}.md"
     assert "## Tarfire for Fatal Push" in text and "Win vs as is" in text and "Card coverage" in text
-    payload = json.load(open(jpath, encoding="utf-8"))
+    with open(jpath, encoding="utf-8") as fh:
+        payload = json.load(fh)
     assert payload["complete"] and set(payload["field"]) == {"as is", "Tarfire for Fatal Push"}
 
 
@@ -247,6 +270,7 @@ def test_the_web_page_runs_a_matchup_and_replays_a_game_over_http(small, monkeyp
         assert rp["events"][-1]["kind"] == "end" or rp["events"][-1]["text"]
     finally:
         srv.shutdown()
+        srv.server_close()
 
 
 def test_a_list_checked_while_a_format_loads_doesnt_break_either(small):
@@ -413,7 +437,9 @@ def test_stop_ends_every_worker_and_run_again_goes_on(small, games):
                   away=games)  # fmt: skip
     assert not out["complete"] and 0 < out["games_played"] < 100
     assert not games.alive(), "nobody plays on after a stop"
-    assert [p.wait(timeout=30) for p in games.procs] == [0, 0, 0]
+    for p in games.procs:
+        p.communicate(timeout=30)
+    assert [p.returncode for p in games.procs] == [0, 0, 0]
     games.procs.clear()
     rest = lab.run(state, 100, workers=3, checkpoints=ck, away=games)
     assert rest["complete"] and rest["resumed"] + rest["games_played"] == 100
@@ -428,7 +454,7 @@ def test_workers_that_never_start_and_games_that_break_are_said(small, games, mo
     with pytest.raises(lab.LabError, match="the games broke: RuntimeError: the engine fell over"):
         lab.run(state, 10, workers=2, checkpoints=ck, away=games)
     for p in games.procs:  # the second can start after the first has broken, and break in the next run
-        p.wait(timeout=30)
+        p.communicate(timeout=30)
     monkeypatch.setattr(lab, "AWAY_SLOW", 0.3)
     nobody = lab.Away(games.base, lambda ask, workers: None)
     with pytest.raises(lab.LabError, match="never started"):

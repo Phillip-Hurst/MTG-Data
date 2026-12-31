@@ -12,3 +12,6 @@
 
 # cmd.exe is happiest with CRLF in batch files, so setup.bat is the exception.
 *.bat text eol=crlf
+
+# The Android app's Gradle wrapper, and anything else built: never touched as text.
+*.jar binary

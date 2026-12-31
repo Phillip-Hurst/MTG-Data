@@ -231,13 +231,15 @@ function tickFrom(name) {
   renderOpps();
 }
 
-// How big the run is, before it starts: on a phone it can be minutes. The pace is the last run's.
+// How big the run is, before it starts. The pace is the last run's, a core at a time, so it holds when the cores change.
+// A phone plays on every process the app has for games: it has no Cores box.
 function sizeUp() {
-  const n = S.games * chosenOpps().length * (swapLines().length + 1), pace = keep.get(`lab-pace-${S.format}`, 0);
-  if (n && (!S.run || S.run.status !== "running")) setStatus(`${N(n)} games in all${pace ? `, about ${secs(n / pace)}` : ""}`);
+  const n = S.games * chosenOpps().length * (swapLines().length + 1), pace = keep.get(`lab-pace-core-${S.format}`, 0);
+  const cores = PHONE ? S.info.cores : S.workers;
+  if (n && (!S.run || S.run.status !== "running")) setStatus(`${N(n)} games in all${pace ? `, about ${secs(n / (pace * cores))}` : ""}`);
 }
 function save() {
-  if (PHONE) sizeUp();
+  sizeUp();
   api("/api/settings", {
     v: 4, phone: PHONE || undefined, format: S.format, games: S.games, policy: S.policy, realistic: S.realistic, turns: S.turns, top: S.top,
     workers: S.workers, styles: S.styles, variants: S.variants, deck: $("#deck-text").value, deck_name: S.deck.name, lists: S.lists, pool: S.poolName,
@@ -577,11 +579,12 @@ async function startRun() {
 }
 
 let pollTimer = null;
+const TITLE = document.title;
 async function pollRun(quiet = false) {
   clearTimeout(pollTimer);
   try { S.run = await api("/api/run"); } catch (e) { if (!quiet) setStatus("Lost the lab server: is its window still open?", true); return; }
   paintRun();
-  if (PHONE && quiet && S.run.status === "done") sizeUp();  // it was over before this page opened
+  if (quiet && S.run.status === "done") sizeUp();  // it was over before this page opened
   if (S.run.status === "running") pollTimer = setTimeout(pollRun, 700);
   else if (S.run.results && S.shown !== S.run.id) {  // a run that's over is put on screen once: after that a past one can take its place
     S.shown = S.run.id;
@@ -607,15 +610,16 @@ function paintRun() {
   $("#run").textContent = running ? "Running…" : "Run";
   const frac = r.total ? r.done / r.total : 0;
   $("#bar").style.width = `${(running || r.status === "done" || r.status === "stopped" ? frac : 0) * 100}%`;
-  if (r.status === "idle") { setStatus(""); if (PHONE) sizeUp(); return; }
+  document.title = running ? `${Math.floor(100 * frac)}% · ${TITLE}` : TITLE;  // a tab in the background says how far it's got
+  if (r.status === "idle") { setStatus(""); sizeUp(); return; }
   if (r.status === "error") { setStatus(r.error, true); return; }
   const played = r.done - (r.resumed || 0);
   const left = running && played > 0 ? (r.total - r.done) * r.elapsed / played : null;
   let t = `${N(r.done)} / ${N(r.total)} games · ${secs(r.elapsed)}`;
   if (left !== null && r.done < r.total) t += ` · about ${secs(left)} left`;
   if (r.resumed) t += ` · ${N(r.resumed)} reused from a saved run`;
-  if (PHONE && running) t += " · You can leave the app";
-  if (r.status === "done") { t = `Done: ${t}`; if (played > 0 && r.elapsed > 5) keep.set(`lab-pace-${r.results ? r.results.format : S.format}`, played / r.elapsed); }
+  if (running) t += PHONE ? " · You can leave the app" : " · You can close this tab";  // the games go on without it
+  if (r.status === "done") { t = `Done: ${t}`; if (played > 0 && r.elapsed > 5) keep.set(`lab-pace-core-${r.results ? r.results.format : S.format}`, played / r.elapsed / (r.workers || 1)); }
   if (r.status === "stopped") t = `Stopped: ${t}. Run again with the same settings to carry on.`;
   setStatus(t);
 }
