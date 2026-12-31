@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Matchup Lab</title>
+<style>
+  /* The colours are lab_ui/app.css's. */
+  :root { --bg: #0e1014; --panel: #161920; --line: #272c37; --text: #e7e9ef; --muted: #9aa2b4; --gold: #e3b553; --win: #3dbb7f; --loss: #e2605f; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; padding: 0 22px 28px; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, Roboto, sans-serif; display: flex; flex-direction: column; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 18px 0 0; }
+  p { margin: 0; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .front { flex: 1 0 auto; min-height: 76vh; display: flex; flex-direction: column; justify-content: center; padding: 28px 0; }
+  .front .what { margin: 10px 0 28px; font-size: 17px; }
+  .mark { width: 64px; height: 64px; }
+  button { font: inherit; font-weight: 600; min-height: 48px; padding: 0 16px; border-radius: 10px; border: 1px solid #3a4152; background: #1c2028; color: var(--text); }
+  button:disabled { opacity: .55; }
+  button:focus-visible, summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .go { display: grid; gap: 12px; }
+  .go button { min-height: 56px; font-size: 18px; }
+  .go .main { background: var(--gold); border-color: var(--gold); color: #17130a; }
+  #through { margin-top: 18px; min-height: 42px; }
+  #through.bad { color: var(--text); }
+  details { border-top: 1px solid var(--line); }
+  summary { padding: 14px 0; font-weight: 600; color: var(--muted); cursor: pointer; }
+  details[open] summary { color: var(--text); }
+  details > p { padding-bottom: 14px; }
+  section { border-top: 1px solid var(--line); padding: 14px 0; display: grid; gap: 10px; }
+  .head { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+  .head button { min-height: 44px; }
+  h2 { font-size: 16px; margin: 0; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+  ul:empty { display: none; }
+  li { display: grid; grid-template-columns: 22px 1fr; font-size: 15px; overflow-wrap: anywhere; }
+  li::before { content: ""; width: 9px; height: 9px; border-radius: 50%; margin-top: 7px; background: #4a5266; }
+  li.good::before { background: var(--win); }
+  li.bad::before { background: var(--loss); }
+  #share { width: 100%; }
+</style>
+
+<main class="front">
+  <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="7" fill="#1c2029"/> <path d="M7 25 L16 7 L19.5 14 L13 25 Z" fill="#e3b553"/> <path d="M25 25 L18 11 L14.5 18 L19 25 Z" fill="#7f8db0"/></svg>
+  <h1>Matchup Lab</h1>
+  <p class="what">What people are playing, how your deck does against it, and games to test your list with.</p>
+  <div class="go">
+    <button class="main" id="dive" disabled>Getting ready…</button>
+    <button id="how" disabled>How to use the app</button>
+  </div>
+  <p class="muted" id="through">The first time takes the longest.</p>
+</main>
+
+<details>
+  <summary>Help test the app</summary>
+  <p class="muted">The app can't fetch new results yet. These two checks tell us which sites answer your phone. Run both, then send what they say.</p>
+  <section>
+    <div class="head"><h2>Public sites</h2><button id="sites" disabled>Check</button></div>
+    <p class="muted">Reads the newest event from MTGO and mtgtop8, and the card lists.</p>
+    <ul id="sites-got"></ul>
+  </section>
+  <section>
+    <div class="head"><h2>melee.gg</h2><button id="melee" disabled>Check</button></div>
+    <p class="muted">Opens one event in a window and reads its first round. If it asks whether you're a person, answer it.</p>
+    <ul id="melee-got"></ul>
+  </section>
+  <button id="share" disabled>Send the results</button>
+</details>
+
+<script>
+"use strict";
+const $ = q => document.querySelector(q), EVENT = "477106", SITES = ["mtgo.com", "mtgtop8.com", "scryfall.com", "mtgjson.com"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const waiting = {}, report = {};
+let last = 0;
+const ask = (what, arg = "") => new Promise(done => { waiting[++last] = done; Phone.ask(last, what, String(arg)); });
+window.answer = (id, json) => { const done = waiting[id]; delete waiting[id]; if (done) done(JSON.parse(json)); };
+
+// One line of what was found. good: true, false, or null while it's going.
+function line(box, key, good, name, text) {
+  let li = box.querySelector(`[data-key="${key}"]`);
+  if (!li) { li = document.createElement("li"); li.dataset.key = key; box.append(li); }
+  li.className = good === null ? "" : good ? "good" : "bad";
+  const b = document.createElement("b"), span = document.createElement("span");
+  b.textContent = name; span.append(b, text ? ` ${text}` : ""); li.replaceChildren(span);
+  if (good !== null) { report[`${box.id}-${key}`] = `${good ? "OK" : "NO"}  ${name} ${text}`; $("#share").disabled = false; }
+}
+async function busy(button, work) { button.disabled = true; try { await work(); } finally { button.disabled = false; } }
+
+const day = d => `${+d.slice(8)} ${MONTHS[+d.slice(5, 7) - 1]}`;
+// Standard and Duel Commander, results to 27 December. Each with its own day when they differ.
+function through(formats) {
+  const all = Object.entries(formats), days = new Set(all.map(x => x[1]));
+  return days.size === 1 ? `${all.map(x => x[0]).join(" and ")}, results to ${day(all[0][1])}.` : `Results to ${all.map(([f, d]) => `${day(d)} for ${f}`).join(" and ")}.`;
+}
+async function start() {
+  const p = await ask("phone");
+  report.about = `${p.app}. ${p.model}, Android ${p.android}, ${p.cores} cores, ${(p.memory / 1000).toFixed(1)} GB memory, WebView ${p.browser}`;
+  const s = await ask("start"), dive = $("#dive"), note = $("#through");
+  dive.disabled = !s.ok; dive.textContent = s.ok ? "Dive in" : "It didn't start";
+  if (!s.ok) {
+    report.start = `NO  It didn't start. ${s.said}`;
+    note.className = "bad"; note.textContent = `${s.said} Close the app and open it again. If it says the same, send us this from Help test the app.`;
+    $("#share").disabled = false;
+    return;
+  }
+  report.start = `OK  Started. Matchup Lab ${s.version}: ${s.decks} ${s.format} decks read in ${s.read} s, ${s.peak} MB used.`;
+  note.textContent = through(s.formats);
+  for (const id of ["how", "sites", "melee"]) $(`#${id}`).disabled = false;
+}
+$("#dive").onclick = () => ask("open", "format.html");
+$("#how").onclick = () => ask("open", "guide.html?first");
+$("#sites").onclick = e => busy(e.target, async () => {
+  const box = $("#sites-got");
+  for (const name of SITES) line(box, name, null, name, "waiting");
+  for (const name of SITES) {
+    line(box, name, null, name, "reading");
+    const r = await ask("site", name);
+    line(box, name, r.ok, name, r.ok ? `${r.said}. ${r.took} s` : r.said);
+  }
+});
+$("#melee").onclick = e => busy(e.target, async () => {
+  const box = $("#melee-got"), had = await ask("on_file", EVENT);
+  box.replaceChildren();
+  const r = await ask("melee", EVENT), ev = r.event || {}, find = r.search || {};
+  if (!r.event) return line(box, "event", false, "Blocked, or not finished.", r.said);
+  if (ev.wrong) line(box, "event", false, "The event didn't read.", ev.wrong);
+  else {
+    const same = had.matches === null || had.matches === undefined ? "" : had.matches === ev.matches ? ", the same as the PC read" : `. The PC read ${had.matches}`;
+    line(box, "event", ev.matches > 0, "Round 1:", `${ev.matches} matches${same}, and ${ev.players} players in the standings.`);
+    line(box, "deck", ev.cards > 0, "A decklist:", ev.cards ? `${ev.cards} cards.` : ev.deck ? `melee.gg answered ${ev.deck}, with no cards on the page.` : "no link to one.");
+  }
+  line(box, "search", find.events > 0, "Finding events:", find.events ? `${find.events} on the first page.` : find.wrong || r.said || "it didn't get that far.");
+});
+$("#share").onclick = () => ask("share", ["Matchup Lab, " + report.about, ...Object.entries(report).filter(([k]) => k !== "about").map(x => x[1])].join("\n"));
+start();
+</script>
+</html>

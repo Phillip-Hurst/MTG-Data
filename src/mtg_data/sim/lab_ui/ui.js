@@ -27,6 +27,12 @@ function s(tag, attrs, ...kids) {
 }
 const fill = (el, ...kids) => { el.replaceChildren(); return addTo(el, kids); };
 
+// In the Android app (see phone.js), and what a sentence calls the thing the page is on.
+const PHONE = document.documentElement.classList.contains("phone"), DEVICE = PHONE ? "phone" : "PC";
+const WIDER = PHONE ? "Pick a wider one above." : "Pick a wider one above, or update your data.";
+// What the numbers under it are. On a phone that's half the screen, so it waits for a tap.
+const lead = (...kids) => (PHONE ? h("details", { class: "lead" }, h("summary", {}, "How to read this"), h("p", {}, kids)) : h("p", { class: "lead" }, kids));
+
 const N = n => Number(n).toLocaleString("en-US");
 const and = xs => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0] || "");
 const short = name => (name || "").split(" // ")[0];
@@ -92,7 +98,9 @@ function showTab(name) {
   for (const b of $$("[role=tab]")) {
     const on = b.dataset.tab === name;
     b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1;
+    if (on && PHONE) { b.scrollIntoView({ block: "nearest", inline: "center" }); scrollTo(0, 0); }
   }
+  document.body.dataset.at = name;  // which one is open, for phone.css
   for (const t of $$(".tab")) t.classList.toggle("on", t.id === `tab-${name}`);
 }
 

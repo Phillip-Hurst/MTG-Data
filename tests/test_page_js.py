@@ -20,7 +20,7 @@ pytestmark = pytest.mark.skipif(not NODE, reason="node isn't installed")
 
 STUB = """
 const el = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => "" : k === "children" || k === "childNodes" ? [] : el()), set: () => true, apply: () => el() });
-const document = { addEventListener() {}, querySelector: () => el(), querySelectorAll: () => [], createElement: () => el(), createElementNS: () => el() };
+const document = { documentElement: { classList: { contains: () => false } }, addEventListener() {}, querySelector: () => el(), querySelectorAll: () => [], createElement: () => el(), createElementNS: () => el() };
 const location = { search: "", hash: "" }, history = { replaceState() {} }, localStorage = { getItem: () => null, setItem() {} };
 const fetch = () => new Promise(() => {}), addEventListener = () => {}, setInterval = () => {}, Node = function () {};
 """

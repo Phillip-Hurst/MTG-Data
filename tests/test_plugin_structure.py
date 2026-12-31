@@ -142,7 +142,8 @@ def test_changelog_documents_the_shipped_version():
     # install reported 1.16.1 and /plugin update saw nothing new. Caught
     # 2026-09-08, by which point 1.17.0, 1.18.0, 1.18.1, 1.19.0 and 1.20.0 were
     # all in the changelog above a manifest that still said 1.16.1.
-    newest = re.search(r"^##\s+(\S+)", text, re.M)
+    # Work that's in the repo and not in a release yet is under Unreleased, above them all, and has no number.
+    newest = re.search(r"^##\s+(?!Unreleased$)(\S+)", text, re.M)
     assert newest, "CHANGELOG.md has no version sections at all"
     assert newest.group(1) == version, (
         f"plugin.json says {version} but the newest CHANGELOG section is "

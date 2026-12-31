@@ -1,15 +1,17 @@
 // Opens every page of Matchup Lab in a real browser, at three widths, and says what's wrong with it. test_pages.py runs this against
 // made-up data. To look at your own: start Matchup Lab, then node tests/pages.js http://127.0.0.1:8765 playwright
-const [base, from] = process.argv.slice(2);
+// With phone after that, the pages are the Android app's, and it looks at those: at a phone's width, with Back in place of Escape.
+const [base, from, phone] = process.argv.slice(2);
 const { chromium } = require(from);
 
-const PAGES = { "format.html": "#tab-decks table", "index.html": "#fmt-status:not(.spinning)", "notes.html": "#rail .rows, .shelf-list, .rail li, .rail button" };
-const WIDTHS = [[1440, 900], [860, 900], [390, 844]];
+const PAGES = phone ? { "format.html": "#tab-decks .decklist li", "index.html": "#fmt-status:not(.spinning)", "notes.html": ".shelf-list, .rail button", "guide.html": ".guide ol" } : { "format.html": "#tab-decks table", "index.html": "#fmt-status:not(.spinning)", "notes.html": "#rail .rows, .shelf-list, .rail li, .rail button" };
+const WIDTHS = phone ? [[360, 730]] : [[1440, 900], [860, 900], [390, 844]];
 
 // What's wrong with what's on screen now. This runs in the page.
 function look() {
   const wrong = [], doc = document.documentElement, said = document.body.innerText;
-  const seen = el => el.offsetParent !== null || getComputedStyle(el).position === "fixed";
+  const folded = el => el.closest("details:not([open])") && !el.closest("summary");
+  const seen = el => !folded(el) && (el.offsetParent !== null || getComputedStyle(el).position === "fixed");
   if (doc.scrollWidth > doc.clientWidth) wrong.push(`${doc.scrollWidth - doc.clientWidth}px of the page is off to the side`);
   for (const bad of said.match(/\bundefined\b|\bNaN\b|\[object \w+\]|Invalid Date|\b\d{4}-\d\d-\d\d\b/g) || []) wrong.push(`it says "${bad}"`);
   const ids = [...document.querySelectorAll("[id]")].map(e => e.id);
@@ -60,7 +62,22 @@ async function visit(browser, page, [width, height]) {
       await panel("a new note", () => tab.click("#new"), "#page form, #page input");
       await list("with a new note open");
     }
-    if (page === "format.html") {
+    if (phone) {
+      const back = () => tab.evaluate(() => goBack(false)), still = q => tab.$(q).then(Boolean);
+      const closes = async (name, q) => { if (!(await back()) || (await still(q))) wrong.push(`Back left ${name} open`); };
+      if ((await tab.$$(".pages a")).length !== 4) wrong.push("the bar along the bottom hasn't its four pages");
+      if (page === "format.html") {
+        await tab.click('.tabs [data-tab="decks"]');
+        await panel("a deck", () => tab.click("#tab-decks .decklist button"), "#drawer h3");
+        await panel("a card", () => tab.click("#drawer .cardref"), "dialog.cardup[open]");
+        await closes("the card", "dialog[open]"); await closes("the deck", "#drawer:not(.hidden)");
+        await panel("the menu", () => tab.click("#pick-open"), "#menu"); await closes("the menu", "#menu");
+        await panel("the data", () => tab.click("#data-open"), "#sheet-body h3"); await closes("the data", ".sheet:not(.shut)");
+        if (await back()) wrong.push("Back had nothing to do on the first page, and didn't say so");
+        const pc = await tab.evaluate(() => (document.body.innerText.match(/.*(Update data|this PC|this computer).*/) || [])[0]);
+        if (pc) wrong.push(`it's written for a PC: ${pc}`);
+      } else { await back(); await tab.waitForURL(/format\.html/); }
+    } else if (page === "format.html") {
       await panel("a deck", async () => { await tab.click('[data-tab="decks"]'); await tab.click("#tab-decks tbody .name"); }, "#drawer h3");
       await tab.keyboard.press("Escape");
       await panel("the data", () => tab.click("#data-control button"), "#sheet-body h3");

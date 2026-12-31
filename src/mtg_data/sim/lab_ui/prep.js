@@ -31,7 +31,7 @@ async function loadPrep(change = null) {
   $("#tab-prep").classList.remove("busy");
   if (S.failed) fresh();  // the server's back
   takePrep(got);
-  if (got.unkept) toast("Your deck couldn't be saved on this computer, so it'll be gone the next time this starts.");
+  if (got.unkept) toast("Your deck couldn't be saved here, so it'll be gone the next time this starts.");
   if (got.deck && !v.decks.some(d => d.name === got.deck)) { await load(true); return true; }  // too rare for the page until now
   prepTab(); plan();
   return true;
@@ -59,7 +59,7 @@ function draw(box) {
   if (PREP.error) return fill(box, h("div", { class: "empty" }, PREP.error, " ", h("button", { type: "button", onclick: () => loadPrep() }, "Try again")));
   if (!p) return fill(box, h("div", { class: "empty" }, "Reading your deck…"));
   const d = p.deck ? v.decks.find(x => x.name === p.deck) : null;
-  if (!v.decks.length) return fill(box, h("div", { class: "empty" }, "Nothing in this window. Pick a wider one above, or update your data."));
+  if (!v.decks.length) return fill(box, h("div", { class: "empty" }, `Nothing in this window. ${WIDER}`));
   fill(box, h("div", { class: "prep" }, d ? band(d, p) : own(p) || chooser(p),
     h("div", { class: "main" }, fieldPanel(d, p), d ? finishPanel(d, p) : null),
     h("div", { class: "aside" }, d ? [p.list ? listPanel(p) : null, latelyPanel(d, p)] : null, movedPanel(p))));
@@ -78,7 +78,7 @@ function deckPicker(chosen) {
 function chooser(p) {
   return h("section", { class: "you pick" }, h("div", { class: "deckline" },
     h("h2", {}, p.was ? `There's no ${short(p.was)} in these results` : "What are you playing?"),
-    h("p", { class: "sub" }, p.was ? "It's still your deck. Read other results above, or pick another deck here." : "Pick a deck, or paste your list and it works out which one you're on. It's kept on this PC."),
+    h("p", { class: "sub" }, p.was ? "It's still your deck. Read other results above, or pick another deck here." : `Pick a deck, or paste your list and it works out which one you're on. It's kept on this ${DEVICE}.`),
     p.list ? [h("p", { class: "note" }, unread(p.list)), p.list.problems.map(x => h("p", { class: "note" }, `${x}.`))].flat() : null,
     h("div", { class: "line" }, deckPicker(null)), editor(p)));
 }
@@ -95,7 +95,7 @@ function own(p) {
     h("div", { class: "line" }, deckPicker(null),
       PREP.editing ? null : h("button", { type: "button", onclick: () => { PREP.editing = true; prepTab(); $("#prep-list").focus(); } }, "Edit your list"),
       h("button", { type: "button", class: "primary", onclick: () => toLab(l.text) }, "Simulate it")),
-    h("p", { class: "have" }, `Your list: ${count(l.main, "cards")}${l.side ? ` and ${l.side} in the sideboard` : ""}. It's kept on this PC.`),
+    h("p", { class: "have" }, `Your list: ${count(l.main, "cards")}${l.side ? ` and ${l.side} in the sideboard` : ""}. It's kept on this ${DEVICE}.`),
     h("p", { class: "note" }, why), l.problems.map(x => h("p", { class: "note" }, `${x}.`))), PREP.editing ? editor(p) : null);
 }
 // Simulate is another page: the list goes over in this tab's session storage, and the page takes it once it's read the format.
@@ -142,7 +142,7 @@ const link = (text, go, title) => h("button", { type: "button", class: "link", t
 
 function editor(p) {
   const v = S.view, st = (S.info && S.info.settings) || {}, lab = st.format === v.format && (st.deck || "").trim() ? st.deck : null;
-  const area = h("textarea", { id: "prep-list", spellcheck: "false", rows: 11, "aria-label": "Your list", placeholder: p.commander ? "Commander\n1 Kefka, Court Mage\n\n1 Force of Will\n1 Island\n…" : "4 Lightning Strike\n3 Torch the Tower\n…\n\nSideboard\n2 Negate",
+  const area = h("textarea", { id: "prep-list", spellcheck: "false", rows: PHONE && !p.list ? 5 : 11, "aria-label": "Your list", placeholder: p.commander ? "Commander\n1 Kefka, Court Mage\n\n1 Force of Will\n1 Island\n…" : "4 Lightning Strike\n3 Torch the Tower\n…\n\nSideboard\n2 Negate",
     oninput: e => { PREP.drafts[v.format] = e.target.value; } });
   area.value = PREP.drafts[v.format] ?? (p.list ? p.list.text : "");
   const file = h("input", { type: "file", accept: ".txt,.dek,.dck", class: "hidden", onchange: async e => { if (e.target.files[0]) { area.value = PREP.drafts[v.format] = await e.target.files[0].text(); area.focus(); } } });
@@ -151,9 +151,16 @@ function editor(p) {
     if (await loadPrep({ list })) { delete PREP.drafts[v.format]; PREP.editing = false; if (PREP.data) prepTab(); }
     else button.disabled = false;
   };
-  const save = h("button", { type: "button", class: "primary", onclick: e => (area.value.trim() ? done(area.value, e.target) : area.focus()) }, "Save the list");
+  const save = h("button", { type: "button", class: PHONE ? null : "primary", onclick: e => (area.value.trim() ? done(area.value, e.target) : area.focus()) }, "Save the list");
   area.addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) save.click(); });
-  return h("div", { class: "editor" }, area, h("div", { class: "line" }, save, h("button", { type: "button", onclick: () => file.click() }, "Open a file…"), file,
+  const paste = async () => {
+    let text;
+    try { text = (await Native.ask("paste")).text; } catch (e) { return toast(e.message); }
+    if (!text.trim()) return toast("There's nothing copied. Copy your list first, then tap Paste.");
+    area.value = PREP.drafts[v.format] = text;
+    done(text, save);
+  };
+  return h("div", { class: "editor" }, area, h("div", { class: "line" }, PHONE ? h("button", { type: "button", class: "primary", onclick: paste }, "Paste your list") : null, save, h("button", { type: "button", onclick: () => file.click() }, "Open a file…"), file,
     lab && lab !== area.value ? h("button", { type: "button", onclick: () => { area.value = PREP.drafts[v.format] = lab; area.focus(); } }, "Use the one on Simulate") : null,
     p.list ? h("button", { type: "button", class: "ghost", onclick: e => done(null, e.target) }, "Remove it") : null,
     p.deck || p.list ? h("button", { type: "button", class: "ghost", onclick: () => { delete PREP.drafts[v.format]; PREP.editing = false; prepTab(); } }, "Cancel") : null,

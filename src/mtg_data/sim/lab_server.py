@@ -102,6 +102,10 @@ class Lab:
         with s.load_lock:  # a paste during a load waits for that load instead of downloading again
             stamp, had = s.loaded.get(key, (None, None))
             if stamp is None or stamp != s.stamp(fmt):
+                if PHONE:  # one format's cards at a time: Android closes an app that holds two
+                    had = None
+                    s.loaded.clear()
+                    s.turns.clear()  # the Rotation tab's hold the cards too
                 had = lab.FormatData(fmt, top=30, pool_file=pool, log=lambda m: None)
                 s.loaded[key] = (s.stamp(fmt), had)  # read again: a first load saves card data in the folder
             return had
@@ -425,6 +429,16 @@ def _write_json(path, obj):
         pass
 
 
+def on_a_phone(page):
+    """A page as the Android app shows it: phone.css and phone.js go on top, for a small screen and a thumb. phone.js comes
+    right after ui.js, so the other scripts find the page the way it leaves it."""
+    for old, new in (('<html lang="en">', '<html lang="en" class="phone">'),
+                     ("</head>", '<link rel="stylesheet" href="phone.css">\n</head>'),
+                     ('<script defer src="ui.js"></script>', '<script defer src="ui.js"></script>\n<script defer src="phone.js"></script>')):  # fmt: skip
+        page = page.replace(old.encode(), new.encode(), 1)
+    return page
+
+
 def open_path(path):
     """A folder of the lab's own, in this computer's file manager."""
     if sys.platform.startswith("win"):
@@ -517,7 +531,10 @@ def handler_for(app):
                 if not f.startswith(UI + os.sep) or not os.path.isfile(f):
                     return self._send(404, {"error": "not found"})
                 with open(f, "rb") as fh:
-                    return self._send(200, fh.read(), TYPES.get(os.path.splitext(f)[1], "application/octet-stream"))
+                    got, kind = fh.read(), os.path.splitext(f)[1]
+                if PHONE and kind == ".html":
+                    got = on_a_phone(got)
+                return self._send(200, got, TYPES.get(kind, "application/octet-stream"))
             except SystemExit as e:  # store.Unreadable, as below
                 return self._send(500, {"error": str(e)})
             except Exception as e:

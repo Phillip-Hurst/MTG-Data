@@ -31,9 +31,10 @@ def _playwright():
 
 
 @pytest.mark.usefixtures("home")
-def test_every_page_holds_up_in_a_browser(monkeypatch):
+@pytest.mark.parametrize("phone", [False, True], ids=["pc", "phone"])
+def test_every_page_holds_up_in_a_browser(monkeypatch, phone):
     from mtg_data.ingest import refresh
-    from mtg_data.sim import cardpool, lab_server
+    from mtg_data.sim import cardpool, lab_data, lab_server
 
     def offline(*_a, **_k):
         raise RuntimeError("Card data wouldn't download from mtgjson.com (offline), and there's no earlier copy to use.")
@@ -42,11 +43,13 @@ def test_every_page_holds_up_in_a_browser(monkeypatch):
     _write(Path(workspace.formats()[FMT]["scrapes"]), *[_event(rows, f"2026-12-{d}", url=f"m/{d}", bracket=[]) for d in ("04", "18", "20")])
     monkeypatch.setattr(cardpool, "load_atomic", offline)
     monkeypatch.setattr(refresh, "can_browse", lambda: False)
+    monkeypatch.setattr(lab_server, "PHONE", phone)
+    monkeypatch.setattr(lab_data, "PHONE", phone)
     httpd = lab_server.Server(("127.0.0.1", 0), lab_server.handler_for(lab_server.Lab()))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     node, playwright = _playwright()
     try:
-        done = subprocess.run([node or "node", str(HERE / "pages.js"), f"http://127.0.0.1:{httpd.server_address[1]}", playwright],
+        done = subprocess.run([node or "node", str(HERE / "pages.js"), f"http://127.0.0.1:{httpd.server_address[1]}", playwright, *["phone"] * phone],
                               capture_output=True, text=True, encoding="utf-8", timeout=120)  # fmt: skip
     except FileNotFoundError:
         done = subprocess.CompletedProcess([], 3, "no browser: node isn't installed", "")

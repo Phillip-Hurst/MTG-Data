@@ -109,9 +109,9 @@ const Lab = (() => {
       return keep(box, h("button", { ...toggle, class: "going" }, ring(p.part),
         h("span", { class: "doing" }, h("b", {}, p.now ? `Updating ${p.now.format}` : "Starting the update"), h("span", {}, p.of ? `Step ${p.n} of ${p.of}${run.left ? `, about ${long(run.left)} left` : ""}${who}` : "Reading the list of formats"))));
     }
-    const text = !f ? "No data yet" : f.new ? `${f.name} is empty` : f.hours === null ? "Never updated" : `Updated ${when(f.ran)}`;
+    const text = !f ? "No data yet" : f.new ? `${f.name} is empty` : f.hours === null ? "Never updated" : PHONE ? when(f.ran).replace(/^./, c => c.toUpperCase()) : `Updated ${when(f.ran)}`;
     keep(box, h("button", { ...toggle, class: "state" }, h("i", { class: `dot ${health(f)}` }), h("span", {}, text)),
-      h("button", { type: "button", class: "update", id: "data-update", disabled: !D.data.formats.some(x => !x.paused), title: "Read every source again, for every format you track", onclick: () => { update(); openSheet(); } }, icon(ICONS.again), "Update data"));
+      PHONE ? null : h("button", { type: "button", class: "update", id: "data-update", disabled: !D.data.formats.some(x => !x.paused), title: "Read every source again, for every format you track", onclick: () => { update(); openSheet(); } }, icon(ICONS.again), "Update data"));
   }
   function ring(part, size = 26) {
     const r = size / 2 - 2.5, c = 2 * Math.PI * r, mid = size / 2;
@@ -140,7 +140,7 @@ const Lab = (() => {
         h("span", { class: "tick" }, on ? icon(ICONS.check) : null), h("span", { class: "nm" }, f.name), h("span", { class: "nt" }, note, step || busy(f.name) ? h("i", { class: "dot busy" }) : h("i", { class: `dot ${health(f)}` })));
     });
     return h("div", { class: "menu", id: "menu", role: "group", "aria-label": "Formats" }, rows,
-      d.available.length ? [h("div", { class: "part" }, "Add a format"), adder("menu")] : h("p", { class: "all" }, "Every format there are results for is on your list."));
+      PHONE ? null : d.available.length ? [h("div", { class: "part" }, "Add a format"), adder("menu")] : h("p", { class: "all" }, "Every format there are results for is on your list."));
   }
   const YEARS = [1993, new Date().getFullYear() + 1];
   // Each format you could add, with the stretch of Magic's history it's played with.
@@ -190,6 +190,7 @@ const Lab = (() => {
 
   function verdict() {
     const d = D.data, fs = d.formats.filter(f => !f.paused && !f.new);
+    if (PHONE) return "These are the results the app came with. It can't fetch newer ones yet: they come with the next version.";
     if (!d.formats.length) return "Pick a format to start with. Its results are read from the sites that publish them and kept on this computer.";
     if (running()) return d.run.here ? "You can close this and keep working. Each page keeps the numbers it had, and changes once when its format is done." : `${d.run.host} is updating the files you share. This page changes when it's done.`;
     if (!fs.length) return "Nothing's on file yet.";
@@ -209,13 +210,12 @@ const Lab = (() => {
       h("p", { class: "verdict-line", "aria-live": "polite" }, verdict()),
       d.trouble && !running() ? h("p", { class: "trouble" }, d.trouble) : null,
       d.run && (running() || recent(d.run)) ? runBlock(d.run) : null,
-      !running() && d.formats.length ? h("div", { class: "go" }, h("button", { type: "button", class: "primary", id: "all-update", disabled: !tracked, onclick: () => update() }, icon(ICONS.again), tracked > 1 ? `Update ${tracked === 2 ? "both" : `all ${tracked}`} formats` : "Update now"),
+      !PHONE && !running() && d.formats.length ? h("div", { class: "go" }, h("button", { type: "button", class: "primary", id: "all-update", disabled: !tracked, onclick: () => update() }, icon(ICONS.again), tracked > 1 ? `Update ${tracked === 2 ? "both" : `all ${tracked}`} formats` : "Update now"),
         h("span", { class: "muted" }, needs(d))) : null,
       d.formats.length ? h("section", { class: "shelf" }, h("div", { class: "title" }, h("h3", {}, "On file, day by day"), h("span", { class: "key" }, h("i", { class: "mtgo" }), "MTGO lists", h("i", { class: "paper" }), "Paper lists")), d.formats.map(shelf)) : null,
       madeBy(d),
-      d.available.length ? h("section", { class: "more-formats" }, !d.formats.length ? null : h("button", { type: "button", class: "opener", id: "list-open", "aria-expanded": String(D.list), onclick: () => { D.list = !D.list; D.adding = null; paint(); } }, icon(ICONS.plus), "Add a format"), D.list ? adder("sheet") : null) : null,
-      d.formats.length ? auto(d) : null,
-      h("p", { class: "where" }, "Kept in ", h("span", { class: "path" }, d.folder)));
+      !PHONE && d.available.length ? h("section", { class: "more-formats" }, !d.formats.length ? null : h("button", { type: "button", class: "opener", id: "list-open", "aria-expanded": String(D.list), onclick: () => { D.list = !D.list; D.adding = null; paint(); } }, icon(ICONS.plus), "Add a format"), D.list ? adder("sheet") : null) : null,
+      PHONE ? null : [d.formats.length ? auto(d) : null, h("p", { class: "where" }, "Kept in ", h("span", { class: "path" }, d.folder))]);
     box.scrollTop = top;
   }
   function needs(d) {
@@ -259,7 +259,7 @@ const Lab = (() => {
       h("div", { class: "title" }, h("h4", {}, f.name), h("span", { class: "muted" }, facts)),
       k && k.days ? drawn(k, f.name) : h("div", { class: "strip-none" }),  // one drawing for as long as its numbers stand, so a pointer on it isn't lost every second
       h("div", { class: "feet" }, h("span", { class: "srcs" }, f.sources.map(x => h("span", { title: x.detail || "" }, h("i", { class: `dot ${!x.ok ? "bad" : x.gap ? "look" : f.hours > 96 ? "look" : "good"}` }), `${x.name} ${x.ok ? "" : "failed "}${when(x.ran).replace("today at ", "")}`))),
-        asked ? h("span", { class: "sure" }, "Its files stay on this PC. ", b("yes", `Take ${f.name} off`, () => act("/api/data/formats", { remove: f.name })), b("no", "Leave it", () => { D.asking = null; paint(); }))
+        PHONE ? null : asked ? h("span", { class: "sure" }, "Its files stay on this PC. ", b("yes", `Take ${f.name} off`, () => act("/api/data/formats", { remove: f.name })), b("no", "Leave it", () => { D.asking = null; paint(); }))
           : h("span", { class: "acts" }, f.paused ? b("resume", "Resume updates", () => act("/api/data/formats", { resume: f.name })) : [running() ? null : b("up", "Update", () => update([f.name]), { "aria-label": `Update ${f.name}` }), going ? null : b("pause", "Pause", () => act("/api/data/formats", { pause: f.name }), { title: "Keep its data and leave it out of updates", "aria-label": `Pause updates of ${f.name}` })],
             going || D.data.formats.length < 2 ? null : b("remove", "Remove", () => { D.asking = f.name; paint(); }, { "aria-label": `Remove ${f.name} from your list` }))));
   }

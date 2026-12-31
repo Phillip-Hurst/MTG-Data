@@ -1,26 +1,28 @@
 """What the app asks Python for. Every answer is JSON: {"ok": true, ...}, or {"ok": false, "said": "what went wrong"}.
 
 The tool runs as it does on a PC: lab.zip (see android/pack.py) is unpacked into the app's own folder, and Matchup
-Lab's server is started on 127.0.0.1 for the app's own browser. The rest is what this test app is here to find out.
+Lab's server is started on 127.0.0.1 for the app's own browser. The rest is what this test app is here to find out:
+which sites answer a phone.
 """
 
 import contextlib
 import functools
+import hashlib
 import io
 import json
 import os
 import re
 import shutil
 import sys
-import tempfile
 import threading
 import time
 import traceback
 import zipfile
 
-UP = {}  # the server once it's going: port, lab, format, deck
-PLAYED = {"done": 0, "total": 0}
+UP = {}  # the server once it's going: port, lab, format
+STARTING = threading.Lock()
 ONE = threading.Lock()  # one site at a time, because what the tool prints while it reads one says why it failed
+BY_HAND = ("archetype_overrides.json", "deck_rules.json", "left_out.json")  # what somebody has told a format's data
 STAMP = "stamp.txt"
 
 
@@ -48,63 +50,88 @@ def peak_mb():
 # ------------------------------------------------------------------------------------------------------- starting
 
 
+def _same(path, packed):
+    """Is this file as an earlier version of the app put it there?"""
+    with contextlib.suppress(OSError), open(path, "rb") as fh:
+        return hashlib.sha256(fh.read()).hexdigest() == packed
+    return False
+
+
 def unpack(archive, home, stamp):
-    """The tool, new with every install, and the results it came with, put there once. Returns what's in pack.json."""
+    """The tool and the results it came with, new with every install. What you've made on the phone stays: your notes,
+    runs and games have folders of their own, and what you've told the data (BY_HAND) isn't written over. Returns
+    what's in pack.json."""
     lab = os.path.join(home, "lab")
     code, mark = os.path.join(lab, "code"), os.path.join(lab, STAMP)
     with zipfile.ZipFile(archive) as z:
         about = json.loads(z.read("pack.json"))
-        root = os.path.join(lab, about["format"])
-        data = os.path.join(root, "scrapes")
-        had = ""
-        with contextlib.suppress(OSError), open(mark) as fh:
-            had = fh.read()
-        if had != stamp:
+        roots = {fmt: os.path.join(lab, fmt) for fmt in about["formats"]}
+        had = {}
+        with contextlib.suppress(OSError, ValueError), open(mark) as fh:
+            had = json.load(fh)
+        had = had if isinstance(had, dict) else {}  # the first version wrote a bare number
+        if had.get("stamp") != stamp:
+            packed = had.get("by_hand") or {}
+            mine = {f"{fmt}/{n}": os.path.join(root, "scrapes", n) for fmt, root in roots.items() for n in BY_HAND}
+            keep = {n for n, path in mine.items() if os.path.exists(path) and not _same(path, packed.get(n))}
             shutil.rmtree(code, ignore_errors=True)
-            fresh = not os.path.isdir(data)
+            for fmt, root in roots.items():
+                os.makedirs(os.path.join(root, "insights"), exist_ok=True)
+                os.makedirs(data := os.path.join(root, "scrapes"), exist_ok=True)
+                for old in os.scandir(data):
+                    if old.is_file() and f"{fmt}/{old.name}" not in keep:
+                        os.remove(old.path)
             for name in z.namelist():
                 if name.startswith("code/"):
                     z.extract(name, lab)
-                elif name.startswith("data/") and fresh:
-                    to = os.path.join(data, *name.split("/")[1:])
+                elif name.startswith("data/"):
+                    _data, fmt, rest = name.split("/", 2)
+                    if rest in BY_HAND:
+                        packed[f"{fmt}/{rest}"] = hashlib.sha256(z.read(name)).hexdigest()
+                    if f"{fmt}/{rest}" in keep:
+                        continue
+                    to = os.path.join(roots[fmt], "scrapes", *rest.split("/"))
                     os.makedirs(os.path.dirname(to), exist_ok=True)
                     with z.open(name) as src, open(to, "wb") as out:
                         shutil.copyfileobj(src, out)
-            os.makedirs(os.path.join(root, "insights"), exist_ok=True)
             with open(os.path.join(lab, "mtg_workspace.json"), "w") as fh:
-                json.dump({"default_format": about["format"], "formats": {about["format"]: {
-                    "root": root, "scrapes": data, "insights": os.path.join(root, "insights")}}}, fh)  # fmt: skip
+                json.dump({"default_format": next(iter(roots)), "formats": {
+                    fmt: {"root": r, "scrapes": os.path.join(r, "scrapes"), "insights": os.path.join(r, "insights")}
+                    for fmt, r in roots.items()}}, fh)  # fmt: skip
             with open(mark, "w") as fh:
-                fh.write(stamp)
-        # A card file a week old gets replaced with the whole thing, which a phone can't open. So it's never a week old.
+                json.dump({"stamp": stamp, "by_hand": packed}, fh)
+    # A card file a week old gets replaced with the whole thing, which a phone can't open. So it's never a week old.
+    for root in roots.values():
         with contextlib.suppress(OSError):
-            os.utime(os.path.join(data, "mtgjson_AtomicCards.json.gz"))
-        return dict(about, lab=lab, code=code, deck=z.read("deck.txt").decode())
+            os.utime(os.path.join(root, "scrapes", "mtgjson_AtomicCards.json.gz"))
+    return dict(about, format=next(iter(roots)), lab=lab, code=code)
 
 
 @answers
 def start(archive, home, stamp):
-    """Unpack, start the server, and read the format's numbers once, which is what the Format page waits for."""
-    t0 = time.time()
-    threading.stack_size(16 * 1024 * 1024)  # Android gives a thread 1 MB, and a PC gives it 8
-    if not UP:
-        about = unpack(archive, home, stamp)
-        os.environ["HOME"] = os.path.join(home, "home")
-        os.makedirs(os.environ["HOME"], exist_ok=True)
-        os.chdir(about["lab"])
-        sys.path.insert(0, os.path.join(about["code"], "src"))
-        from mtg_data import __version__
-        from mtg_data.sim import lab_server
+    """Unpack, start the server, and read the first format's numbers once, which is what the Format page waits for.
+    Every screen that needs the server asks, so whichever comes first starts it, and the rest are told where it is."""
+    with STARTING:
+        t0 = time.time()
+        if not UP:
+            threading.stack_size(16 * 1024 * 1024)  # Android gives a thread 1 MB, and a PC gives it 8
+            about = unpack(archive, home, stamp)
+            os.environ["HOME"] = os.path.join(home, "home")
+            os.makedirs(os.environ["HOME"], exist_ok=True)
+            os.chdir(about["lab"])
+            sys.path.insert(0, os.path.join(about["code"], "src"))
+            from mtg_data import __version__
+            from mtg_data.sim import lab_server
 
-        lab = lab_server.Lab()
-        httpd = lab_server.Server(("127.0.0.1", 0), lab_server.handler_for(lab))
-        threading.Thread(target=httpd.serve_forever, daemon=True).start()
-        UP.update(about, port=httpd.server_address[1], lab=lab, version=__version__, python=sys.version.split()[0])
-    t1 = time.time()
-    view, _pool = UP["lab"].view(UP["format"])
-    said = {k: UP[k] for k in ("port", "version", "python", "format")}
-    read = round(time.time() - t1, 1)
-    return dict(said, decks=len(view["decks"]), unpacked=round(t1 - t0, 1), read=read, peak=peak_mb())
+            lab = lab_server.Lab()
+            httpd = lab_server.Server(("127.0.0.1", 0), lab_server.handler_for(lab))
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            UP.update(about, port=httpd.server_address[1], lab=lab, version=__version__)
+        t1 = time.time()
+        view, _pool = UP["lab"].view(UP["format"])
+        said = {k: UP[k] for k in ("port", "version", "format", "formats")}
+        read = round(time.time() - t1, 1)
+        return dict(said, decks=len(view["decks"]), unpacked=round(t1 - t0, 1), read=read, peak=peak_mb())
 
 
 # ------------------------------------------------------------------------------------------------------- the sites
@@ -204,43 +231,3 @@ def on_file(tid):
             rows = list(csv.DictReader(fh))
         return dict(name=rows[0]["tournament_name"], matches=sum(r["round"] in ("1", "Round 1") for r in rows))
     return dict(name="", matches=None)
-
-
-# ------------------------------------------------------------------------------------------------------- the simulator
-
-
-@answers
-def play(games):
-    """Time this many games of the packed list against the four most played decks. Nothing is kept."""
-    from mtg_data.sim import matchup_lab
-
-    each, t0, got = max(1, int(games) // 4), time.time(), {}
-    PLAYED.update(done=0, total=each * 4)
-
-    def on(done, *_):
-        PLAYED.update(done=done)
-
-    def go():
-        try:
-            fd = UP["lab"].format_data(UP["format"])
-            deck = fd.deck(UP["deck"])
-            got["loaded"] = time.time()
-            state = fd.state(deck, fd.variants(deck, []), list(fd.pools)[:4], "aggro-tapout", 14)
-            with tempfile.TemporaryDirectory() as tmp:  # saved games are used again, and this has to play them
-                out = matchup_lab.run(state, each, workers=1, checkpoints=tmp, on_progress=on)
-            if not out["complete"]:
-                raise RuntimeError(f"it stopped after {out['games_played']} games")
-        except BaseException as e:  # said on the page: a thread's own error goes nowhere
-            got["wrong"] = e
-
-    t = threading.Thread(target=go)  # for its stack: the app's own threads have 1 MB
-    t.start()
-    t.join()
-    if "wrong" in got:
-        raise got["wrong"]
-    n, took, load = each * 4, time.time() - got["loaded"], round(got["loaded"] - t0, 1)
-    return dict(games=n, load=load, took=round(took, 1), rate=round(n / took, 1), peak=peak_mb())
-
-
-def played():
-    return json.dumps(PLAYED)

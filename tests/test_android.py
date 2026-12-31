@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 import zipfile
+from types import SimpleNamespace
 
 import pytest
 
@@ -31,22 +32,26 @@ def _card(fmt="standard", **more):
     return [dict(name="x", text="Draw a card.", legalities={fmt: "Legal"}, **unread, **more)]
 
 
-def _scrapes(tmp_path, n=600):
-    d = tmp_path / "scrapes"
+def _scrapes(tmp_path, n=600, folder="scrapes", fmt="standard"):
+    d = tmp_path / folder
     (d / "arena").mkdir(parents=True)
     (d / "arena" / "game.json").write_text("{}")
     (d / "mtgo_challenge_latest.json").write_text("[]")
-    cards = {f"Card {i}": _card() for i in range(n)} | {"Old Card": _card("vintage"), "Banned Card": _card(side="a")}
+    (d / "deck_rules.json").write_text('{"packed": 1}')
+    cards = {f"Card {i}": _card(fmt) for i in range(n)}
+    cards |= {"Old Card": _card("vintage"), "Banned Card": _card(fmt, side="a")}
     with gzip.open(d / CARDS, "wt") as fh:
         json.dump({"data": cards}, fh)
     return d
 
 
-def _pack(tmp_path, monkeypatch, scrapes):
+def _pack(tmp_path, monkeypatch, scrapes, days=("2026-12-20", "2026-12-27"), **more):
     out = tmp_path / "lab.zip"
+    lists = [SimpleNamespace(date=d) for d in days]
     monkeypatch.setattr(pack, "OUT", str(out))
-    (tmp_path / "deck.txt").write_text("60 Island\n")
-    pack.main(["--data", str(scrapes), "--deck", str(tmp_path / "deck.txt")])
+    monkeypatch.setattr(pack.pools, "load", lambda folder, fmt, since: SimpleNamespace(lists=lists))
+    folders = {"Standard": scrapes, **{k.replace("_", " "): v for k, v in more.items()}}
+    pack.main([x for fmt, folder in folders.items() for x in ("--format", f"{fmt}={folder}")])
     return str(out)
 
 
@@ -54,34 +59,36 @@ def _pack(tmp_path, monkeypatch, scrapes):
 
 
 def test_the_pack_has_the_tool_and_the_results_and_no_games_of_yours(tmp_path, monkeypatch, capsys):
-    with zipfile.ZipFile(_pack(tmp_path, monkeypatch, _scrapes(tmp_path))) as z:
+    duel = _scrapes(tmp_path, folder="dc", fmt="duel")
+    with zipfile.ZipFile(_pack(tmp_path, monkeypatch, _scrapes(tmp_path), Duel_Commander=duel)) as z:
         names = set(z.namelist())
-        cards = json.loads(gzip.decompress(z.read("data/" + CARDS)))["data"]
+        cards = json.loads(gzip.decompress(z.read("data/Standard/" + CARDS)))["data"]
+        about = json.loads(z.read("pack.json"))
     assert {"code/src/mtg_data/sim/lab_server.py", "code/config/archetype_names.json"} <= names
-    assert {"data/mtgo_challenge_latest.json", "deck.txt"} <= names
+    assert {f"data/{f}/mtgo_challenge_latest.json" for f in ("Standard", "Duel Commander")} <= names
+    assert about == {"formats": dict.fromkeys(("Standard", "Duel Commander"), "2026-12-27")}, "the newest day"
     assert not [n for n in names if "arena/" in n and n.startswith("data/") or "__pycache__" in n]
     assert len(cards) == 601 and "Old Card" not in cards, "only this format's cards"
     assert set(cards["Card 1"][0]) == {"name", "text", "legalities"}, "the parts nothing reads are most of the file"
-    assert "601 Standard cards" in capsys.readouterr().out
+    assert "Standard, 601 cards, results to 2026-12-27" in capsys.readouterr().out
 
 
 def test_a_pack_with_hardly_any_cards_or_no_results_isnt_written(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="something's wrong"):
         _pack(tmp_path, monkeypatch, _scrapes(tmp_path, n=3))
-    (tmp_path / "empty").mkdir()
-    with pytest.raises(SystemExit, match="no results"):
-        _pack(tmp_path, monkeypatch, tmp_path / "empty")
+    with pytest.raises(SystemExit, match="no Standard results"):
+        _pack(tmp_path, monkeypatch, _scrapes(tmp_path, folder="empty"), days=())
     assert not (tmp_path / "lab.zip").exists()
 
 
 # ------------------------------------------------------------------------------------------------------- on the phone
 
 
-def test_a_new_install_replaces_the_tool_and_leaves_the_results(tmp_path, monkeypatch):
+def test_a_new_install_brings_new_results_and_leaves_what_you_told_it(tmp_path, monkeypatch):
     archive, home = _pack(tmp_path, monkeypatch, _scrapes(tmp_path)), tmp_path / "phone"
     about = phone.unpack(archive, str(home), "1")
     data, code = home / "lab" / "Standard" / "scrapes", home / "lab" / "code"
-    assert about["format"] == "Standard" and "Island" in about["deck"]
+    assert about["format"] == "Standard" and about["formats"] == {"Standard": "2026-12-27"}
     assert json.loads((home / "lab" / "mtg_workspace.json").read_text())["formats"]["Standard"]["scrapes"] == str(data)
 
     (data / "mtgo_challenge_latest.json").write_text('["newer"]')
@@ -91,9 +98,27 @@ def test_a_new_install_replaces_the_tool_and_leaves_the_results(tmp_path, monkey
     assert (code / "gone.py").exists(), "the same install is left as it is"
     assert time.time() - os.path.getmtime(data / CARDS) < 60, "a week old, it's swapped for one a phone can't open"
 
+    note = home / "lab" / "Standard" / "insights" / "note.md"
+    note.parent.mkdir(parents=True, exist_ok=True)
+    note.write_text("mine")
+    (data / "gone_latest.json").write_text("[]")
     phone.unpack(archive, str(home), "2")
     assert not (code / "gone.py").exists() and (code / "src" / "mtg_data" / "cli.py").exists()
-    assert (data / "mtgo_challenge_latest.json").read_text() == '["newer"]'
+    assert (data / "mtgo_challenge_latest.json").read_text() == "[]" and not (data / "gone_latest.json").exists()
+    assert note.read_text() == "mine"
+
+    (data / "deck_rules.json").write_text('{"on the phone": 1}')
+    phone.unpack(archive, str(home), "3")
+    assert json.loads((data / "deck_rules.json").read_text()) == {"on the phone": 1}, "a deck you've named stays named"
+
+
+def test_an_install_over_the_first_version_works(tmp_path, monkeypatch):
+    """It kept one format, and a bare number for a stamp."""
+    archive, home = _pack(tmp_path, monkeypatch, _scrapes(tmp_path)), tmp_path / "phone"
+    (home / "lab" / "Standard" / "scrapes").mkdir(parents=True)
+    (home / "lab" / "stamp.txt").write_text("1")
+    assert phone.unpack(archive, str(home), "2")["format"] == "Standard"
+    assert (home / "lab" / "Standard" / "scrapes" / "mtgo_challenge_latest.json").exists()
 
 
 def test_whatever_goes_wrong_is_said_rather_than_thrown(monkeypatch):
@@ -135,6 +160,33 @@ def test_reading_mtgtop8_from_a_phone(monkeypatch):
     monkeypatch.setattr(events, "fetch", top8.fetch)
     got = json.loads(phone.site("mtgtop8.com"))
     assert got["ok"] and "Read Placeholder Open, 2026-10-31: 1 decks, with 60 cards in the first" in got["said"]
+
+
+# --------------------------------------------------------------------------------------------- how the pages differ
+
+
+def test_every_page_gets_the_phones_layout_and_a_pc_page_doesnt():
+    pages = [f for f in os.listdir(lab_server.UI) if f.endswith(".html")]
+    assert {"format.html", "index.html", "notes.html", "guide.html"} <= set(pages)
+    for name in pages:
+        with open(os.path.join(lab_server.UI, name), "rb") as fh:
+            page = fh.read()
+        assert b"phone" not in page.replace(b"phone.", b"").split(b"<body>")[0], name
+        got = lab_server.on_a_phone(page).decode()
+        assert '<html lang="en" class="phone">' in got and got.index("phone.css") < got.index("</head>"), name
+        assert got.index("ui.js") < got.index("phone.js"), f"{name}: phone.js uses ui.js"
+        after = [got.index(s) for s in ("app.js", "format.js", "notes.js", "data.js") if f'src="{s}"' in got]
+        assert all(got.index("phone.js") < x for x in after), f"{name}: the others find the page as phone.js leaves it"
+
+
+def test_a_phone_holds_one_formats_cards_at_a_time(monkeypatch):
+    monkeypatch.setattr(lab_server.lab, "FormatData", lambda fmt, **k: SimpleNamespace(fmt=fmt))
+    monkeypatch.setattr(lab_server.Lab, "stamp", lambda s, fmt: 1)
+    for on_phone, held in ((True, 1), (False, 2)):
+        monkeypatch.setattr(lab_server, "PHONE", on_phone)
+        app = lab_server.Lab()
+        assert [app.format_data(f, None).fmt for f in ("Standard", "Duel Commander")] == ["Standard", "Duel Commander"]
+        assert len(app.loaded) == held
 
 
 # ------------------------------------------------------------------------------------------ what the tool leaves out

@@ -5,6 +5,11 @@
 - **A card's other printed names work.** Paste a list with Paths of the Dead, the Lord of the Rings printing of Cavern of
   Souls, and Prep said it wasn't a card. 811 of these names come with the tool now, a refresh adds the new ones, and a
   name printed since then is looked up on Scryfall when you paste it. Scraped lists are read the same way.
+- **Simulate keeps a list for each format.** Your Standard list used to follow you into Duel Commander, where it's never
+  legal.
+- **The Android test app is laid out for a phone.** It opens on Dive in and How to use the app. Inside there's a bar along
+  the bottom, tables that fit the screen, a tap for a card's picture, a replay you can follow, and a Back button that closes
+  what's open. Duel Commander is in it beside Standard. The buttons that couldn't do anything are gone.
 
 ## 4.3.2 - 2026-12-30
 

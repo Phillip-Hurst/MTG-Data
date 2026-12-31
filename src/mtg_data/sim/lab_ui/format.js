@@ -149,18 +149,23 @@ function fresh() {
   else if (t.matches) bits.push(h("b", {}, `${N(t.matches)} matches`));
   if (t.lists) bits.push(bits.length ? ", " : "", h("b", {}, count(t.lists, "published lists")));
   const newest = [t.newest, t.newest_list].filter(Boolean).sort().pop();
+  if (PHONE) {  // one line, and the rest a tap away
+    const bad = v.warnings.filter(w => w.kind === "bad"), more = v.warnings.filter(w => w.kind !== "bad"), sizes = [t.matches ? count(t.matches, "matches") : "", t.lists ? count(t.lists, "lists") : ""].filter(Boolean);
+    return fill($("#fresh"), bad.length ? h("ul", {}, bad.map(noteLine)) : null,
+      h("details", {}, h("summary", {}, `${and(sizes)}${newest ? `, to ${onDay(newest)}` : ""}`), h("p", { class: "sum" }, ...bits, "."), v.window.why ? h("p", { class: "why" }, `${inDays(v.window.why)}.`) : null, more.length ? h("ul", {}, more.map(noteLine)) : null));
+  }
   fill($("#fresh"),
     h("span", { class: "sum" }, ...bits, newest ? `. Newest: ${onDay(newest)}.` : ""),
     v.window.why ? h("span", { class: "why" }, inDays(v.window.why)) : null,
     notes(v.warnings));
 }
 // What's wrong is said outright. What's worth knowing about the numbers is a click away: it's the same four lines every day.
+function noteLine(w) {  // what a terminal would be told to type is a button here
+  const [text, cmd] = inDays(w.text).split(/ Run: python mtg\.py refresh/);
+  return h("li", { class: w.kind }, text, cmd === undefined || PHONE ? null : [" ", h("button", { type: "button", class: "link", onclick: () => Lab.update(S.view.format) }, `Update ${S.view.format}`)]);
+}
 function notes(all) {
-  const loud = all.filter(w => w.kind !== "info"), quiet = all.filter(w => w.kind === "info"), open = keep.get("fv-notes", false);
-  const line = w => {  // what a terminal would be told to type is a button here
-    const [text, cmd] = inDays(w.text).split(/ Run: python mtg\.py refresh/);
-    return h("li", { class: w.kind }, text, cmd === undefined ? null : [" ", h("button", { type: "button", class: "link", onclick: () => Lab.update(S.view.format) }, `Update ${S.view.format}`)]);
-  };
+  const loud = all.filter(w => w.kind !== "info"), quiet = all.filter(w => w.kind === "info"), open = keep.get("fv-notes", false), line = noteLine;
   return all.length ? h("ul", {}, loud.map(line), open ? quiet.map(line) : null, quiet.length ? h("li", { class: "fold" }, h("button", { type: "button", class: "link", "aria-expanded": String(open),
     onclick: () => { keep.set("fv-notes", !open); fresh(); } }, open ? "Hide the notes on these numbers" : `${quiet.length} note${quiet.length === 1 ? "" : "s"} on these numbers`)) : null) : null;
 }
@@ -229,14 +234,14 @@ function nameOf(d) {
 
 // ------------------------------------------------------------------------------------------ decks
 const LO = 35, HI = 65, W = 190;
-const X = p => (Math.min(HI, Math.max(LO, p)) - LO) / (HI - LO) * W;
-function rangePlot(d) {
+function rangePlot(d, wide = W) {
   if (d.rate === null) return h("span", { class: "muted" }, "no match results");
-  const svg = s("svg", { width: W, height: 20, viewBox: `0 0 ${W} 20`, role: "img",
+  const X = p => (Math.min(HI, Math.max(LO, p)) - LO) / (HI - LO) * wide;
+  const svg = s("svg", { width: wide, height: 20, viewBox: `0 0 ${wide} 20`, role: "img",
     "aria-label": `Won ${d.rate}%, 95% range ${d.lo} to ${d.hi}, estimate ${d.est}` });
   svg.append(s("line", { x1: X(50), x2: X(50), y1: 1, y2: 19, stroke: "#4a5366", "stroke-dasharray": "2 3" }),
     s("rect", { x: X(d.lo), y: 8, width: Math.max(2, X(d.hi) - X(d.lo)), height: 4, rx: 2, fill: "#4a5468" }),
-    s("line", { x1: X(d.rate), x2: X(d.rate), y1: 5, y2: 15, stroke: "#c9cdd8", "stroke-width": 1.5 }),
+    PHONE ? "" : s("line", { x1: X(d.rate), x2: X(d.rate), y1: 5, y2: 15, stroke: "#c9cdd8", "stroke-width": 1.5 }),
     s("circle", { cx: X(d.est), cy: 10, r: 4.5, fill: d.est - 1.96 * d.se > 50 ? "#3dbb7f" : d.est + 1.96 * d.se < 50 ? "#e2605f" : "#e3b553" }));
   return svg;
 }
@@ -255,7 +260,7 @@ const SORTS = {
 };
 function decks() {
   const v = S.view, box = $("#tab-decks");
-  if (!v.decks.length) return box.replaceChildren(h("div", { class: "empty" }, "No results in this window. Pick a wider one above, or update your data."));
+  if (!v.decks.length) return box.replaceChildren(h("div", { class: "empty" }, `No results in this window. ${WIDER}`));
   const by = v.share_from === "players" ? "of entries" : "of published lists";
   const top = Math.max(...v.decks.map(d => d.share));
   const now = v.now, moved = signed;
@@ -263,8 +268,11 @@ function decks() {
   const th = (key, cls) => h("th", { class: cls, "aria-sort": S.sort === key ? "descending" : null },
     h("button", { type: "button", class: S.sort === key ? "on" : "", onclick: () => { S.sort = key; decks(); } }, SORTS[key][0]));
   const rows = [...v.decks].sort((a, b) => SORTS[S.sort][1](b) - SORTS[S.sort][1](a) || b.share - a.share);
+  const other = v.totals.other > 0 ? h("p", { class: "foot" }, `Another ${P(v.totals.other)} is on decks too rare to list.`) : null;
+  if (PHONE) return fill(box, deckList(v, rows, S.sort), other,
+    lead(`Share is ${by}. "Lately" is the last two weeks, with the change from the weeks before when it's more than luck would do. Beside each deck is its record and its win rate, leaning toward 50% when there's little behind it. The bar is how far off that could be, and the dot is green or red once the bar clears 50%.`));
   fill(box,
-    h("p", { class: "lead" }, `Share is ${by}. In the win-rate column the tick is the record as played, the bar its 95% range, and the dot the estimate, `
+    lead(`Share is ${by}. In the win-rate column the tick is the record as played, the bar its 95% range, and the dot the estimate, `
       + "which leans toward 50% when there's little behind it. Green and red dots are the decks whose results say more than luck would."
       + (now ? ` Last 2 weeks is of the ${N(now.n)} ${now.of === "players" ? "players" : "published lists, mostly winners,"} since ${onDay(now.since)}, with the change from the weeks before, in color when it's more than luck would do.` : "")),
     h("table", { class: "fmt-t" },
@@ -284,7 +292,7 @@ function decks() {
         h("td", { class: "num", title: "The chance this deck really wins more than half its matches" }, d.good === null ? "" : `${d.good}%`),
         h("td", { class: "num", title: d.cut_of ? `${d.cuts} of ${d.cut_of} pilots; the field makes it ${v.totals.cut_rate}% of the time` : "" },
           d.cut_of ? `${d.cuts} of ${d.cut_of}` : "")))) ),
-    v.totals.other > 0 ? h("p", { class: "foot" }, `Another ${P(v.totals.other)} is on decks too rare to list.`) : null);
+    other);
 }
 
 const part = ([w, l]) => `${w}–${l} (${(100 * w / (w + l)).toFixed(1)}%)`;
@@ -303,9 +311,11 @@ function matchups() {
   if (names.length < 2) return box.replaceChildren(h("div", { class: "empty" }, "No match results in this window yet, so there are no matchups to show."));
   const pick = h("select", { id: "size", onchange: e => { S.size = +e.target.value; keep.set("fv-size", S.size); matchups(); } },
     [10, 14, 20, 30].map(n => h("option", { value: n, selected: n === S.size }, `${n} most-played decks`)));
+  if (PHONE && !S.whole) return fill(box, matchupList(v, () => { S.whole = true; matchups(); }),
+    lead("How often your deck beats each of these. The number is an estimate: it starts from how strong the two decks are overall, and moves with their matches against each other. The dot is green or red once the bar clears 50%. Dimmed: fewer than 10 matches."));
   box.replaceChildren(
-    h("div", { class: "bar-row" }, h("label", { for: "size" }, "Show"), pick),
-    h("p", { class: "lead" }, "How often the row deck beats the column deck. The big number is the estimate: it starts from how strong the two decks are overall "
+    h("div", { class: "bar-row" }, h("label", { for: "size" }, "Show"), pick, PHONE ? h("button", { type: "button", class: "link", onclick: () => { S.whole = false; matchups(); } }, "Back to one deck") : ""),
+    lead("How often the row deck beats the column deck. The big number is the estimate: it starts from how strong the two decks are overall "
       + `and moves with their matches against each other, counting for half of it after about ${v.model.matchup_prior}. The record is underneath. Grey numbers have fewer than 10 matches behind them.`),
     h("div", { class: "scroll" }, h("table", { class: "heat" },
       h("thead", {}, h("tr", {}, h("th"), names.map(b => h("th", { scope: "col" }, h("div", {}, short(b)))))),
@@ -348,7 +358,7 @@ async function cards() {
   if (!moved) S.order = "either";
   const kinds = [...new Set(k.cards.map(c => c.kind).filter(Boolean))].sort();
   box.replaceChildren(
-    h("p", { class: "lead" }, `Share of the ${N(k.lists)} published lists that play each card. These lists are mostly winners. ${k.whole < k.lists ? `Sideboard numbers are of the ${N(k.whole)} that came with one. ` : ""}Copies is the average when it's played, main and side together.`
+    lead(`Share of the ${N(k.lists)} published lists that play each card. These lists are mostly winners. ${k.whole < k.lists ? `Sideboard numbers are of the ${N(k.whole)} that came with one. ` : ""}Copies is the average when it's played, main and side together.`
       + (moved ? ` Change compares the ${N(k.recent)} lists since ${onDay(k.since)} with the ${N(k.before)} before them, in points.` : "")),
     h("div", { class: "bar-row" }, h("input", { type: "search", placeholder: "Find a card", value: S.find, "aria-label": "Find a card", oninput: e => { S.find = e.target.value; redo(); } }),
       pick("Which board", "board", { either: "Main or side", main: "Maindeck", side: "Sideboard" }),
@@ -472,7 +482,7 @@ function plan() {
   box.replaceChildren(
     h("div", { class: "bar-row" }, h("label", { for: "mine" }, "Your deck"), deckSel, h("label", { for: "matches" }, "Practice matches you have time for"), count,
       h("button", { type: "button", onclick: e => gauntlet(rows, e.target) }, "Download the lists"), h("button", { type: "button", onclick: () => logSheet(mine, rows) }, "Download a log sheet")),
-    h("p", { class: "lead" }, "What's known before you sleeve anything up, against the field in What to play. Matches are split by how often you'll meet a deck and how unsettled the matchup is. "
+    lead("What's known before you sleeve anything up, against the field in What to play. Matches are split by how often you'll meet a deck and how unsettled the matchup is. "
       + (me && me.p ? `Results so far put ${short(mine)} at ${P(me.p)} against that field, give or take ${(196 * before).toFixed(1)}. ${N(S.matches)} practice matches would only take that to ${(196 * after).toFixed(1)}: `
         + "play them to learn the matchups and the sideboarding, and leave the win rate to the results." : "")),
     h("table", { class: "fmt-t plan" },
@@ -486,7 +496,10 @@ function plan() {
         h("td", {}, h("span", { class: "sharebar" }, h("i", { style: { width: `${100 * r.n / most}%` } })), r.n))))),
     h("p", { class: "foot" }, "Best of three, sideboards in, swapping who's on the play: that's what these estimates are of. A partner who doesn't know the other deck makes your side look better than it is."));
 }
-const save = (name, text, type = "text/plain") => {
+// said: what to tell somebody once it's saved. A phone asks where to put the file, so there it can take a while, or not happen.
+const save = (name, text, type = "text/plain", said = "") => {
+  if (PHONE) return Native.ask("save", { name, text, type }).then(() => toast(said || `Saved ${name}.`, true), e => toast(e.message));
+  if (said) toast(said, true);
   const a = h("a", { href: URL.createObjectURL(new Blob([text], { type })), download: name });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };
@@ -506,14 +519,13 @@ async function gauntlet(rows, button) {
       out.push(`// ${short(r.name)}: ${P(ofField(S.field || baseField(), r.name))} of the field, ${r.n} matches to play\n// ${st.player}, ${st.event}, ${onDay(st.date)}. ${st.url}\n${st.text}`);
     }
   } catch (e) { toast(e.message); return; } finally { button.disabled = false; }
-  save(`${slug(v.format)}-gauntlet-${v.window.since}.txt`, out.join("\n\n"));
-  toast(`Saved ${out.length} lists in one file.${none.length ? ` No full list on file for ${none.join(", ")}.` : ""}`, out.length > 0);
+  if (!out.length) return toast(`There's no full list on file for ${none.join(", ")}.`);
+  save(`${slug(v.format)}-gauntlet-${v.window.since}.txt`, out.join("\n\n"), "text/plain", `Saved ${out.length} lists in one file.${none.length ? ` No full list on file for ${none.join(", ")}.` : ""}`);
 }
 function logSheet(mine, rows) {
   const v = S.view, head = ["match", "opponent", "on the play in game 1", "game 1", "game 2", "game 3", "match result", "card that decided it", "sideboard notes"];
   const out = rows.flatMap(r => Array.from({ length: r.n }, () => r.name)).map((name, i) => [i + 1, short(name), i % 2 ? "them" : "you", "", "", "", "", "", ""]);
-  save(`${slug(mine)}-log-${v.window.since}.csv`, csvText([head, ...out]), "text/csv");
-  toast(`Saved a sheet with a row for each of the ${out.length} matches.`, true);
+  save(`${slug(mine)}-log-${v.window.since}.csv`, csvText([head, ...out]), "text/csv", `Saved a sheet with a row for each of the ${out.length} matches.`);
 }
 
 // ------------------------------------------------------------------------------------------ events
@@ -523,7 +535,7 @@ function events() {
   const out = Object.entries(v.left_out).map(([k, n]) => `${n} ${k}`).join(", "), partial = v.events.filter(e => !e.whole).length;
   const theirs = kept.length ? h("section", { class: "kept-out" }, h("h3", {}, "Left out by you"), h("ul", {}, kept.map(e => h("li", {}, h("span", {}, e.name || e.id), h("span", { class: "muted" }, onDay(e.date)), h("button", { type: "button", class: "link", onclick: x => leaveOut(e, false, x.target) }, "Put back"))))) : null;
   if (!all.length) return fill(box, h("div", { class: "empty" }, v.published ? `Match results here come from ${v.published.sources.join("; ")}.` : "No events in this window."), theirs);
-  fill(box, h("p", { class: "lead" }, "Everything on file. Open an event to see who played what, put a deck's name right, or leave the event out of the numbers."
+  fill(box, lead("Everything on file. Open an event to see who played what, put a deck's name right, or leave the event out of the numbers."
       + (partial ? ` MTGO publishes the top 32. Where that's the whole field, or nearly, everyone's record counts. In the ${partial} larger one${partial === 1 ? "" : "s"} marked top 8, only the bracket does: the records of the best 32 of 90 players would flatter every deck.` : "")),
     theirs,
     h("table", { class: "fmt-t" },
@@ -636,8 +648,8 @@ async function noteFor(name, box, still) {
   } catch (e) { /* the deck's results are what the drawer is for */ }
 }
 async function copyText(text, done) {
-  try { await navigator.clipboard.writeText(text); toast(done, true); }
-  catch (e) { toast("The browser wouldn't copy it. Use Download instead."); }
+  try { await (PHONE ? Native.ask("copy", { text }) : navigator.clipboard.writeText(text)); toast(done, true); }
+  catch (e) { toast(PHONE ? e.message : "The browser wouldn't copy it. Use Download instead."); }
 }
 function closeDeck() {
   const box = $("#drawer"), had = box.contains(document.activeElement);

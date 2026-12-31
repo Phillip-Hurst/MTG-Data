@@ -16,10 +16,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.webkit.WebViewCompat
 import org.json.JSONObject
 
-/** The four checks. The screen is assets/checks.html, and this is what it can ask the phone for. */
+/** The first screen: into Matchup Lab, how to use it, and the checks of who answers a phone. The screen is assets/home.html,
+ *  and this is what it can ask the phone for. */
 class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
-    private var port = 0
     private var meleeAsk = 0
 
     private val melee = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { got ->
@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // the games stop when Android puts the app to sleep
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // a check stops when Android puts the app to sleep
         web = webView()
         web.webChromeClient = WebChromeClient()
         web.webViewClient = object : WebViewClient() {
@@ -39,9 +39,9 @@ class MainActivity : ComponentActivity() {
                 return true
             }
         }
-        web.addJavascriptInterface(Bridge(), "Phone") // this view only ever shows checks.html
+        web.addJavascriptInterface(Bridge(), "Phone") // this view only ever shows home.html
         show(FrameLayout(this).apply { addView(web) })
-        web.loadUrl("file:///android_asset/checks.html")
+        web.loadUrl("file:///android_asset/home.html")
     }
 
     private fun answer(id: Int, json: String) = runOnUiThread {
@@ -58,13 +58,9 @@ class MainActivity : ComponentActivity() {
         fun ask(id: Int, what: String, arg: String) {
             when (what) {
                 "phone" -> answer(id, about().toString())
-                "start" -> Py.ask(this@MainActivity, "start") {
-                    port = JSONObject(it).optInt("port")
-                    answer(id, it)
-                }
-                "site", "on_file", "played" -> Py.ask(this@MainActivity, what, *(if (what == "played") arrayOf() else arrayOf<Any>(arg))) { answer(id, it) }
-                "play" -> Py.ask(this@MainActivity, "play", arg.toInt()) { answer(id, it) }
-                "open" -> runOnUiThread { startActivity(Intent(this@MainActivity, LabActivity::class.java).putExtra("port", port)) }
+                "start" -> Py.ask(this@MainActivity, "start") { answer(id, it) }
+                "site", "on_file" -> Py.ask(this@MainActivity, what, arg) { answer(id, it) }
+                "open" -> runOnUiThread { startActivity(Intent(this@MainActivity, LabActivity::class.java).putExtra("page", arg)) }
                 "melee" -> runOnUiThread {
                     meleeAsk = id
                     melee.launch(Intent(this@MainActivity, MeleeActivity::class.java).putExtra("event", arg))

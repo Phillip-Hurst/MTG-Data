@@ -49,6 +49,7 @@ object Py {
             val part = File(app.cacheDir, "lab.part")
             app.assets.open("lab.zip").use { from -> part.outputStream().use { from.copyTo(it) } }
             part.renameTo(zip)
+            app.cacheDir.listFiles { f -> f.name.startsWith("lab-") && f != zip }?.forEach { it.delete() } // an older install's
         }
         return zip
     }

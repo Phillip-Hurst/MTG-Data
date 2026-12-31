@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to use it, Matchup Lab</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="data.css">
+<link rel="stylesheet" href="format.css">
+</head>
+<body>
+<header class="top">
+  <a class="mark" href="format.html" aria-label="Matchup Lab, the first page"><img src="icon.svg" alt=""></a>
+  <nav class="pages" aria-label="Pages"><a href="format.html">Format</a><a href="index.html">Simulate</a><a href="notes.html">Notes</a></nav>
+  <h1>How to use the app</h1>
+</header>
+
+<main class="guide">
+  <p>Matchup Lab reads tournament results and shows you what you'll face, how your deck does against it, and what other people's lists look like. Here's the quickest way through.</p>
+
+  <ol>
+    <li>
+      <h3>Pick your format</h3>
+      <p>Its name is at the top left. Tap it to switch, and every page follows.</p>
+    </li>
+    <li>
+      <h3>Tell it your deck</h3>
+      <p>Pick a deck on Prep, or copy your list from Moxfield, MTGO or Arena and tap Paste. It works out which deck you're on and remembers it.</p>
+      <a class="btn" href="format.html#prep">Open Prep</a>
+    </li>
+    <li>
+      <h3>Read the field you'll meet</h3>
+      <p>Prep now lists the decks you're most likely to face, with your chance against each. The ones that cost you the most are at the top, so practice those first.</p>
+    </li>
+    <li>
+      <h3>Look up a deck</h3>
+      <p>Decks has everything being played. Tap one for its usual list, its matchups, and a button that copies a real list.</p>
+      <a class="btn" href="format.html#decks">Open Decks</a>
+    </li>
+    <li>
+      <h3>Check a matchup</h3>
+      <p>Matchups shows how one deck does against the rest. It starts on yours.</p>
+      <a class="btn" href="format.html#matchups">Open Matchups</a>
+    </li>
+    <li>
+      <h3>Play some games</h3>
+      <p>Simulate plays your list against real ones, a few hundred games at a time. To test a card swap, add a variant before you tap Run. Keep the app open until it's done.</p>
+      <p>Use it to compare two versions of your list. It doesn't play well enough to tell you how you'll do on the day.</p>
+      <a class="btn" href="index.html">Open Simulate</a>
+    </li>
+  </ol>
+
+  <h2>Reading a win rate</h2>
+  <div class="sample">
+    <svg viewBox="0 0 320 112" role="img" aria-label="A sample win rate: a dot on a bar, with a dashed line at 50%">
+      <line x1="120" x2="120" y1="26" y2="78" stroke="#4a5366" stroke-dasharray="3 4"/>
+      <rect x="146" y="49" width="110" height="7" rx="3.5" fill="#4a5468"/>
+      <circle cx="201" cy="52.5" r="8" fill="#3dbb7f"/>
+      <text x="120" y="96" text-anchor="middle">50%, an even match</text>
+      <text x="201" y="20" text-anchor="middle">The best guess</text>
+      <line x1="201" x2="201" y1="25" y2="41" stroke="#6a7896"/>
+      <text x="316" y="80" text-anchor="end">How far off it could be</text>
+      <line x1="246" x2="246" y1="60" y2="68" stroke="#6a7896"/>
+    </svg>
+  </div>
+  <p>A long bar means there aren't many matches behind it. The color of the dot tells you whether to trust it:</p>
+  <ul class="dots">
+    <li><i style="background:#3dbb7f"></i><span>Better than even, by more than luck.</span></li>
+    <li><i style="background:#e3b553"></i><span>Too close to call.</span></li>
+    <li><i style="background:#e2605f"></i><span>Worse than even, by more than luck.</span></li>
+  </ul>
+
+  <h2>Words you'll see</h2>
+  <dl>
+    <dt>Field</dt><dd>The decks you're likely to face.</dd>
+    <dt>Lately</dt><dd>The last two weeks of results.</dd>
+    <dt>MTGO and paper</dt><dd>Results from Magic Online, and from events played with real cards.</dd>
+    <dt>± 6</dt><dd>The real number could be 6 points higher or lower.</dd>
+  </dl>
+
+  <h2>If there's nothing to show</h2>
+  <p>The app opens on results since the last set or ban, and early on that can be thin. Duel Commander has published lists but no match records yet, so there are no win rates. Pick a longer stretch in the first box under the tabs.</p>
+
+  <h2>What isn't in the app yet</h2>
+  <p>It can't fetch new results by itself. It shows the ones it came with, and the next version brings newer ones. It has the formats in the menu at the top left, and you can't add another.</p>
+  <p>Tap any card's name to see the card. Anything else that looks broken probably is, so tell whoever sent you the app.</p>
+</main>
+<div class="toast hidden" id="toast" role="alert"></div>
+<script defer src="ui.js"></script>
+</body>
+</html>

@@ -157,17 +157,19 @@ async function boot() {
   }
   Lab.start({ format: () => $("#format").value, pick: pickFormat, formats: newFormats, fresh: (name, said) => { if (name === S.format && !S.poolName) loadFormat(); toast(said || `${name} is up to date.`, true); }, say: toast });
   const st = S.info.settings || {};
-  S.games = st.games || 1000;
+  const own = !PHONE || st.phone;  // the first version for phones kept a PC's sizes without being asked
+  S.games = own && st.games || (PHONE ? 200 : 1000);
   S.policy = st.policy || "aggro-tapout";
   S.realistic = st.realistic !== false;
   $("#opp-style").value = S.realistic ? "real" : "simple";
   S.turns = (st.v >= 4 && st.turns) || 15;  // 10 was the default before 4.0, and left 44% of games against Four-Color Control going
-  S.top = st.top || 10;
+  S.top = own && st.top || (PHONE ? 5 : 10);
   S.workers = Math.max(1, Math.min(S.info.cores, st.workers || Math.max(1, S.info.cores - 1)));
   S.styles = st.styles || {};
   S.variants = (st.variants || []).map(v => v.map(x => ({ out: x.out || "", in: x.in || "" })));
   S.deck.text = st.deck || "";
   S.deck.name = st.deck_name || null;
+  S.lists = st.lists || {};
   S.poolName = st.pool || null;
   S.ticked = new Set(st.ticked || []);
   if (S.ticked.size) { S.mode = "pick"; $('input[name="mode"][value="pick"]').checked = true; }
@@ -195,6 +197,7 @@ async function boot() {
   Lab.paint();
   if (S.poolName) showPool();
   setInterval(() => { if (!S.run || S.run.status !== "running") fetch("/api/run").catch(() => {}); }, 20000);  // keeps the server up, during the first load too
+  if (st.format && sel.value !== st.format) swapList(st.format, sel.value);  // the list that's saved is the last format's
   const handed = ask.get("mine") && sessionStorage.getItem("prep-list");  // your list, from the Prep tab's Simulate it button
   if (handed) {  // in before the format loads, so the load checks it once and saves it, and the list that was here never races it
     sessionStorage.removeItem("prep-list");
@@ -228,10 +231,16 @@ function tickFrom(name) {
   renderOpps();
 }
 
+// How big the run is, before it starts: on a phone it can be minutes. The pace is the last run's.
+function sizeUp() {
+  const n = S.games * chosenOpps().length * (swapLines().length + 1), pace = keep.get(`lab-pace-${S.format}`, 0);
+  if (n && (!S.run || S.run.status !== "running")) setStatus(`${N(n)} games in all${pace ? `, about ${secs(n / pace)}` : ""}`);
+}
 function save() {
+  if (PHONE) sizeUp();
   api("/api/settings", {
-    v: 4, format: S.format, games: S.games, policy: S.policy, realistic: S.realistic, turns: S.turns, top: S.top,
-    workers: S.workers, styles: S.styles, variants: S.variants, deck: $("#deck-text").value, deck_name: S.deck.name, pool: S.poolName,
+    v: 4, phone: PHONE || undefined, format: S.format, games: S.games, policy: S.policy, realistic: S.realistic, turns: S.turns, top: S.top,
+    workers: S.workers, styles: S.styles, variants: S.variants, deck: $("#deck-text").value, deck_name: S.deck.name, lists: S.lists, pool: S.poolName,
     ticked: S.mode === "pick" ? [...S.ticked] : [],
   }).catch(() => {});
 }
@@ -253,9 +262,19 @@ function noOpponents(why) {
   if (why) fill($("#opps-empty"), h("p", {}, why), h("button", { type: "button", onclick: loadFormat }, "Try again"));
 }
 
+// Your list and its variants, kept for each format: a Standard list is never legal in Duel Commander. A format you haven't
+// brought a list to starts with none.
+function swapList(from, to) {
+  S.lists = { ...S.lists, [from]: { deck: $("#deck-text").value, name: S.deck.name, variants: S.variants } };
+  const { deck = "", name = null, variants = [] } = S.lists[to] || {};
+  $("#deck-text").value = S.deck.text = deck; S.deck.name = name; S.deck.check = null; S.variants = variants;
+  renderVariants();
+  if (!deck.trim()) checkDeck();  // clears what it said about the last one. A list is checked once the format's cards are in
+}
+
 async function loadFormat() {
   const mine = loadFormat.n = (loadFormat.n || 0) + 1;  // a slow load the user has moved on from must not paint over the next one
-  if (S.format !== $("#format").value) { S.format = $("#format").value; Past.load(); }
+  if (S.format !== $("#format").value) { if (S.format) swapList(S.format, $("#format").value); S.format = $("#format").value; Past.load(); }
   $("#fmt-status").className = "fmt-status spinning";
   $("#fmt-status").textContent = `Loading ${S.format}: card data, Forge scripts and opponents' lists. The first load downloads them and can take several minutes…`;
   noOpponents(null);
@@ -316,7 +335,7 @@ async function checkDeck() {
       fillDeckCards(r);
     } else {
       st.className = "deck-status bad";
-      st.textContent = r.error + (r.problems || []).slice(0, 8).map(p => `\n• ${p}`).join("");
+      st.textContent = r.error + (r.problems || []).slice(0, 8).map(p => `\n• ${p.replace("pass --commander or put it", "put it")}`).join("");
     }
   } catch (e) {
     if (stale()) return;
@@ -386,7 +405,7 @@ $("#deck-file").addEventListener("change", async e => {
 });
 $("#deck-paste").addEventListener("click", async () => {
   try {
-    const t = await navigator.clipboard.readText();
+    const t = PHONE ? (await Native.ask("paste")).text : await navigator.clipboard.readText();
     if (!t.trim()) { toast("The clipboard is empty."); return; }
     $("#deck-text").value = t;
     S.deck.name = "pasted list";
@@ -395,7 +414,7 @@ $("#deck-paste").addEventListener("click", async () => {
     $("#deck-text").classList.remove("hidden");
     $("#deck-toggle").textContent = "Hide list";
     $("#deck-text").focus();
-    toast("The browser didn't let the page read the clipboard: paste into the box with Ctrl+V.");
+    toast(PHONE ? e.message : "The browser didn't let the page read the clipboard: paste into the box with Ctrl+V.");
   }
 });
 
@@ -562,6 +581,7 @@ async function pollRun(quiet = false) {
   clearTimeout(pollTimer);
   try { S.run = await api("/api/run"); } catch (e) { if (!quiet) setStatus("Lost the lab server: is its window still open?", true); return; }
   paintRun();
+  if (PHONE && quiet && S.run.status === "done") sizeUp();  // it was over before this page opened
   if (S.run.status === "running") pollTimer = setTimeout(pollRun, 700);
   else if (S.run.results && S.shown !== S.run.id) {  // a run that's over is put on screen once: after that a past one can take its place
     S.shown = S.run.id;
@@ -587,14 +607,14 @@ function paintRun() {
   $("#run").textContent = running ? "Running…" : "Run";
   const frac = r.total ? r.done / r.total : 0;
   $("#bar").style.width = `${(running || r.status === "done" || r.status === "stopped" ? frac : 0) * 100}%`;
-  if (r.status === "idle") { setStatus(""); return; }
+  if (r.status === "idle") { setStatus(""); if (PHONE) sizeUp(); return; }
   if (r.status === "error") { setStatus(r.error, true); return; }
   const played = r.done - (r.resumed || 0);
   const left = running && played > 0 ? (r.total - r.done) * r.elapsed / played : null;
   let t = `${N(r.done)} / ${N(r.total)} games · ${secs(r.elapsed)}`;
   if (left !== null && r.done < r.total) t += ` · about ${secs(left)} left`;
   if (r.resumed) t += ` · ${N(r.resumed)} reused from a saved run`;
-  if (r.status === "done") t = `Done: ${t}`;
+  if (r.status === "done") { t = `Done: ${t}`; if (played > 0 && r.elapsed > 5) keep.set(`lab-pace-${r.results ? r.results.format : S.format}`, played / r.elapsed); }
   if (r.status === "stopped") t = `Stopped: ${t}. Run again with the same settings to carry on.`;
   setStatus(t);
 }
@@ -746,7 +766,7 @@ function sizeTable() {
   if (!t) return;
   const hgt = t.clientHeight, wid = t.clientWidth;
   // the height budget: mid bar and paddings ~150px, then both hands and both battlefields scale with u
-  const u = Math.max(0.5, Math.min(1.35, Math.min((hgt - 150) / 700, (wid - 300) / 900)));
+  const u = PHONE ? 0.62 : Math.max(0.5, Math.min(1.35, Math.min((hgt - 150) / 700, (wid - 300) / 900)));
   t.style.setProperty("--u", u);
   t.style.fontSize = "";
 }
@@ -770,7 +790,7 @@ function renderReplay() {
     const it = R.real && Games.beside(R, i);
     if (it) log.append(it);
   });
-  body.append(h("div", { class: "log" }, h("div", { class: "lh" }, h("span", {}, "Game log"), h("span", {}, "← → step · Shift jumps a turn · Space plays")), log));
+  body.append(h("div", { class: "log" }, h("div", { class: "lh" }, h("span", {}, "Game log"), h("span", {}, PHONE ? "Tap a line to go to it" : "← → step · Shift jumps a turn · Space plays")), log));
   box.append(body);
   sizeTable();
   paintStep();
@@ -860,7 +880,8 @@ function paintStep() {
   paintCards(tt);
   for (const li of $$(".log li")) li.classList.toggle("on", Number(li.dataset.i) === S.step);
   const on = $(".log li.on");
-  if (on) on.scrollIntoView({ block: "nearest" });
+  if (on && PHONE) on.parentElement.scrollTop = on.offsetTop - on.parentElement.offsetTop - 60;  // the log alone: the page stays on the table
+  else if (on) on.scrollIntoView({ block: "nearest" });
 }
 
 function handEl(P, who) {

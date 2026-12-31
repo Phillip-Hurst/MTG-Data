@@ -1,7 +1,8 @@
-"""Put the tool, and a format's results to start with, where the Android build picks them up.
+"""Put the tool, and the results of a format or more, where the Android build picks them up.
 
-    python android/pack.py --format Standard --deck "my list.txt"
-    python android/pack.py --data path/to/scrapes --format Standard --deck "my list.txt"
+    python android/pack.py                                          every format you track
+    python android/pack.py --format Standard --format "Duel Commander"
+    python android/pack.py --format "Standard=path/to/scrapes"      results from somewhere else
 
 It writes android/app/src/main/assets/lab.zip, which git ignores. Your notes, your games and your home folder's settings
 don't go in. The results do, with the names you've corrected, so think before you pass the finished app on.
@@ -19,13 +20,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
+from mtg_data.analyze import pool as pools  # noqa: E402
+from mtg_data.core import workspace  # noqa: E402
 from mtg_data.core.paths import resolve_data_dir  # noqa: E402
 from mtg_data.sim import cardpool  # noqa: E402
 
 OUT = os.path.join(HERE, "app", "src", "main", "assets", "lab.zip")
 CODE = ("src/mtg_data", "config")
 SKIP = {"__pycache__", "archive", "arena", "simulations", "untapped_logs"}
-UNREAD = {"foreignData", "rulings", "purchaseUrls"}  # nothing in the tool reads these, and they're most of the file
+# Nothing in the tool reads these, and they're most of the file.
+UNREAD = {"foreignData", "rulings", "purchaseUrls", "identifiers", "leadershipSkills", "relatedCards", "edhrecRank",
+          "edhrecSaltiness", "convertedManaCost", "faceConvertedManaCost"}  # fmt: skip
 
 
 def files(folder):
@@ -45,6 +50,8 @@ def cards(folder, fmt):
     for name, faces in cardpool.load_atomic(folder).items():
         if any(key in (face.get("legalities") or {}) for face in faces):
             kept[name] = [{k: v for k, v in face.items() if k not in UNREAD} for face in faces]
+            for face in kept[name]:
+                face["legalities"] = {k: v for k, v in (face.get("legalities") or {}).items() if k == key}
     if len(kept) < 500:
         raise SystemExit(f"pack: the card file has {len(kept)} {fmt} cards, so something's wrong. Nothing written.")
     out = io.BytesIO()
@@ -53,16 +60,23 @@ def cards(folder, fmt):
     return len(kept), out.getvalue()
 
 
+def newest(folder, fmt):
+    """The day of the newest list on file, which the app's first screen says."""
+    days = [x.date for x in pools.load(folder, fmt, "2000-01-01").lists if x.date]
+    if not days:
+        raise SystemExit(f"pack: no {fmt} results in {folder}. Update the format first, or say where they are.")
+    return max(days)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--format", default="Standard")
-    ap.add_argument("--data", help="the format's results folder (default: the one this tool uses)")
-    ap.add_argument("--deck", required=True, help="a list to time the simulator with")
+    ap.add_argument("--format", action="append", help="a format, or Format=folder. Give it once for each")
     a = ap.parse_args(argv)
-    folder = a.data or resolve_data_dir(a.format)
-    if not any(n.endswith("_latest.json") for n in os.listdir(folder)):
-        raise SystemExit(f"pack: no results in {folder}. Update the format first, or say where they are with --data.")
-    n, small = cards(folder, a.format)
+    asked = [f.partition("=")[::2] for f in a.format or workspace.formats()]
+    if not asked:
+        raise SystemExit("pack: no format to pack. Say which with --format.")
+    where = {fmt: folder or resolve_data_dir(fmt) for fmt, folder in asked}
+    ready = {fmt: (folder, newest(folder, fmt), *cards(folder, fmt)) for fmt, folder in where.items()}
     count = 0
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
@@ -70,18 +84,18 @@ def main(argv=None):
             for path in files(os.path.join(ROOT, part)):
                 z.write(path, "code/" + os.path.relpath(path, ROOT).replace(os.sep, "/"))
                 count += 1
-        for path in files(folder):
-            name = os.path.relpath(path, folder).replace(os.sep, "/")
-            if name == cardpool.CACHE_NAME:
-                z.writestr("data/" + name, small)
-            else:
-                z.write(path, "data/" + name)
-            count += 1
-        with open(a.deck, encoding="utf-8") as fh:
-            z.writestr("deck.txt", fh.read())
-        z.writestr("pack.json", json.dumps({"format": a.format}))
-    size = os.path.getsize(OUT) / 1e6
-    print(f"pack: {count} files and {n:,} {a.format} cards, {size:.1f} MB: {os.path.relpath(OUT)}")
+        for fmt, (folder, _day, _n, small) in ready.items():
+            for path in files(folder):
+                name = os.path.relpath(path, folder).replace(os.sep, "/")
+                if name == cardpool.CACHE_NAME:
+                    z.writestr(f"data/{fmt}/{name}", small)
+                else:
+                    z.write(path, f"data/{fmt}/{name}")
+                count += 1
+        z.writestr("pack.json", json.dumps({"formats": {fmt: day for fmt, (_folder, day, *_) in ready.items()}}))
+    for fmt, (_folder, day, n, _small) in ready.items():
+        print(f"pack: {fmt}, {n:,} cards, results to {day}")
+    print(f"pack: {count} files, {os.path.getsize(OUT) / 1e6:.1f} MB: {os.path.relpath(OUT)}")
     return 0
 
 
