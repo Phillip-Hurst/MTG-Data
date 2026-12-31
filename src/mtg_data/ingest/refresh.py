@@ -111,11 +111,9 @@ def browser_python():
 def steps(fmt, notes_dir, today=None):
     """What one format needs, in order."""
     out = _steps(fmt, notes_dir, today)
-    if not PHONE:
-        return out
-    # A PC fetches its card file itself. And the app has to stay on screen for melee.gg's window, so what reads melee.gg
-    # comes while whoever pressed Update is still there.
-    return [Step("fetch-cards", soft=True), *sorted(out, key=lambda s: not s or s.cmd not in MELEE)]
+    if PHONE:  # the app has to stay on screen for melee.gg's window, so that comes while whoever pressed Update is still there
+        out.sort(key=lambda s: not s or s.cmd not in MELEE)
+    return [Step("fetch-cards", soft=True), *out]
 
 
 def _steps(fmt, notes_dir, today):

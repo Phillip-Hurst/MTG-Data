@@ -25,7 +25,7 @@ from mtg_data.core import events as event_index  # noqa: E402
 from mtg_data.core import workspace  # noqa: E402
 from mtg_data.core.paths import resolve_data_dir  # noqa: E402
 from mtg_data.ingest import fetch_cards  # noqa: E402
-from mtg_data.sim import cardpool, formats  # noqa: E402
+from mtg_data.sim import cardpool, forge, formats  # noqa: E402
 
 OUT = os.path.join(HERE, "app", "src", "main", "assets", "lab.zip")
 CODE = ("src/mtg_data", "config")
@@ -75,7 +75,7 @@ def main(argv=None):
         raise SystemExit("pack: no format to pack. Say which with --format.")
     where = {fmt: folder or resolve_data_dir(fmt) for fmt, folder in asked}
     ready = {fmt: (folder, newest(folder, fmt), *cards(folder, fmt)) for fmt, folder in where.items()}
-    count = 0
+    count, scripts = 0, 0
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED) as z:
         for part in CODE:
@@ -85,6 +85,10 @@ def main(argv=None):
         for fmt, (folder, _day, _n, small) in ready.items():
             for path in files(folder):
                 name = os.path.relpath(path, folder).replace(os.sep, "/")
+                if name == forge.CACHE_NAME:  # every format's copy is the same, so the app shares one out (phone.py)
+                    scripts += 1
+                    if scripts > 1:
+                        continue
                 if name == cardpool.CACHE_NAME:
                     z.writestr(f"data/{fmt}/{name}", small)
                 else:

@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from mtg_data.sim import lab_data, lab_server
+from mtg_data.sim import cardpool, lab_data, lab_server
 
 ANDROID = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "android")
 IN_APP = os.path.join(ANDROID, "app", "src", "main", "python")
@@ -75,6 +75,22 @@ def test_the_pack_has_the_tool_and_the_results_and_no_games_of_yours(tmp_path, m
     assert len(cards) == 601 and "Old Card" not in cards, "only this format's cards"
     assert set(cards["Card 1"][0]) == {"name", "text", "legalities"}, "the parts nothing reads are most of the file"
     assert "Standard, 601 cards, results to 2026-12-27" in capsys.readouterr().out
+
+
+def test_forges_scripts_go_in_once_and_every_format_gets_them(tmp_path, monkeypatch):
+    std, duel, home = _scrapes(tmp_path), _scrapes(tmp_path, folder="dc", fmt="duel"), tmp_path / "phone"
+    for d in (std, duel):
+        (d / "forge_cards.json.gz").write_bytes(b"scripts")
+    archive = _pack(tmp_path, monkeypatch, std, Duel_Commander=duel)
+    with zipfile.ZipFile(archive) as z:
+        assert [n for n in z.namelist() if n.endswith("forge_cards.json.gz")] == ["data/Standard/forge_cards.json.gz"]
+    about = phone.unpack(archive, str(home), "1")
+    _program(tmp_path, f"""
+import phone
+phone._tool({about["lab"]!r}, {about["code"]!r}, {str(home)!r})
+""")
+    for fmt in ("Standard", "Duel Commander"):
+        assert (home / "lab" / fmt / "scrapes" / "forge_cards.json.gz").read_bytes() == b"scripts"
 
 
 def test_a_pack_with_hardly_any_cards_or_no_results_isnt_written(tmp_path, monkeypatch):
@@ -254,11 +270,68 @@ def test_the_card_file_is_read_a_card_at_a_time(tmp_path):
     assert open(path, "rb").read() == had and os.listdir(tmp_path) == [CARDS], "half a file never replaces a whole one"
 
 
-def test_the_card_file_is_only_fetched_when_something_has_changed(tmp_path):
+def test_a_pc_keeps_every_card_and_shares_one_download(tmp_path, monkeypatch, capsys):
+    """MTGJSON's 53 MB file sat in each format's folder, and each one was fetched again every week."""
+    import urllib.request
+
+    from mtg_data.core import workspace
+    from mtg_data.ingest import fetch_cards
+
+    where = {f: tmp_path / f for f in ("Standard", "Modern", "Legacy")}
+    for d in where.values():
+        d.mkdir()
+    monkeypatch.setattr(workspace, "formats", lambda: {f: {"scrapes": str(d)} for f, d in where.items()})
+    monkeypatch.setattr(fetch_cards, "resolve_data_dir", lambda f: str(where[f]))
+    made, asked = dt.date.today().isoformat(), []
+    cards = {f"Card {i}": _card() for i in range(700)} | {"Old Card": _card("vintage")}
+    whole = gzip.compress(json.dumps({"meta": {"date": made}, "data": cards}).encode())
+
+    def site(req, timeout):
+        asked.append(req.full_url)
+        return io.BytesIO(whole)
+
+    def run(fmt, *more):
+        monkeypatch.setattr(sys, "argv", ["mtg", "--format", fmt, *more])
+        return fetch_cards.main(), capsys.readouterr().out
+
+    def held(fmt):
+        with gzip.open(where[fmt] / CARDS, "rt", encoding="utf-8") as fh:
+            return json.load(fh)["data"]
+
+    monkeypatch.setattr(urllib.request, "urlopen", site)
+    assert run("Standard")[0] == 0
+    assert asked == ["https://mtgjson.com/api/v5/AtomicCards.json.gz"]
+    kept = held("Standard")
+    assert len(kept) == 701
+    assert kept["Old Card"][0]["legalities"] == {"vintage": "Legal"}, "so a list is told it isn't legal"
+    assert set(kept["Card 1"][0]) == {"name", "text", "legalities"}
+    assert "copied" in run("Modern")[1] and held("Modern") == kept and len(asked) == 1
+
+    monkeypatch.setattr(fetch_cards, "WHOLE", len(whole) - 1)  # cardpool put the whole file in this one's folder
+    (where["Legacy"] / CARDS).write_bytes(whole)
+    assert "copied" in run("Legacy")[1] and held("Legacy") == kept
+    for d in where.values():
+        (d / CARDS).unlink(missing_ok=True)
+    (where["Legacy"] / CARDS).write_bytes(whole)
+    assert "cut down" in run("Legacy")[1] and held("Legacy") == kept and len(asked) == 1
+    assert os.listdir(where["Legacy"]) == [CARDS]
+
+    old = "2026-01-05"
+    with gzip.open(where["Legacy"] / CARDS, "wt") as fh:
+        json.dump({"meta": {"date": old}, "data": cards}, fh)
+    os.utime(where["Legacy"] / CARDS, (1, 1))
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(OSError("no answer")))
+    assert run("Legacy")[0] == 1
+    assert os.path.getmtime(where["Legacy"] / CARDS) == 1, "an old file doesn't pass for a new one"
+
+
+def test_the_card_file_is_only_fetched_when_something_has_changed(tmp_path, monkeypatch):
     from mtg_data.ingest import fetch_cards
 
     path = str(tmp_path / CARDS)
     day = dt.date(2026, 12, 31)
+    assert fetch_cards.KEEP_DAYS < cardpool.MAX_AGE_DAYS, "before cardpool goes for the whole file"
+    monkeypatch.setattr(fetch_cards, "KEEP_DAYS", 30)  # as on a phone
     assert "none on file" in fetch_cards.wanted(path, "Standard", day)
     for made, fmt, why in (("2026-12-10", "Standard", ""), ("2026-11-01", "Standard", "it's from 2026-11-01"),
                            ("2026-12-10", "Commander", "the format changed on 2026-12-14")):  # fmt: skip

@@ -151,7 +151,7 @@ def test_commander_has_every_page_but_the_simulator(home):
     """It's four players, and its results are mtgtop8's cEDH tournaments."""
     workspace.add("Commander")
     steps = [s.cmd for s in refresh.steps("Commander", "x") if s]
-    assert steps == ["build-card-pool", "fetch-mtgtop8-events", "build-mtgtop8-baseline"]
+    assert steps == ["fetch-cards", "build-card-pool", "fetch-mtgtop8-events", "build-mtgtop8-baseline"]
     assert not next(s for s in refresh.steps("Commander", "x") if s and s.cmd == "fetch-mtgtop8-events").soft, "it's the only source"
     app = lab_server.Lab()
     assert "Commander" not in app.format_list()
@@ -248,9 +248,11 @@ def test_a_new_format_is_filled_before_the_usual_steps(home, monkeypatch):
     workspace.add("Modern")
     code, ran = _main(monkeypatch, "--format", "Modern")
     cmds = [c for _f, c in ran]
-    assert code == 0 and cmds[:4] == ["build-card-pool", "build-mtgtop8-baseline", "fetch-mtgtop8-events", "fetch-mtgo-json"]
-    assert cmds[4:] == [c for c in dict.fromkeys(s.cmd for s in refresh.steps("Modern", "x")) if c != "fetch-mtgtop8-events" and c not in cmds[:4]] or "fetch-mtgo" in cmds[4:]
-    assert len(cmds) == len(run_state.read()["steps"])
+    assert code == 0 and cmds[0] == "fetch-cards"
+    cmds = cmds[1:]
+    assert cmds[:4] == ["build-card-pool", "build-mtgtop8-baseline", "fetch-mtgtop8-events", "fetch-mtgo-json"]
+    assert cmds[4:] == [c for c in dict.fromkeys(s.cmd for s in refresh.steps("Modern", "x")) if c not in ("fetch-cards", "fetch-mtgtop8-events", *cmds[:4])] or "fetch-mtgo" in cmds[4:]
+    assert len(cmds) + 1 == len(run_state.read()["steps"])
     assert not any(s.args for s in refresh.todo("Duel Commander", "x", first=True) if s.cmd == "check-dc-banlist"), "with no decks on file, --audit fails"
     _fill("Modern")
     assert "build-card-pool" not in [c for _f, c in _main(monkeypatch, "--format", "Modern")[1]]

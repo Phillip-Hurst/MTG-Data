@@ -97,7 +97,7 @@ def test_one_format_that_breaks_doesnt_take_the_others_or_the_note_with_it(place
     monkeypatch.setattr(refresh, "questions", broken)
     assert refresh.main([]) == 1 and {f for f, _c in ran} == {FMT, "Modern"}
     note = open(os.path.join(os.path.dirname(place[FMT]), "n", refresh.NOTE), encoding="utf-8").read()
-    assert str(error) in note and "Modern: 8 step(s) worked." in note
+    assert str(error) in note and "Modern: 9 step(s) worked." in note
     monkeypatch.setattr(refresh, "todo", lambda f, *a, **k: [] if f == "Modern" else [types.SimpleNamespace(cmd="x")])
     assert refresh.main([]) == 1 and run_state.read()["finished"], "and the same for a break nobody foresaw"
 

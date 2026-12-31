@@ -135,8 +135,11 @@ def _tool(lab, code, home):
     # A card file a week old would be replaced with the whole of MTGJSON's, which a phone can't open. An update has its
     # own way of fetching it (fetch_cards.py), so here it's never a week old.
     from mtg_data.core import workspace
+    from mtg_data.ingest import fetch_cards
 
     for meta in workspace.formats().values():
+        with contextlib.suppress(OSError):
+            fetch_cards.scripts(meta["scrapes"])  # the app comes with one copy for all of them
         with contextlib.suppress(OSError):
             os.utime(os.path.join(meta["scrapes"], "mtgjson_AtomicCards.json.gz"))
 

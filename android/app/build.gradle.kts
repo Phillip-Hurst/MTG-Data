@@ -15,7 +15,7 @@ android {
         targetSdk = 36
         versionCode = 3
         versionName = "test 3"
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // phones, and the emulator
+        ndk { abiFilters += if (hasProperty("emulator")) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

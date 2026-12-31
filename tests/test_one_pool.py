@@ -489,8 +489,8 @@ def test_what_mtgo_left_out_is_asked_for_again_later_in_the_run(two_formats):
 
     ran.clear()
     assert {s: state for s, state, _t in refresh.one_format(FMT, runner=down_then_up)} == dict.fromkeys(
-        ["fetch-mtgtop8-events", "fetch-named-lists", "fetch-melee", "build-refs-from-melee", "fetch-mtgo", "classify-decks",
-         "build-baseline", "update-archetypes"], "ok")  # fmt: skip
+        ["fetch-cards", "fetch-mtgtop8-events", "fetch-named-lists", "fetch-melee", "build-refs-from-melee", "fetch-mtgo",
+         "classify-decks", "build-baseline", "update-archetypes"], "ok")  # fmt: skip
     events.note_status(data, "mtgo.com", True, "x", 1, gap=None)
     ran.clear()
     refresh.one_format(FMT, runner=lambda argv, env: ran.append(argv[0]) or 0)

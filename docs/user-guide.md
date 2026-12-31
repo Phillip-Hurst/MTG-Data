@@ -372,7 +372,7 @@ That guard is not hypothetical. In August 2026, 1,316 of 1,708 pairing rows in a
 
 **`build-card-pool`** caches a format's legal cards from Scryfall, which is what the validator judges against.
 
-**`fetch-cards`** writes the simulator's card file with one format's cards in it, a card at a time. The Android app uses it, because MTGJSON's whole file takes 770 MB to open. A PC fetches the whole one by itself.
+**`fetch-cards`** writes the simulator's card file with only what the tool reads of each card: 4 MB, where MTGJSON's is 53. One download does for every format on a PC. The Android app keeps one format's cards at a time.
 
 **`fetch-card-names`** reads the other names cards are printed under, so a list with Paths of the Dead in it is a list with Cavern of Souls. `build-card-pool` runs it too. When you paste a list with a name that's newer than your copy, Prep and Simulate look it up on Scryfall and remember it.
 

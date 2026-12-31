@@ -23,6 +23,13 @@
   anybody has named.
 - **An update finds the mtgtop8 events it missed.** It read the newest 20 and stopped, so a week or two away lost the rest. It goes
   back page by page to the last one you have.
+- **The card file is 4 MB, and there's one download for all your formats.** MTGJSON's file is 53 MB, and each format kept a copy and
+  fetched it again every week. An update now keeps every card and drops what nothing reads, which is mostly what cards are called
+  in other languages. Files you already have are cut down the first time. The simulator opens its cards in half a second, with
+  175 MB of memory where it took 776, and plays the same games.
+- **The Android app is 36 MB. It was 55.** It carried the emulator's copy of Python, and a copy of the simulator's card scripts for
+  every format.
+- **The photos in the docs are a third of the size.** They were two thirds of the repo, and of what installing the plugin fetches.
 
 ## 4.3.2 - 2026-12-30
 

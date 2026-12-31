@@ -24,6 +24,8 @@ The app is `android/app/build/outputs/apk/debug/app-debug.apk`. Raise `versionCo
 that has the app already won't take it. Installed over an older one, it keeps the notes, runs, formats, and deck names made on
 the phone, and the phone's own results where it has read them since the app was packed.
 
+That's a phone's app. The emulator on a PC needs `-Pemulator` on the end, which adds 15 MB.
+
 ## How it works
 
 - `phone.py` unpacks the tool and starts Matchup Lab's own server on 127.0.0.1. The pages are the ones a PC opens,
@@ -41,4 +43,4 @@ the phone, and the phone's own results where it has read them since the app was 
 - mtgo.com gives out blank pages some days, so each go at it stops after 12 minutes (`--minutes` in `fetch-mtgo-json`). It reads
   the newest first, and the next update takes up the rest.
 - `fetch-cards` keeps the card file down to one format's cards. The whole one is more than a phone can open. Forge's card scripts
-  come with the app, because fetching them takes git.
+  come with the app, because fetching them takes git. It holds one copy, and each format's folder gets its own from that.

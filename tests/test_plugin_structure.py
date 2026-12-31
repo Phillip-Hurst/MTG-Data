@@ -18,6 +18,15 @@ import os
 import re
 
 
+def test_a_photo_in_the_docs_is_a_small_one():
+    """The photos were 8.5 of the repo's 12.8 MB, and git keeps every version of each. 256 colors do."""
+    from pathlib import Path
+
+    photos = {p.name: p.stat().st_size for p in (Path(__file__).parent.parent / "docs" / "img").iterdir()}
+    big = [f"{name} {size // 1000} KB" for name, size in photos.items() if size > 500_000]
+    assert not big, "save them with a palette, as Pillow's quantize or pngquant does"
+
+
 def test_local_scrape_backups_never_ship():
     """
     2026-09-08: package.py builds the bundle from the working directory, not

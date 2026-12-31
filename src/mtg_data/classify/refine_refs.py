@@ -120,13 +120,12 @@ def collisions(refs, threshold=0.60):
     return out
 
 
-def do_gates(refs, pools, write, threshold=0.60):
+def do_gates(refs, pools, threshold=0.60):
     pairs = collisions(refs, threshold)
     if not pairs:
         print("\nNo colliding pairs. Nothing to gate.")
-        return 0
+        return
     print(f"\n{len(pairs)} colliding pair(s). What separates them, from the decks:\n")
-    changed = 0
     for overlap, a, b in pairs:
         da, db = pools.get(a, []), pools.get(b, [])
         print(f"  {a}  vs  {b}   ({overlap:.0%} shared, {len(da)}/{len(db)} decks)")
@@ -147,32 +146,7 @@ def do_gates(refs, pools, write, threshold=0.60):
             print(f"    only {a} plays: {', '.join(only_a)}")
         if only_b:
             print(f"    only {b} plays: {', '.join(only_b)}")
-        if False:  # never auto-applied; see the module docstring
-            # Only ever the `requires` half, never `excludes`.
-            #
-            # Applying both sides looked symmetric and was wrong. Near-identical
-            # archetypes share most of their cards, so a deck often holds cards
-            # from both lists: excluded from A, and not always satisfying B's
-            # requires. On 2026-09-07 that turned 174 margin ties into 205
-            # coverage failures — the gate disqualified both sides instead of
-            # picking one.
-            #
-            # A one-sided requires is enough. A deck with B's distinctive cards
-            # is eligible for both and outscores on B; a deck without them is
-            # eligible for A and unaffected. Nothing can be stranded.
-            #
-            # `excludes` still exists for hand-authoring, where a person knows
-            # the distinction is an absence — Mono Green Landfall not playing
-            # the white half is the case it was built for.
-            side = b if only_b else a
-            cards = only_b or only_a
-            refs[side]["requires"] = sorted(
-                set(refs[side].get("requires") or []) | set(cards))
-            print(f"    -> {side} requires any of them; {a if side == b else b} "
-                  f"left open so nothing is stranded")
-            changed += 1
         print()
-    return changed
 
 
 def main():
@@ -200,7 +174,7 @@ def main():
     if args.signatures:
         changed += do_signatures(refs, pools, args.write)
     if args.gates:
-        do_gates(refs, pools, False, args.overlap)
+        do_gates(refs, pools, args.overlap)
         print("  Gates are reported, never written. Applying them in bulk was "
               "measured on 2026-09-07 and cost 151 classifications.\n"
               "  Add the ones you agree with by hand to archetype_refs.json.")
