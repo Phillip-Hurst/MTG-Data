@@ -17,6 +17,7 @@ import types
 
 PIECE = 200_000  # characters of an answer read at a time: some are megabytes
 PERSON = 120  # seconds somebody gets to answer "are you a person"
+WORDS = {"/Search": "Looking for events", "/Tournament/": "Reading an event", "/Decklist/": "Reading the decklists"}
 glass = None  # the window itself: Window.kt in the app, and something else in the tests
 
 
@@ -55,7 +56,7 @@ class Request:
 
 class Page:
     def __init__(self):
-        self._heard, self._ids = {"request": [], "response": []}, itertools.count(1)
+        self._heard, self._ids, self._doing = {"request": [], "response": []}, itertools.count(1), ""
         _tell(glass.open())
 
     # ----------------------------------------------------------------------------------------- talking to the page
@@ -107,6 +108,8 @@ class Page:
 
     # ----------------------------------------------------------------------------------------- going somewhere
     def goto(self, url, wait_until="load", timeout=30000):
+        what = next((words for part, words in WORDS.items() if part in url), "Reading")
+        self._doing = f"{what} on melee.gg. This closes by itself."
         _tell(glass.go(url))
         return self._arrive(wait_until, timeout)
 
@@ -129,7 +132,7 @@ class Page:
             elif person is None and time.time() > end:
                 raise TimeoutError(f"melee.gg didn't open in {timeout // 1000} s")
             time.sleep(0.25)
-        glass.say("")
+        glass.say(self._doing)
         if wait_until == "networkidle":
             self.wait_for_load_state("networkidle", timeout)
         self._listen()

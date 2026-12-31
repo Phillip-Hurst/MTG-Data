@@ -71,6 +71,12 @@ async function start() {
   note.textContent = through(s.formats);
   $("#how").disabled = false;
 }
+// Back from the pages, where an update may have been run.
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden || $("#how").disabled) return;
+  const s = await ask("start");
+  if (s.ok) $("#through").textContent = through(s.formats);
+});
 $("#dive").onclick = () => ask("open", "format.html");
 $("#how").onclick = () => ask("open", "guide.html?first");
 $("#report").onclick = async () => { const r = await ask("report"); ask("share", `${about}\n\n${r.ok ? r.text : r.said}`); };
