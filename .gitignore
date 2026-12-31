@@ -18,6 +18,8 @@ baselines/
 # archetype_overrides.json holds this user's own deck-label rulings — personal,
 # and it lives in the OneDrive-synced vault, so it doesn't belong in a public repo.
 card_pool_*.json
+mtgjson_AtomicCards.json.gz*
+forge_cards.json.gz*
 event_quarantine_*.json
 archetype_overrides.json
 # Pre-change snapshots the migration scripts drop beside the file they rewrite.
