@@ -97,8 +97,16 @@ def main(argv=None):
         z.writestr("pack.json", json.dumps({"formats": {fmt: read_at(folder) for fmt, (folder, *_) in ready.items()}}))
     for fmt, (_folder, day, n, _small) in ready.items():
         print(f"pack: {fmt}, {n:,} cards, results to {day}")
-    print(f"pack: {count} files, {os.path.getsize(OUT) / 1e6:.1f} MB: {os.path.relpath(OUT)}")
+    print(f"pack: {count} files, {os.path.getsize(OUT) / 1e6:.1f} MB: {shown(OUT)}")
     return 0
+
+
+def shown(path):
+    """A path as short as it goes: from here, or whole when it's on a drive Windows can't reach from here."""
+    try:
+        return os.path.relpath(path)
+    except ValueError:
+        return path
 
 
 if __name__ == "__main__":

@@ -78,6 +78,16 @@ def test_the_pack_has_the_tool_and_the_results_and_no_games_of_yours(tmp_path, m
     assert "Standard, 601 cards, results to 2026-12-27" in capsys.readouterr().out
 
 
+def test_a_pack_on_another_drive_is_said_whole(monkeypatch):
+    """Windows can't put a path on C: relative to a folder on D:, and pack.py fell over saying where the app went."""
+
+    def across(path, start=os.curdir):
+        raise ValueError("path is on mount 'C:', start on mount 'D:'")
+
+    monkeypatch.setattr(pack.os.path, "relpath", across)
+    assert pack.shown(r"C:\Users\me\lab.zip") == r"C:\Users\me\lab.zip"
+
+
 def test_forges_scripts_go_in_once_and_every_format_gets_them(tmp_path, monkeypatch):
     std, duel, home = _scrapes(tmp_path), _scrapes(tmp_path, folder="dc", fmt="duel"), tmp_path / "phone"
     for d in (std, duel):
