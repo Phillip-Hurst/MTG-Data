@@ -201,7 +201,8 @@ class Desk:
         r = run_state.read()
         if r is None or r["id"] != run_id or not r.get("finished"):  # it died before it could say how it went
             said = _tail(log, 1)
-            s.trouble = f"The update stopped by itself (exit code {code}). The last thing it said: {said[0] if said else 'nothing'}"
+            how = "Android closed the update before it was done" if ELSEWHERE else f"The update stopped by itself (exit code {code})"
+            s.trouble = f"{how}. The last thing it said: {said[0] if said else 'nothing'}"
             if r and r["id"] == run_id:
                 with contextlib.suppress(OSError):
                     store.write(run_state.path(), {**{k: v for k, v in r.items() if k not in ("here", "live")}, "finished": dt.datetime.now().isoformat(timespec="seconds"), "code": 1, "lines": [s.trouble]})

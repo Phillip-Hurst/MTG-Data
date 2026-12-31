@@ -67,6 +67,9 @@ SOURCE = {"fetch-melee": "melee.gg", "fetch-mtgo": "mtgo.com", "fetch-mtgo-json"
           "fetch-named-lists": "mtgtop8 names", "fetch-cards": "", "build-card-pool": "", "build-mtgtop8-baseline": "", "check-dc-banlist": ""}  # fmt: skip
 
 
+MELEE = ("fetch-melee", "build-refs-from-melee")  # the steps that open melee.gg's pages
+
+
 class Step(NamedTuple):
     cmd: str
     args: tuple = ()
@@ -112,8 +115,7 @@ def steps(fmt, notes_dir, today=None):
         return out
     # A PC fetches its card file itself. And the app has to stay on screen for melee.gg's window, so what reads melee.gg
     # comes while whoever pressed Update is still there.
-    melee = ("fetch-melee", "build-refs-from-melee")
-    return [Step("fetch-cards", soft=True), *sorted(out, key=lambda s: not s or s.cmd not in melee)]
+    return [Step("fetch-cards", soft=True), *sorted(out, key=lambda s: not s or s.cmd not in MELEE)]
 
 
 def _steps(fmt, notes_dir, today):
@@ -167,6 +169,7 @@ def todo(fmt, notes_dir, first=False, today=None):
     fill = [Step("build-card-pool"), Step("build-mtgtop8-baseline", soft=True), Step("fetch-mtgo-json", ("--since", fortnight.isoformat()), soft=True)]
     cards, early = [[s for s in usual if s.cmd == cmd] for cmd in ("fetch-cards", "fetch-mtgtop8-events")]
     fill = [s for s in fill if s.cmd not in have]
+    early += [s for s in usual if PHONE and s.cmd in MELEE]
     rest = [s for s in usual if s not in cards + early]
     return cards + fill[:2] + early + fill[2:] + rest if "fetch-mtgo" in have else usual
 

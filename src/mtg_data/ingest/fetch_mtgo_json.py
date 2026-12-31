@@ -39,7 +39,7 @@ from datetime import datetime, timedelta
 from mtg_data.core import cardnames, store
 from mtg_data.core import era as mtg_era
 from mtg_data.core import events as event_index
-from mtg_data.core.paths import load_config, resolve_data_dir, resolve_output_dir
+from mtg_data.core.paths import PHONE, load_config, resolve_data_dir, resolve_output_dir
 from mtg_data.ingest.run_notes import append_run_note
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -405,6 +405,8 @@ def main():
     ap.add_argument("--delay", type=float, default=0.4, help="seconds each reader waits between pages")
     ap.add_argument("--workers", type=int, default=4, help="pages read at once, up to 6")
     ap.add_argument("--refetch", action="store_true", help="re-pull events already on file")
+    ap.add_argument("--minutes", type=float, default=12 if PHONE else 0,
+                    help="stop asking for more after this long, newest first; the next run goes on from there")
     args = ap.parse_args()
 
     data_dir = resolve_data_dir(args.format)
@@ -446,6 +448,8 @@ def main():
         return e, ev
 
     got, unread, unsaved = [], [], []
+    ends = time.monotonic() + args.minutes * 60 if args.minutes else float("inf")
+    left = []  # what there was no time for
 
     def save():  # as we go, so a killed run keeps what it fetched
         for path, leagues in ((p5, True), (pc, False)):
@@ -459,24 +463,27 @@ def main():
             for again, (tries, timeout) in enumerate(PASSES):
                 if again and todo:
                     print(f"  {len(todo)} came back empty: asking again", flush=True)
-                failed = []
-                for e, ev in pages.map(functools.partial(read_one, tries=tries, timeout=timeout), todo):
-                    if not ev:
+                failed, answers = [], pages.map(functools.partial(read_one, tries=tries, timeout=timeout), todo)
+                for n, (e, ev) in enumerate(answers, 1):
+                    if ev:
+                        ev["read"] = today
+                        got.append(ev)
+                        unsaved.append(ev)
+                        if len(unsaved) >= 8:
+                            save()
+                        print(f"  {ev['date']}  {ev['name'][:34]:34s} {len(ev['decks'])} deck(s)", flush=True)
+                    else:
                         failed.append(e)
-                        continue
-                    ev["read"] = today
-                    got.append(ev)
-                    unsaved.append(ev)
-                    if len(unsaved) >= 8:
-                        save()
-                    print(f"  {ev['date']}  {ev['name'][:34]:34s} {len(ev['decks'])} deck(s)", flush=True)
+                    if time.monotonic() > ends:
+                        left.extend(failed + todo[n:])
+                        return
                 todo = failed
             unread.extend(todo)
 
         try:
             read_all(todo)
             for wait in LISTING_WAITS:  # a listing that failed while the events were read has often come back by now
-                if not missing:
+                if not missing or time.monotonic() + wait > ends:
                     break
                 print(f"  no listing for {_months(missing)} yet: waiting {wait}s", flush=True)
                 time.sleep(wait)
@@ -516,6 +523,7 @@ def main():
           f"On file: {len(m5)} league(s), {len(mc)} other event(s).")
     ok = bool(loaded or on_file)
     what = f"{len(got)} new event(s), {len(m5) + len(mc)} on file" if ok else "no event could be read"
+    what += f", {len(left)} left for next time" if left else ""
     gaps = [f"mtgo.com wouldn't list {_months(missing)}, so newer events may be missing"] if missing else []
     late = sum(e["date"] < today and e["url"] not in left_alone(blank, today) for e in failed)
     if late:  # today's may not be up yet
@@ -524,6 +532,8 @@ def main():
     event_index.note_status(data_dir, "mtgo.com", ok, what, len(got), gap=gap)
     if gap:
         print(f"  ! {gap}. Run it again in an hour or so.")
+    if left:
+        print(f"  {len(left)} event(s) left for the next run: that's all there was time for")
     if failed:
         asked = sum(tries for tries, _wait in PASSES)
         print(f"  {len(failed)} event(s) had no decks on the page after {asked} tries; the next run asks again:")

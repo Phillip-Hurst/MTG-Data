@@ -456,7 +456,8 @@ for fmt in ("Standard", "Premodern", "Commander", "Duel Commander"):
     for line in said.strip().splitlines():
         steps = line.replace("Duel Commander", "Duel").split()[2:]
         assert steps.count("fetch-cards") == 1 and steps[0] == "fetch-cards", line
-        if "False" in line and "fetch-melee" in steps:
-            both = ["fetch-melee", "build-refs-from-melee"]
-            assert steps[1:3] == both, "its window needs the app on screen, so it comes while somebody's there"
+        if "fetch-melee" in steps:  # its window needs the app on screen, so it comes while somebody's there
+            at = steps.index("fetch-melee")
+            assert steps[at + 1] == "build-refs-from-melee"
+            assert not [s for s in steps[:at] if s.startswith("fetch-mtgo")], line
         assert ("fetch-melee" in steps) == (line.split()[0] in ("Standard", "Premodern")), "it has a browser of its own"

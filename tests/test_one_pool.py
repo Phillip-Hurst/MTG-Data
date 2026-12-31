@@ -174,11 +174,11 @@ def _page(*days):
     return "".join(f'<a href="/decklist/standard-challenge-16-{d}{d.replace("-", "")}">x</a>' for d in days)
 
 
-def _fetch(tmp_path, monkeypatch, get, until="2026-12-24"):
+def _fetch(tmp_path, monkeypatch, get, until="2026-12-24", more=()):
     monkeypatch.setattr(mj, "get", get)
     monkeypatch.setenv("MTG_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("MTG_OUTPUT_DIR", str(tmp_path))
-    monkeypatch.setattr("sys.argv", ["x", "--format", FMT, "--since", "2026-11-20", "--until", until])
+    monkeypatch.setattr("sys.argv", ["x", "--format", FMT, "--since", "2026-11-20", "--until", until, *more])
     return mj.main()
 
 
@@ -196,6 +196,29 @@ def test_a_month_that_wouldnt_list_is_said_and_isnt_a_quiet_month(tmp_path, monk
     st = events.load_status(str(tmp_path))["mtgo.com"]
     assert st["ok"] and "2026-12" in st["gap"] and "2026-12" in capsys.readouterr().out
     assert any(s == "stale" and "2026-12" in t for s, t in status.one_format(FMT, str(tmp_path), dt.date(2026, 12, 24)))
+
+
+def test_a_phone_reads_the_newest_first_and_leaves_the_rest_for_next_time(tmp_path, monkeypatch):
+    """mtgo.com gives out blank pages, and a format's first fill can be hundreds of events."""
+    days = [f"2026-12-{d:02d}" for d in range(1, 21)]
+    clock, asked = [0], []
+
+    def get(url, **kw):
+        if "/decklist/" not in url:
+            return _page(*days) if url.endswith("/12") else _page()
+        asked.append(url)
+        clock[0] += 30
+        return _event_html(url) if "2026-12-20" not in url else ""
+
+    monkeypatch.setattr(mj.time, "monotonic", lambda: clock[0])
+    assert _fetch(tmp_path, monkeypatch, get, more=("--minutes", "3", "--workers", "1")) == 0
+    kept = {e["date"] for e in json.loads((tmp_path / "mtgo_challenge_latest.json").read_text(encoding="utf-8"))}
+    said = events.load_status(str(tmp_path))["mtgo.com"]
+    assert kept and min(kept) > "2026-12-05" and f"{20 - len(kept)} left for next time" in said["detail"]
+    assert not (tmp_path / "mtgo_blank_pages.json").exists() or "2026-12-20" not in (tmp_path / "mtgo_blank_pages.json").read_text()
+    clock[0] = 0
+    assert _fetch(tmp_path, monkeypatch, get) == 0, "with no limit it reads them all"
+    assert len(json.loads((tmp_path / "mtgo_challenge_latest.json").read_text(encoding="utf-8"))) == 19
 
 
 def test_a_month_that_lists_late_is_read_in_the_same_run(tmp_path, monkeypatch):
