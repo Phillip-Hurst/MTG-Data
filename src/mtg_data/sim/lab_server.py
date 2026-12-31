@@ -104,6 +104,8 @@ class Lab:
         """The format's cards and opponents, read again when a scrape has changed the files under them."""
         if _players(fmt) > 2:
             raise lab.LabError(f"{fmt} is played by four people at once, and the simulator plays two. The Format page has its decks, their lists and their finishes.")
+        if PHONE and not os.path.exists(os.path.join(resolve_data_dir(fmt), cardpool.CACHE_NAME)):  # the loader would fetch all of MTGJSON's
+            raise lab.LabError(f"The cards {fmt} is played with haven't come yet. They're the first thing an update reads, so update {fmt} and try again.")
         key = (fmt, pool)
         with s.load_lock:  # a paste during a load waits for that load instead of downloading again
             stamp, had = s.loaded.get(key, (None, None))

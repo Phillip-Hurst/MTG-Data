@@ -220,9 +220,9 @@ def _launch(home, argv, env, log):
 def update(asked, glass):
     """What the other process does: refresh, as on a PC, with the app's window in place of Playwright's browser."""
     ask = json.loads(asked)
-    lock = os.path.join(ask["home"], LOCK)
-    with open(lock, "a") as held, open(ask["log"], "w", encoding="utf-8", buffering=1) as log:
-        fcntl.flock(held, fcntl.LOCK_EX)
+    UP["held"] = held = open(os.path.join(ask["home"], LOCK), "a")  # noqa: SIM115
+    fcntl.flock(held, fcntl.LOCK_EX)  # until the process ends, so the next one never finds this one on its way out
+    with open(ask["log"], "w", encoding="utf-8", buffering=1) as log:
         _tool(ask["lab"], os.path.join(ask["lab"], "code"), ask["home"])
         os.environ.update(ask["env"])
         import window

@@ -399,7 +399,18 @@ def test_every_page_gets_the_phones_layout_and_a_pc_page_doesnt():
         assert all(got.index("phone.js") < x for x in after), f"{name}: the others find the page as phone.js leaves it"
 
 
-def test_a_phone_holds_one_formats_cards_at_a_time(monkeypatch):
+def test_a_phone_never_loads_cards_that_havent_come(tmp_path, monkeypatch):
+    """The loader would fetch the whole of MTGJSON's file, and Android would close the app."""
+    monkeypatch.setattr(lab_server, "resolve_data_dir", lambda fmt: str(tmp_path))
+    monkeypatch.setattr(lab_server.lab, "FormatData", lambda fmt, **k: pytest.fail("it loaded them"))
+    monkeypatch.setattr(lab_server, "PHONE", True)
+    with pytest.raises(lab_server.lab.LabError, match="update Modern and try again"):
+        lab_server.Lab().format_data("Modern")
+
+
+def test_a_phone_holds_one_formats_cards_at_a_time(tmp_path, monkeypatch):
+    (tmp_path / CARDS).write_text("")
+    monkeypatch.setattr(lab_server, "resolve_data_dir", lambda fmt: str(tmp_path))
     monkeypatch.setattr(lab_server.lab, "FormatData", lambda fmt, **k: SimpleNamespace(fmt=fmt))
     monkeypatch.setattr(lab_server.Lab, "stamp", lambda s, fmt: 1)
     for on_phone, held in ((True, 1), (False, 2)):
@@ -426,5 +437,7 @@ for fmt in ("Standard", "Premodern", "Commander", "Duel Commander"):
 """)
     for line in said.strip().splitlines():
         steps = line.replace("Duel Commander", "Duel").split()[2:]
-        assert steps.count("fetch-cards") == 1 and "fetch-cards" in steps[:3], line
+        assert steps.count("fetch-cards") == 1 and steps[0] == "fetch-cards", line
+        if "False" in line and "fetch-melee" in steps:
+            assert steps[1] == "fetch-melee", "its window needs the app on screen, so it comes while somebody's there"
         assert ("fetch-melee" in steps) == (line.split()[0] in ("Standard", "Premodern")), "it has a browser of its own"

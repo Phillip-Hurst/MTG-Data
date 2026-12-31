@@ -107,7 +107,12 @@ def browser_python():
 
 def steps(fmt, notes_dir, today=None):
     """What one format needs, in order."""
-    return ([Step("fetch-cards", soft=True)] if PHONE else []) + _steps(fmt, notes_dir, today)  # a PC's fetches itself
+    out = _steps(fmt, notes_dir, today)
+    if not PHONE:
+        return out
+    # A PC fetches its card file itself. And the app has to stay on screen for melee.gg's window, so that comes while whoever
+    # pressed Update is still there.
+    return [Step("fetch-cards", soft=True), *sorted(out, key=lambda s: not s or s.cmd != "fetch-melee")]
 
 
 def _steps(fmt, notes_dir, today):
@@ -159,9 +164,10 @@ def todo(fmt, notes_dir, first=False, today=None):
     have = {s.cmd for s in usual}
     fortnight = ((today and dt.date.fromisoformat(today)) or dt.date.today()) - dt.timedelta(days=14)
     fill = [Step("build-card-pool"), Step("build-mtgtop8-baseline", soft=True), Step("fetch-mtgo-json", ("--since", fortnight.isoformat()), soft=True)]
-    early = [s for s in usual if s.cmd in ("fetch-cards", "fetch-mtgtop8-events")]
+    cards, early = [[s for s in usual if s.cmd == cmd] for cmd in ("fetch-cards", "fetch-mtgtop8-events")]
     fill = [s for s in fill if s.cmd not in have]
-    return fill[:2] + early + fill[2:] + [s for s in usual if s not in early] if "fetch-mtgo" in have else usual
+    rest = [s for s in usual if s not in cards + early]
+    return cards + fill[:2] + early + fill[2:] + rest if "fetch-mtgo" in have else usual
 
 
 NO_FORMAT_FLAG = {"classify-decks", "build-refs-from-melee", "build-baseline", "update-archetypes"}  # they read MTG_FORMAT

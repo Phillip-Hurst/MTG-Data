@@ -222,7 +222,7 @@ const Lab = (() => {
   }
   function needs(d) {
     const last = d.run && d.run.code !== null && d.run.code !== undefined && !d.run.stopping ? `Last time it took ${long(d.run.elapsed)}. ` : "", melee = d.formats.some(f => !f.paused && !["Duel Commander", "Commander"].includes(f.name));
-    return `${last}${!melee ? "" : d.browser === false ? "This PC can't read melee.gg yet, so paper results wait: it needs Playwright, which setup.bat installs." : PHONE ? "melee.gg opens in a window of its own and closes when it's read. Keep the app on screen until then." : "A Chrome window opens for melee.gg and closes by itself."}`;
+    return `${last}${!melee ? "" : d.browser === false ? "This PC can't read melee.gg yet, so paper results wait: it needs Playwright, which setup.bat installs." : PHONE ? "melee.gg opens first, in a window of its own. Keep the app on screen until it closes. The rest goes on if you leave." : "A Chrome window opens for melee.gg and closes by itself."}`;
   }
   const recent = run => run.finished ? Date.now() - new Date(run.finished) < 12 * 36e5 : run.cut;
 

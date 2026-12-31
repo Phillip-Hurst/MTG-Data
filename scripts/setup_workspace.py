@@ -195,17 +195,17 @@ def seed_steps(fmt):
     and the mtgtop8 seed uses it to keep off-format lists out of the references. Before 2.0.0 setup skipped it, so a
     fresh install's first scrape was validated on bans alone."""
     fortnight = (date.today() - timedelta(days=14)).isoformat()
+    mtgo = [] if fmt == "Commander" else [["fetch-mtgo-json", "--format", fmt, "--since", fortnight]]  # MTGO has none
     return [["build-card-pool", "--format", fmt],
             ["build-mtgtop8-baseline", "--format", fmt],
-            ["fetch-mtgtop8-events", "--format", fmt, "--max-events", "8"],
-            ["fetch-mtgo-json", "--format", fmt, "--since", fortnight]]  # fmt: skip
+            ["fetch-mtgtop8-events", "--format", fmt, "--max-events", "8"], *mtgo]  # fmt: skip
 
 
 def seed_baselines(formats_meta):
     """Pull a starting metagame for each format (optional). Returns whether it was asked for."""
     hr()
     print("Step 6 of 6  —  Your first look at the format")
-    print("  Four downloads per format, about 10 minutes, no browser needed:")
+    print("  Up to four downloads per format, about 10 minutes, no browser needed:")
     print("  Scryfall's list of legal cards, which every scraped event is checked")
     print("  against; mtgtop8's current metagame, so decks can be named; the")
     print("  decklists from its newest events; and the last two weeks of MTGO,")
