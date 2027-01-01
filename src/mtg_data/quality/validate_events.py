@@ -127,6 +127,13 @@ VARIANT_EVENT_RE = re.compile(
     r"\bbudget\b|\bblock\b|\bpandemonium\b|\bpre-?release\b",
     re.IGNORECASE,
 )
+COMMONS_ONLY = {"pauper"}  # formats where nobody playing a rare is how it's meant to be
+
+
+def names_a_variant(name, fmt):
+    """Does an event's name say it's some other format on these cards? This format's own name doesn't: until 2026-12-31
+    "Pauper" in a name put 12 of Pauper's 13 paper events out of Pauper."""
+    return bool(VARIANT_EVENT_RE.search(re.sub(rf"\b{re.escape(fmt)}\b", " ", name or "", flags=re.IGNORECASE)))
 
 
 def load_deck_cache(data_dir):
@@ -203,9 +210,10 @@ def has_individual_results(pairings_rows):
                for r in pairings_rows)
 
 
-def validate_event(tid, name, pairings_rows, cache, pool, banned, date=None, cutoff=None, rares=None):
+def validate_event(tid, name, pairings_rows, cache, pool, banned, date=None, cutoff=None, rares=None, fmt="Standard"):
     """One event's verdict. date: when it was played, from the event index. rares: names printed at rare or mythic in
     this pool; None or empty when the pool file predates 4.0.0, and the test is skipped."""
+    rares = None if fmt.lower() in COMMONS_ONLY else rares
     players = event_players(pairings_rows)
     legal, illegal, banned_players, unknown = [], [], [], []
     with_rares = 0
@@ -256,7 +264,7 @@ def validate_event(tid, name, pairings_rows, cache, pool, banned, date=None, cut
         rec["reason"] = "melee demo or QA event, not a real tournament"
         return rec
 
-    if VARIANT_EVENT_RE.search(name or ""):
+    if names_a_variant(name, fmt):
         rec["verdict"] = "variant"
         rec["reason"] = ("variant format built on the same card pool (Artisan, Pauper, "
                          "Brawl and friends) — legal cards, but not this format's metagame")
@@ -827,7 +835,7 @@ def main():
     for tid, rows in sorted(events.items()):
         name = rows[0].get("tournament_name", "") if rows else ""
         rec = validate_event(tid, name, rows, cache, pool, banned, date=index.get(tid, {}).get("date"),
-                             cutoff=cutoff, rares=rares)
+                             cutoff=cutoff, rares=rares, fmt=fmt)
         if tid in allow and rec["verdict"] in ("off-format", "pre-era", "variant"):
             rec["overridden"] = rec["verdict"]
             rec["verdict"] = "ok"

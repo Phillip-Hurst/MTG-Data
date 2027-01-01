@@ -7,6 +7,8 @@
   the commit, How to use the app links to every licence, says what the app sends and where newer versions are, and
   `android/check_release.py` turns away an APK that isn't fit to publish. GitHub builds the published kind too, and runs
   Android's lint on it.
+- **Pauper keeps its paper events.** Events with Pauper in the name, or where nobody plays a rare, are kept out of the
+  other formats' numbers. They were kept out of Pauper's too: 12 of the 13 on file. The next update brings them back.
 - **A melee.gg search that stops partway says so.** When the list stopped loading with more to come, that was taken for
   its last page. On 2026-12-31 a phone read 24 of 184 events, found none of the 5 it wanted, and said melee.gg was fine.
   Now the search is asked again, and if it still won't finish, the update reads the events it did list and says the rest

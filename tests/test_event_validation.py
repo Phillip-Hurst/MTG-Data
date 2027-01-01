@@ -524,6 +524,19 @@ def test_an_event_where_nobody_plays_a_rare_is_a_variant():
     assert old_pool["verdict"] == "ok"  # a pool file from before 4.0.0 has no rarities
 
 
+def test_pauper_events_are_pauper_and_not_a_variant_of_it():
+    """12 of the 13 paper events read for Pauper were put out of it: for their names, and for playing no rares."""
+    rows, cache = _event()
+    ask = rows, cache, STANDARD_POOL, BANNED
+
+    def judge(name, fmt):
+        return ve.validate_event("1", name, *ask, rares={"icetill explorer"}, fmt=fmt)["verdict"]
+
+    for name in ("Pauper Autumn 1k Showdown", "FINAL MPL - Mont Pauper League", "St. Paupi 1"):
+        assert judge(name, "Pauper") == "ok" and judge(name, "Standard") == "variant", name
+    assert judge("Pauper Artisan Cup", "Pauper") == "variant", "another format's name still counts"
+
+
 def test_planar_in_a_shops_name_is_not_a_variant():
     """Mont Planar Championship, 2026-11-21: 71 players of ordinary Standard, thrown out for its host's name."""
     from mtg_data.quality.validate_events import VARIANT_EVENT_RE
