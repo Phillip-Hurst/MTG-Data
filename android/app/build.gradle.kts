@@ -16,14 +16,14 @@ android {
         resValue("string", "app_name", if (forAnybody) "Matchup Lab" else "Matchup Lab test")
         minSdk = 26
         targetSdk = 36
-        versionCode = 6 // one more for every build that leaves this PC: a phone won't take the same one twice, or a lower one
-        versionName = "test 5.1"
+        versionCode = 7 // one more for every build that leaves this PC: a phone won't take the same one twice, or a lower one
+        versionName = "test 6"
         ndk { abiFilters += if (hasProperty("emulator")) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a") }
     }
     buildTypes {
-        // The one to publish: nobody can look inside it over USB, as they can a debug build. It's signed with the same key, or a
-        // phone that has the app wouldn't take it.
-        release { signingConfig = signingConfigs.getByName("debug") }
+        // The one to publish: nobody can look inside it over USB, as they can a debug build. It comes out with no signature,
+        // and sign_release.py signs it, so the key's password is never in a build.
+        release { signingConfig = if (hasProperty("public")) null else signingConfigs.getByName("debug") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

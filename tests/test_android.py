@@ -27,6 +27,7 @@ sys.path[:0] = [ANDROID, IN_APP]
 import check_release  # noqa: E402
 import pack  # noqa: E402
 import phone  # noqa: E402
+import sign_release  # noqa: E402
 
 CARDS = "mtgjson_AtomicCards.json.gz"
 
@@ -189,6 +190,31 @@ def test_an_apk_that_isnt_fit_to_publish_is_said(how, says):
     ask = about, how.get("key", check_release.KEY), how.get("head", "abc1234"), how.get("changed", False)
     wrong = check_release.problems(zipfile.ZipFile(held), *ask, lambda path: mine.get(path, b""), last)
     assert (not wrong) if says is None else (len(wrong) == 1 and says in wrong[0]), wrong
+
+
+def test_a_key_is_never_made_over_the_one_there_is(tmp_path, monkeypatch):
+    """Nobody who has the app could update it again."""
+    monkeypatch.setattr(sign_release.subprocess, "run", lambda *a, **k: pytest.fail("it ran a tool"))
+    monkeypatch.setattr(sign_release, "KEY", str(tmp_path / "key.p12"))
+    with pytest.raises(SystemExit, match="Make one with --new"):
+        sign_release.main([str(tmp_path / "app.apk")])
+    (tmp_path / "key.p12").write_bytes(b"the key")
+    with pytest.raises(SystemExit, match="a key already"):
+        sign_release.main(["--new"])
+    with pytest.raises(SystemExit, match="Build it first"):
+        sign_release.main([str(tmp_path / "app.apk")])
+    assert (tmp_path / "key.p12").read_bytes() == b"the key"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="elsewhere Python's own prompt is used")
+def test_a_password_shows_as_stars_and_both_goes_have_to_match(monkeypatch, capsys):
+    import msvcrt
+
+    keys = iter("short\r" + "longenougj\b" + "h\r" + "different\r" + "\xe0Hlongenough\r" + "longenough\r")
+    monkeypatch.setattr(msvcrt, "getwch", lambda: next(keys))
+    assert sign_release.chosen() == "longenough"
+    said = capsys.readouterr().out
+    assert "At least 8" in said and "aren't the same" in said and "**********" in said and "longenough" not in said
 
 
 def test_the_checks_know_the_app_as_its_built():

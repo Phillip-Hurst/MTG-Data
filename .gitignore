@@ -119,3 +119,8 @@ mtg_workspace.json
 
 # test fixtures are text and belong in the repo (forge_scripts.txt was ignored through 3.1.0, and CI failed)
 !tests/fixtures/*.txt
+
+# Keys. None of them belongs here, whatever it is for
+*.p12
+*.jks
+*.keystore

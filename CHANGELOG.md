@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **The published Android app has a signing key of its own** (test 6). Tests 5 and 5.1 were signed with the key Android's
+  tools make for trying things out, whose password everybody knows. `android/sign_release.py` makes the key and signs with
+  it, and asks for the password each time. A phone won't take an app signed with another key as an update, so 5.1 has to
+  come off first, this once.
+
 ## 4.4.0 - 2026-12-31
 
 Matchup Lab is an Android app too, and reading melee.gg is several times faster on a PC. Premodern and Commander are formats

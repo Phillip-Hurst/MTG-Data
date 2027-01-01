@@ -1,6 +1,6 @@
 """Is this APK fit to publish? Run it on the file itself, before it goes on GitHub.
 
-    python android/check_release.py android/app/build/outputs/apk/release/app-release.apk
+    python android/check_release.py android/app/build/outputs/apk/release/app-release-signed.apk
 
 Test 5 went out as a debug build, with no licences in it, and nothing to say which commit it came from. Each of those is
 a check here now. It needs ANDROID_HOME and a JDK, as the build does. When it's happy it says what to put in a release.
@@ -21,8 +21,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 GRADLE = "android/app/build.gradle.kts"
 PACKAGE = "app.matchuplab"
-# The key every version has been signed with. A phone won't take an update that's signed with another.
-KEY = "1f7c552e51a2c9cf778c319a3fe9245ed5902ad4fb720efa5fc0a89824a8a78f"
+# The key every version since test 6 is signed with (sign_release.py). A phone takes no update signed with another.
+KEY = "75c636a2547188c83603b80b04816ef319339d1f5bf3fb627e10a2ed7faddf6c"
 LICENCES_IN = "code/src/mtg_data/sim/lab_ui/licences.html"  # pack.py makes it, so it isn't in the commit
 WANTED = (LICENCES_IN, "cards/forge/COPYING", "cards/forge/README.md", "cards/forge_cards.json.gz",
           "cards/mtgjson_AtomicCards.json.gz")  # fmt: skip
