@@ -24,6 +24,7 @@
   .go .main { background: var(--gold); border-color: var(--gold); color: #17130a; }
   #through { margin-top: 18px; min-height: 42px; }
   #through.bad { color: var(--text); }
+  #build { text-align: center; font-size: 13px; }
   footer button { width: 100%; background: none; border: 0; color: var(--muted); font-weight: 500; font-size: 15px; }
 </style>
 
@@ -40,6 +41,7 @@
 
 <footer>
   <button id="report" disabled>Something not working? Send a report</button>
+  <p class="muted" id="build"></p>
 </footer>
 
 <script>
@@ -60,6 +62,7 @@ function through(formats) {
 const into = formats => Object.keys(formats).length ? "Dive in" : "Pick your formats";
 async function start() {
   const p = await ask("phone");
+  $("#build").textContent = p.app;
   about = `Matchup Lab, ${p.app}. ${p.model}, Android ${p.android}, ${p.cores} cores, ${(p.memory / 1000).toFixed(1)} GB memory, WebView ${p.browser}`;
   const s = await ask("start"), dive = $("#dive"), note = $("#through");
   dive.disabled = !s.ok; dive.textContent = s.ok ? into(s.formats) : "It didn't start";
@@ -69,7 +72,8 @@ async function start() {
     note.className = "bad"; note.textContent = `${s.said} Close the app and open it again. If it says the same, send us a report.`;
     return;
   }
-  about += `\nStarted. Matchup Lab ${s.version}: ${s.decks} ${s.format || "no"} decks read in ${s.read} s, ${s.peak} MB used.`;
+  if (s.commit) $("#build").textContent = `${p.app}, from ${s.commit}`;
+  about += `\nStarted. Matchup Lab ${s.version}${s.commit ? `, from ${s.commit}` : ""}: ${s.decks} ${s.format || "no"} decks read in ${s.read} s, ${s.peak} MB used.`;
   note.textContent = through(s.formats);
   $("#how").disabled = false;
 }

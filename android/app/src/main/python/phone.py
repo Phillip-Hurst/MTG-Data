@@ -171,12 +171,13 @@ def start(archive, home, stamp):
             httpd = lab_server.Server(("127.0.0.1", 0), lab_server.handler_for(lab))
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
             UP.update(home=home, port=httpd.server_address[1], lab=lab, version=__version__)
+            UP["commit"] = about.get("commit", "")
         t1, decks, fmt = time.time(), 0, next(iter(UP["lab"].format_list()), None)
         if fmt:
             decks = len(UP["lab"].view(fmt)[0]["decks"])
         if first:  # a run Android closed this process on, once the first page has what it waits for
             threading.Thread(target=UP["lab"].carry_on, daemon=True).start()
-        about = dict(port=UP["port"], version=UP["version"], format=fmt, formats=_through())
+        about = dict(port=UP["port"], version=UP["version"], commit=UP["commit"], format=fmt, formats=_through())
         return dict(about, decks=decks, unpacked=round(t1 - t0, 1), read=round(time.time() - t1, 1), peak=peak_mb())
 
 

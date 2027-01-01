@@ -10,10 +10,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- allowBackup is off: Android would copy the results and notes to the owner's Google account without being asked. -->
+    <!-- allowBackup is off: Android would copy the results and notes to the owner's Google account without being asked. From
+         Android 12 on, backup.xml is what says so. Moving to a new phone with a cable still brings them. -->
     <application
         android:name=".App"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/backup"
         android:icon="@mipmap/icon"
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network"

@@ -32,7 +32,7 @@ the phone, and the phone's own results where it has read them since the app was 
 ```bash
 python android/pack.py --public
 cd android
-./gradlew assembleDebug -Ppublic
+./gradlew assembleRelease -Ppublic
 ```
 
 This one has no results in it, and nothing of yours: the tool as git has it, and the cards of all nine formats. It opens on the
@@ -40,9 +40,25 @@ list of formats, and the phone gathers the results for the ones you pick. A form
 fill doesn't download them, unless a set or a ban has come since the app was packed. `-Ppublic` calls it Matchup Lab and gives it
 an id of its own (`app.matchuplab`), so it goes beside your app.
 
-Forge's card scripts are in it, and they're GPL-3. Its licence and where they come from go along (`android/forge`). Sign every
-version you publish with the same key: a phone won't take an update signed with another one. The key is `debug.keystore` in
-`~/.android`, or in `ANDROID_USER_HOME` where that's set. Keep it out of git.
+It's `android/app/build/outputs/apk/release/app-release.apk`. Forge's card scripts are in it, and they're GPL-3: their licence
+and where they come from go along (`android/forge`). So do the licences of Python, Chaquopy and the libraries
+(`android/licences`), on a page that How to use the app links to.
+
+### Publish it
+
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, say what's new in `CHANGELOG.md`, and get it into `main` with
+   its checks green.
+2. Pack and build it from that commit, as above. A change that isn't committed shows in the app as "and changes".
+3. `python android/check_release.py android/app/build/outputs/apk/release/app-release.apk`. It turns away a debug build, one
+   signed with another key, one whose version isn't higher than the last, one that isn't from the commit you're on, one with
+   results in it, and one without its licences. When it's happy it prints the tag and the fingerprints for the release notes.
+4. Install it over the last version on a phone, open it, and see that what was there still is.
+5. Make the release on that commit, with that tag, and attach the APK. A tag stays where it was first put: a fix gets a new one.
+
+Sign every version with the same key: a phone won't take an update signed with another one. The key is `debug.keystore` in
+`~/.android`, or in `ANDROID_USER_HOME` where that's set. Keep it out of git, and keep a copy somewhere else. Its certificate's
+SHA-256 is `1f7c552e51a2c9cf778c319a3fe9245ed5902ad4fb720efa5fc0a89824a8a78f`, for anybody who wants to check a download with
+`apksigner verify --print-certs`.
 
 That's a phone's app. The emulator on a PC needs `-Pemulator` on the end, which adds 15 MB.
 

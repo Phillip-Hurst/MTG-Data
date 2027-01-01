@@ -9,12 +9,17 @@ It writes android/app/src/main/assets/lab.zip, which git ignores. Your notes, yo
 don't go in. The results do, with the names you've corrected, so think before you pass the finished app on.
 
 --public is the one to pass on. It has the tool, as git has it, and the cards of every format, and nothing of yours:
-whoever installs it picks their formats, and the phone gathers the results. Build it with ./gradlew assembleDebug
--Ppublic, which gives it a name of its own, so it goes beside your app and not over it.
+whoever installs it picks their formats, and the phone gathers the results. Build it with ./gradlew assembleRelease
+-Ppublic, which gives it a name of its own, so it goes beside your app and not over it. README.md has the rest of what a
+release takes.
+
+Either way the app says which commit it's from, on its first screen and in a report, and has a page with the licence of
+everything in it.
 """
 
 import argparse
 import gzip
+import html
 import json
 import os
 import subprocess
@@ -35,6 +40,21 @@ from mtg_data.sim import cardpool, forge, formats  # noqa: E402
 
 OUT = os.path.join(HERE, "app", "src", "main", "assets", "lab.zip")
 CODE = ("src/mtg_data", "config")
+# What's in the app, what it is, and the file with its licence. Each of these asks for its licence to go along.
+LICENCES = (
+    ("Matchup Lab", "The app, its pages and the tool behind them.", "LICENSE"),
+    ("Forge's card scripts", "What each card does, for the simulator. From https://github.com/Card-Forge/forge, split "
+     "into fields and put in one file. The originals are there, with Forge's own source.", "android/forge/COPYING"),
+    ("Python 3.13", "The language the tool is written in.", "android/licences/Python"),
+    ("Chaquopy", "It runs Python inside an Android app.", "android/licences/Chaquopy"),
+    ("AndroidX, Kotlin, kotlinx.coroutines, JSpecify, Guava's ListenableFuture and OpenSSL", "The app's libraries, and "
+     "the one that keeps its connections private.", "android/licences/Apache-2.0"),
+    ("bzip2", "Part of Python.", "android/licences/bzip2"),
+    ("libffi", "Part of Python.", "android/licences/libffi"),
+    ("liblzma, from XZ Utils", "Part of Python.", "android/licences/liblzma"),
+    ("The pages' font", "", "src/mtg_data/sim/lab_ui/fonts/LICENSE.md"),
+)  # fmt: skip
+LICENCES_AT = "code/src/mtg_data/sim/lab_ui/licences.html"  # beside guide.html, which links to it
 SKIP = {"__pycache__", "archive", "arena", "simulations", "untapped_logs"}
 
 
@@ -57,6 +77,58 @@ def cards(folder, fmt):
             raise SystemExit(f"pack: {fmt}: {e}. Nothing written.") from e
         with open(small, "rb") as made:
             return n, made.read()
+
+
+def licences():
+    """The page in the app with every licence on it."""
+    out = []
+    for name, what, path in LICENCES:
+        with open(os.path.join(ROOT, path), encoding="utf-8") as fh:
+            text = html.escape(fh.read().strip())
+        about = f"<p>{html.escape(what)}</p>" if what else ""
+        out.append(f"<details><summary>{html.escape(name)}</summary>{about}<pre>{text}</pre></details>")
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Licences, Matchup Lab</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="data.css">
+<link rel="stylesheet" href="format.css">
+<style>
+  .licences summary {{ padding: 13px 0; font-weight: 600; }}
+  .licences details {{ border-top: 1px solid var(--line); }}
+  .licences pre {{ white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 monospace; }}
+</style>
+</head>
+<body>
+<header class="top"><nav class="pages" aria-label="Pages"><a href="format.html">Format</a>\
+<a href="index.html">Simulate</a><a href="notes.html">Notes</a></nav><h1>Licences</h1></header>
+<main class="guide licences">
+<p>What's in the app, and the terms each part comes under. Tap one to read it.</p>
+{"".join(out)}
+<p>SQLite, which is part of Python, is in the public domain. The list of certificate authorities is Mozilla's, \
+under the <a href="https://www.mozilla.org/MPL/2.0/">Mozilla Public License 2.0</a>.</p>
+</main>
+<div class="toast hidden" id="toast" role="alert"></div>
+<script defer src="ui.js"></script>
+</body>
+</html>
+"""
+
+
+def commit():
+    """The commit this is packed from, and whether anything has changed since. "" where there's no git."""
+
+    def git(*ask):
+        return subprocess.run(["git", "-C", ROOT, *ask], capture_output=True, check=True, text=True).stdout.strip()
+
+    try:
+        at = git("rev-parse", "--short=7", "HEAD")
+        return at + (" and changes" if git("status", "--porcelain", "--untracked-files=no") else "")
+    except (OSError, subprocess.CalledProcessError):
+        return ""
 
 
 def tracked():
@@ -100,7 +172,7 @@ def every_card(tmp, folders):
 
 def public(folders):
     """The app for anybody: see the top of this file."""
-    names = tracked()
+    names, at = tracked(), commit()
     with tempfile.TemporaryDirectory() as tmp:
         cards_file, scripts = every_card(tmp, folders)
         with gzip.open(cards_file, "rt", encoding="utf-8") as fh:
@@ -117,11 +189,12 @@ def public(folders):
                 z.write(path, f"{fetch_cards.CAME_WITH}/{os.path.basename(path)}")
             for path in files(os.path.join(HERE, "forge")):  # Forge's licence, and where the scripts are from
                 z.write(path, f"{fetch_cards.CAME_WITH}/forge/{os.path.basename(path)}")
-            z.writestr("pack.json", json.dumps({"formats": {}}))
+            z.writestr(LICENCES_AT, licences())
+            z.writestr("pack.json", json.dumps({"formats": {}, "commit": at}))
         made = fetch_cards.dated(cards_file)
     for fmt, n in counts.items():
         print(f"pack: {fmt}, {n:,} cards")
-    print(f"pack: cards from {made}, and no results")
+    print(f"pack: cards from {made}, and no results. From {at}")
     print(f"pack: {len(names)} of the tool's files, {os.path.getsize(OUT) / 1e6:.1f} MB: {shown(OUT)}")
     return 0
 
@@ -173,7 +246,9 @@ def main(argv=None):
                 else:
                     z.write(path, f"data/{fmt}/{name}")
                 count += 1
-        z.writestr("pack.json", json.dumps({"formats": {fmt: read_at(folder) for fmt, (folder, *_) in ready.items()}}))
+        z.writestr(LICENCES_AT, licences())
+        read = {fmt: read_at(folder) for fmt, (folder, *_) in ready.items()}
+        z.writestr("pack.json", json.dumps({"formats": read, "commit": commit()}))
     for fmt, (_folder, day, n, _small) in ready.items():
         print(f"pack: {fmt}, {n:,} cards, results to {day}")
     print(f"pack: {count} files, {os.path.getsize(OUT) / 1e6:.1f} MB: {shown(OUT)}")

@@ -24,6 +24,7 @@ ANDROID = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 IN_APP = os.path.join(ANDROID, "app", "src", "main", "python")
 sys.path[:0] = [ANDROID, IN_APP]
 
+import check_release  # noqa: E402
 import pack  # noqa: E402
 import phone  # noqa: E402
 
@@ -71,7 +72,7 @@ def test_the_pack_has_the_tool_and_the_results_and_no_games_of_yours(tmp_path, m
     assert {"code/src/mtg_data/sim/lab_server.py", "code/config/archetype_names.json"} <= names
     assert {f"data/{f}/mtgo_challenge_latest.json" for f in ("Standard", "Duel Commander")} <= names
     read = dict.fromkeys(("Standard", "Duel Commander"), "2026-12-27T09:21:04")
-    assert about == {"formats": read}, "when they were read"
+    assert about["formats"] == read, "when they were read"
     assert not [n for n in names if "arena/" in n and n.startswith("data/") or "__pycache__" in n]
     assert len(cards) == 601 and "Old Card" not in cards, "only this format's cards"
     assert set(cards["Card 1"][0]) == {"name", "text", "legalities"}, "the parts nothing reads are most of the file"
@@ -136,11 +137,64 @@ def test_an_app_for_anybody_has_every_formats_cards_and_no_results(tmp_path, mon
             licence = z.read("cards/forge/COPYING")
     finally:
         os.remove(mine)
-    assert about == {"formats": {}} and {n.split("/")[0] for n in names} == {"code", "cards", "pack.json"}
+    assert about["formats"] == {} and {n.split("/")[0] for n in names} == {"code", "cards", "pack.json"}
     assert {"code/src/mtg_data/sim/lab_server.py", "cards/forge_cards.json.gz", "cards/forge/README.md"} <= set(names)
     assert b"GNU GENERAL PUBLIC LICENSE" in licence, "Forge's scripts go with their licence"
     assert len(cards) == 600 and len(cards["Card 1"][0]["legalities"]) >= 8 and "foreignData" not in cards["Card 1"][0]
     assert not [n for n in names if "a_file_of_mine" in n] and "a_file_of_mine.json" in capsys.readouterr().out
+
+
+def test_every_app_says_where_its_from_and_has_the_licences_of_whats_in_it(tmp_path, monkeypatch):
+    """The first one on GitHub had Forge's and nobody else's: not Python's, and not this tool's own."""
+    monkeypatch.setattr(pack, "commit", lambda: "abc1234")
+    (tmp_path / "anybody").mkdir()
+    for archive in (_pack(tmp_path, monkeypatch, _scrapes(tmp_path)), _public(tmp_path / "anybody", monkeypatch)):
+        with zipfile.ZipFile(archive) as z:
+            page, about = z.read(pack.LICENCES_AT).decode("utf-8"), json.loads(z.read("pack.json"))
+            guide = z.read("code/src/mtg_data/sim/lab_ui/guide.html").decode("utf-8")
+        assert about["commit"] == "abc1234" and 'href="licences.html"' in guide
+        for words in ("2026 Phillip Hurst", "GNU GENERAL PUBLIC LICENSE", "PYTHON SOFTWARE FOUNDATION", "Chaquo Ltd",
+                      "Apache License", "Julian R Seward", "Anthony Green", "SIL OPEN FONT LICENSE"):  # fmt: skip
+            assert words in page, words
+        assert "<year>" not in page, "a licence's own angle brackets are text"
+
+
+@pytest.mark.parametrize(("how", "says"), [
+    ({}, None),
+    (dict(about="application-debuggable"), "debug build"),
+    (dict(key="ff"), "isn't signed with the key"),
+    (dict(name="app.matchuplab.test"), "not app.matchuplab"),
+    (dict(code=8), "Build it again"),
+    (dict(last=("android-test-9", 9)), "Raise it"),
+    (dict(head="def5678"), "packed from abc1234"),
+    (dict(changed=True), "aren't committed"),
+    (dict(files={"data/Standard/x.json": b""}), "somebody's results"),
+    (dict(files={"code/a.py": b"2"}), "aren't as they are in the commit: code/a.py"),
+    (dict(without="cards/forge/COPYING"), "cards/forge/COPYING isn't in it"),
+])  # fmt: skip
+def test_an_apk_that_isnt_fit_to_publish_is_said(how, says):
+    """Test 5 was a debug build with no licences in it, and nothing in it said which commit it came from."""
+    gradle = b'versionCode = 9\nversionName = "test 7"'
+    files = {"code/a.py": b"1\r\n", **dict.fromkeys(check_release.WANTED, b"x"), **how.get("files", {})}
+    files["pack.json"] = json.dumps(dict(formats={}, commit="abc1234")).encode()
+    files.pop(how.get("without"), None)
+    held = io.BytesIO()
+    with zipfile.ZipFile(held, "w") as z:
+        for n, b in files.items():
+            z.writestr(n, b)
+    name, code = how.get("name", "app.matchuplab"), how.get("code", 9)
+    about = f"package: name='{name}' versionCode='{code}' versionName='test 7' x\n{how.get('about', '')}"
+    mine = {"a.py": b"1\n", check_release.GRADLE: gradle}
+    last = how.get("last", ("android-test-5", 5))
+    ask = about, how.get("key", check_release.KEY), how.get("head", "abc1234"), how.get("changed", False)
+    wrong = check_release.problems(zipfile.ZipFile(held), *ask, lambda path: mine.get(path, b""), last)
+    assert (not wrong) if says is None else (len(wrong) == 1 and says in wrong[0]), wrong
+
+
+def test_the_checks_know_the_app_as_its_built():
+    with open(os.path.join(pack.ROOT, check_release.GRADLE), encoding="utf-8") as fh:
+        code, name = check_release.version(fh.read())
+    assert code > 5 and name and check_release.LICENCES_IN == pack.LICENCES_AT
 
 
 def test_an_app_for_anybody_isnt_packed_from_one_formats_cards(tmp_path, monkeypatch):

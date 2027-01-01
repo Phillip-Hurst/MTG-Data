@@ -38,3 +38,7 @@ jobs:
       - name: Build the app
         working-directory: android
         run: ./gradlew assembleDebug
+      # The kind that's published (README.md, Publish it). It isn't the one to publish: this machine has a key of its own.
+      - name: Build the app for anybody, and lint it
+        working-directory: android
+        run: ./gradlew assembleRelease lintRelease -Ppublic

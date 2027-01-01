@@ -16,9 +16,14 @@ android {
         resValue("string", "app_name", if (forAnybody) "Matchup Lab" else "Matchup Lab test")
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "test 5"
+        versionCode = 6 // one more for every build that leaves this PC: a phone won't take the same one twice, or a lower one
+        versionName = "test 5.1"
         ndk { abiFilters += if (hasProperty("emulator")) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a") }
+    }
+    buildTypes {
+        // The one to publish: nobody can look inside it over USB, as they can a debug build. It's signed with the same key, or a
+        // phone that has the app wouldn't take it.
+        release { signingConfig = signingConfigs.getByName("debug") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
