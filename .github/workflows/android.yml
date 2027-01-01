@@ -6,8 +6,7 @@ on:
   push:
     branches: [main]
     paths: ["android/**", "src/**", ".github/workflows/android.yml"]
-  pull_request:
-    paths: ["android/**", "src/**", ".github/workflows/android.yml"]
+  pull_request: # every one: main waits for this check, and one that never starts is waited for forever
   workflow_dispatch:
 
 permissions:

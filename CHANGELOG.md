@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 4.4.0 - 2026-12-31
+
+Matchup Lab is an Android app too, and reading melee.gg is several times faster on a PC. Premodern and Commander are formats
+now, and Pauper keeps its paper events.
 
 - **The published Android app is a release build, and says where it's from** (test 5.1). Test 5 went out as a debug build, with
   only Forge's licence in it, and nothing to say which commit it was. Now the first screen and a report give the version and

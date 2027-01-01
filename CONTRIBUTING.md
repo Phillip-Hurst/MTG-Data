@@ -63,3 +63,8 @@ node tests/pages.js http://127.0.0.1:8765 playwright
 Work in progress keeps the version that's already out. Pick one number when it's ready, and put it in
 `src/mtg_data/__init__.py`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, and the
 top of `CHANGELOG.md`. `python scripts/build_plugin.py` builds the plugin.
+
+`main` only takes a commit that has passed every check, so open a pull request and let them run. Once it's in, tag that
+commit `v4.4.0` (the number with a v) and make a GitHub release from the tag, with its part of the changelog and the plugin
+attached. A tag stays where it was first put: a fix gets a number of its own. The Android app has versions and tags of its
+own (`android-test-5.1`), and [its README](android/README.md) has the steps.
